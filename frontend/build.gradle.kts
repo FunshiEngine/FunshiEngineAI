@@ -41,7 +41,7 @@ compose.desktop {
         mainClass = "app.MainKt"
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
-            packageName = "DocsChatbot"
+            packageName = "FunshiEngineAI"
             packageVersion = "1.0.0"
         }
     }

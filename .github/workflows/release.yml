@@ -1,0 +1,83 @@
+name: Release
+
+# Empaqueta la app de escritorio lista para usar (con su propio runtime de
+# Java, sin instalar nada aparte) para Linux y Windows, y la publica en la
+# GitHub Release del tag. El instalador de FunshiEngineGL descarga estos
+# archivos cuando el usuario marca la casilla de FunshiEngineAI, por eso los
+# nombres son fijos y no llevan la version:
+#   FunshiEngineAI-linux-x64.tar.gz   -> carpeta FunshiEngineAI/ (bin/FunshiEngineAI)
+#   FunshiEngineAI-windows-x64.zip    -> carpeta FunshiEngineAI/ (FunshiEngineAI.exe)
+#
+#   Uso: git tag v1.0.0 && git push --tags   (o Run workflow para probar sin publicar).
+#   En un pull request que cambie este archivo corre igual, sin publicar.
+
+on:
+  push:
+    tags:
+      - 'v*'
+  pull_request:
+    paths:
+      - '.github/workflows/release.yml'
+  workflow_dispatch:
+
+jobs:
+  paquete:
+    name: Paquete (${{ matrix.plataforma }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            plataforma: linux-x64
+          - os: windows-latest
+            plataforma: windows-x64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Pruebas
+        shell: bash
+        run: ./gradlew --no-daemon test
+
+      - name: Armar la app con su runtime
+        shell: bash
+        run: ./gradlew --no-daemon :frontend:createDistributable
+
+      - name: Comprimir (Linux)
+        if: runner.os == 'Linux'
+        run: tar -czf FunshiEngineAI-${{ matrix.plataforma }}.tar.gz -C frontend/build/compose/binaries/main/app FunshiEngineAI
+
+      - name: Comprimir (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Compress-Archive -Path frontend/build/compose/binaries/main/app/FunshiEngineAI -DestinationPath FunshiEngineAI-${{ matrix.plataforma }}.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FunshiEngineAI-${{ matrix.plataforma }}
+          path: FunshiEngineAI-${{ matrix.plataforma }}.*
+          if-no-files-found: error
+
+  publicar:
+    name: Publicar GitHub Release
+    needs: paquete
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release
+          merge-multiple: true
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: release/*
