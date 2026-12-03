@@ -221,7 +221,9 @@ Los chats (carpetas, mensajes, tarjetas de herramientas y adjuntos) se guardan a
 (`https://huggingface.co/unsloth/Phi-4-mini-instruct-GGUF/resolve/main/Phi-4-mini-instruct-Q4_K_M.gguf`,
 ~2.4 GB) — rápido y bueno en español; se descarga solo al primer arranque, con reanudación si se corta.
 
-**Requisitos**: JDK 21, Gradle, y `llama-server` de llama.cpp en el PATH (o indicar la ruta en
+**Requisitos**: un JDK 17 o más nuevo para lanzar Gradle (sirve el del sistema, incluido el 25). El
+proyecto compila y corre con **JDK 21** vía toolchain de Gradle: si no está instalado, Gradle lo
+descarga solo. No hace falta instalar Gradle (se usa `./gradlew`). Además, `llama-server` de llama.cpp en el PATH (o indicar la ruta en
 `llm.llamaServerPath`). Opcional: **TeX Live o MiKTeX** en el PATH, sólo para la tool
 `latex_compile` (la matemática del chat funciona sin él). Opcional para la voz: **whisper.cpp**
 (`whisper-cli` + su modelo GGML) para el dictado local, y un motor de voz del sistema
@@ -249,6 +251,9 @@ La barra lateral (colapsable) tiene cuatro secciones:
 ```bash
 ./gradlew :frontend:run
 ```
+
+No hace falta `JAVA_HOME`: Gradle 9 corre con el JDK que tengas y la app se ejecuta con el JDK 21
+del toolchain (`build.gradle.kts`, `jdkDelProyecto`).
 
 En desarrollo todo (config, modelos, docs internas) vive en `<raíz>/app-home`.
 

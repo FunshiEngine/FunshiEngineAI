@@ -12,7 +12,7 @@ dependencies {
     implementation(compose.desktop.currentOs)
     implementation(compose.material3)
     implementation(compose.materialIconsExtended)
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.9.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.11.0")
     // Math en el chat: render de LaTeX a imagen, offline y sin servicios (F5).
     implementation("org.scilab.forge:jlatexmath:1.0.7")
 
@@ -39,6 +39,11 @@ tasks.test {
 compose.desktop {
     application {
         mainClass = "app.MainKt"
+        // `run` y los instaladores usan el JDK del toolchain (21), no el que
+        // ejecuta Gradle: así la app corre igual en cualquier máquina.
+        javaHome = javaToolchains.launcherFor {
+            languageVersion = JavaLanguageVersion.of(21)
+        }.get().metadata.installationPath.asFile.absolutePath
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
             packageName = "DocsChatbot"

@@ -7,8 +7,8 @@ dependencies {
     // Sin ktor: la voz habla HTTP con el HttpClient del JDK (como
     // `rag/retrieval/Sources.kt` en el backend). Menos dependencias y menos
     // toolchain que mover (mismo criterio que el cliente MCP propio).
-    api("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0")
-    api("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
+    api("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
+    api("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
 
     // Tests: JUnit 5. Ver docs/TESTING.md.
     testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")

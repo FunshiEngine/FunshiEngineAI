@@ -5,6 +5,10 @@ pluginManagement {
         mavenCentral()
     }
 }
+plugins {
+    // Descarga el JDK del toolchain (21) si no está instalado.
+    id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0"
+}
 dependencyResolutionManagement {
     repositories {
         google()
