@@ -1,5 +1,37 @@
 # Registro de Cambios - FunshiEngineAI
 
+## v0.17.0 (2026-12-03) — P3: barra lateral única y tema nuevo
+
+### ✨ Nuevas Características
+- **Una sola barra lateral** con la lista de chats y la navegación (Modelos, Motor y
+  proveedores, Ajustes): los chats se ven y se abren desde cualquier pantalla. Estado del
+  motor abajo ("Listo · local · phi-4-mini").
+- **Colapsable** a sólo iconos con tooltips (**Ctrl+B**, se recuerda). **Ctrl+N** chat nuevo,
+  **Ctrl+K** buscar chats.
+- **Buscador de chats**: por nombre y por contenido, sin distinguir tildes ni mayúsculas;
+  encuentra chats dentro de carpetas cerradas.
+- Filas con iconos, recorte con "…" y un botón **"…"** al pasar el mouse con el mismo menú
+  que el click derecho.
+- **Chat**: cabecera con el título (renombrar con el lápiz), modo General/Docs y menú ⋮
+  (reindexar, quitar permisos concedidos); mensajes en una columna de lectura centrada;
+  respuestas de la IA sin burbuja; acciones como iconos al pasar el mouse; **estado vacío**
+  con sugerencias; redactor redondeado con enviar/detener como icono.
+- La ventana recuerda tamaño, posición y maximizado; título "FunshiEngineAI"; mínimo 900x600.
+
+### 🎨 Tema
+- El esquema completo sale del color de acento: superficies neutras (la barra un tono más
+  oscura), el acento sólo en acciones y selección, y se aclara u oscurece solo si no se lee.
+  `ThemeTest` comprueba el contraste WCAG de cada par con 8 acentos, en claro y oscuro.
+
+### 🐛 Corregido
+- El ítem seleccionado de la barra era violeta sobre violeta (ilegible) y los títulos
+  quedaban apagados.
+- El menú contextual de un chat se abría lejos de la fila.
+- Botón "Borrar" con texto blanco sobre rojo claro.
+- **`chats.json` y `app-config.json` se escriben de forma atómica** (temporal + mover): un
+  corte a mitad de guardado ya no deja el archivo truncado. `chats.json.bak` guarda el
+  estado anterior y se usa si el principal no se puede leer.
+
 ## v0.16.0 (2026-12-03) — P2: proveedores y claves de API
 
 ### ✨ Nuevas Características

@@ -306,8 +306,11 @@ En desarrollo todo (config, modelos, docs internas) vive en `<raíz>/app-home`.
 - [x] **P2 — proveedores y claves**: una clave por proveedor en `credentials.json` (600), con
       `{env:}`/`{file:}` y variable estándar de respaldo; pantalla Proveedores con prueba y
       listado de modelos; ninguna clave en `app-config.json`.
+- [x] **P3 — barra lateral única**: chats y navegación en una sola barra (colapsable, Ctrl+B),
+      buscador de chats (Ctrl+K), tema derivado del acento con contraste comprobado, mensajes en
+      columna centrada y `chats.json` con guardado atómico y respaldo.
 - [x] **Arquitectura modular**: un paquete por área en los tres módulos.
-- [x] **Tests**: 478 tests deterministas con JUnit 5 (`./gradlew test`), reglas en
+- [x] **Tests**: 498 tests deterministas con JUnit 5 (`./gradlew test`), reglas en
       `docs/TESTING.md`.
 - [x] **Verificador determinista de citas**: cada `[n]` de la respuesta se comprueba contra su
       fuente; la respuesta muestra si está respaldada.

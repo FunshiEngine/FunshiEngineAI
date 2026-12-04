@@ -51,6 +51,29 @@ class ChatStoreTest {
     }
 
     @Test
+    fun `guardar deja un respaldo del contenido anterior`() {
+        val f = tempFile()
+        ChatStore.save(listOf(StoredNode(id = "a", name = "Primero")), f)
+        ChatStore.save(listOf(StoredNode(id = "b", name = "Segundo")), f)
+        val bak = rag.util.EscrituraAtomica.respaldoDe(f)
+        assertTrue(Files.exists(bak))
+        assertEquals("Primero", ChatStore.load(bak).single().name)
+        assertEquals("Segundo", ChatStore.load(f).single().name)
+        // No quedan temporales en la carpeta.
+        assertEquals(setOf("chats.json", "chats.json.bak"), Files.list(f.parent).map { it.fileName.toString() }.toList().toSet())
+    }
+
+    @Test
+    fun `si chats json quedo truncado se recupera el respaldo`() {
+        val f = tempFile()
+        ChatStore.save(listOf(StoredNode(id = "a", name = "Importante")), f)
+        ChatStore.save(listOf(StoredNode(id = "a", name = "Importante"), StoredNode(id = "b", name = "Otro")), f)
+        // Simula un corte a mitad de escritura (lo que pasaba antes del guardado atómico).
+        Files.writeString(f, "[{\"id\":\"a\",\"fol")
+        assertEquals(listOf("Importante"), ChatStore.load(f).map { it.name })
+    }
+
+    @Test
     fun `las carpetas con hijos se guardan en el arbol`() {
         val f = tempFile()
         val arbol = listOf(

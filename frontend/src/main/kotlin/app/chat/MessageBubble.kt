@@ -7,7 +7,19 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.*
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.vector.ImageVector
+import app.shell.Atajo
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -36,93 +48,107 @@ internal fun MessageBubble(
     onDelete: () -> Unit,
     onCopy: () -> Unit,
     onRegenerate: (() -> Unit)? = null,
+    /** El último mensaje deja sus acciones siempre visibles. */
+    esUltimo: Boolean = false,
 ) {
     val isUser = m.role == "user"
-    Row(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start,
+    val cs = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    Column(
+        Modifier.fillMaxWidth().hoverable(interaction),
+        horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
     ) {
-        Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = if (isUser) MaterialTheme.colorScheme.primaryContainer
-            else MaterialTheme.colorScheme.surfaceVariant,
-            modifier = Modifier.widthIn(max = 700.dp),
-        ) {
-            Column(Modifier.padding(12.dp)) {
-                if (editableNow) {
-                    // Modo edición: se reemplaza el texto por un campo + acciones.
-                    OutlinedTextField(
-                        value = editText,
-                        onValueChange = onEditTextChange,
-                        modifier = Modifier.widthIn(max = 700.dp),
-                        minLines = 2,
-                        maxLines = 8,
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = onSaveEdit, enabled = editText.isNotBlank()) {
-                            Text("Guardar y reenviar")
-                        }
-                        OutlinedButton(onClick = onCancelEdit) { Text("Cancelar") }
+        if (editableNow) {
+            // Modo edición: se reemplaza el texto por un campo + acciones.
+            Column(Modifier.fillMaxWidth()) {
+                OutlinedTextField(
+                    value = editText,
+                    onValueChange = onEditTextChange,
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 2,
+                    maxLines = 10,
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = onSaveEdit, enabled = editText.isNotBlank()) { Text("Guardar y reenviar") }
+                    OutlinedButton(onClick = onCancelEdit) { Text("Cancelar") }
+                }
+            }
+            return@Column
+        }
+        // Usuario: burbuja a la derecha. IA: texto a todo el ancho, sin burbuja
+        // (se lee como un documento; el código y las tablas tienen más lugar).
+        val contenido: @Composable () -> Unit = {
+            // Selección limitada al texto (no a los botones): evita el crash
+            // "ActiveParent with no focused child" al hacer clic en las acciones.
+            SelectionContainer {
+                Column {
+                    // Tarjetas de herramientas usadas en esta respuesta (F1).
+                    m.toolCalls.forEach { tc -> ToolCallCard(tc) }
+                    if (m.role == "assistant") {
+                        MarkdownText(text = m.text.ifEmpty { "…" })
+                    } else {
+                        Text(m.text.ifEmpty { "…" }, style = MaterialTheme.typography.bodyLarge, color = cs.onPrimaryContainer)
                     }
-                } else {
-                    // Selección limitada al texto (no a los botones): evita el
-                    // crash "ActiveParent with no focused child" al hacer clic
-                    // en Editar/Borrar dentro de un contenedor de selección.
-                    SelectionContainer {
-                        Column {
-                            // Tarjetas de herramientas usadas en esta respuesta
-                            // (F1: tool calling). Antes del texto del mensaje.
-                            m.toolCalls.forEach { tc -> ToolCallCard(tc) }
-                            if (m.role == "assistant") {
-                                MarkdownText(text = m.text.ifEmpty { "…" })
-                            } else {
-                                Text(m.text.ifEmpty { "…" })
-                            }
-                            if (m.sources.isNotEmpty()) {
-                                Spacer(Modifier.height(8.dp))
-                                Text("Fuentes:", fontSize = 11.sp)
-                                m.sources.forEachIndexed { i, s -> Text("[${i + 1}] $s", fontSize = 11.sp) }
-                            }
-                            // Verificación de las citas (F9): si lo que dice la
-                            // respuesta está respaldado por la documentación.
-                            m.citation?.let { CitationBadge(it) }
-                            // Archivos que el modelo creó o descargó (F3).
-                            if (m.attachments.isNotEmpty()) {
-                                Spacer(Modifier.height(8.dp))
-                                m.attachments.forEach { a -> AttachmentCard(a) }
-                            }
+                    if (m.sources.isNotEmpty()) {
+                        Spacer(Modifier.height(10.dp))
+                        Text("Fuentes", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+                        m.sources.forEachIndexed { i, s ->
+                            Text("[${i + 1}] $s", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                         }
                     }
-                    // Acciones del mensaje: Copiar (cualquier mensaje, sobre todo
-                    // la respuesta de la IA), Editar/Borrar (solo usuario) y
-                    // Reiniciar (solo sobre la última respuesta entregada).
-                    Spacer(Modifier.height(6.dp))
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        TextButton(onClick = onCopy) {
-                            Text("Copiar", fontSize = 11.sp)
-                        }
-                        if (isUser && editable) {
-                            TextButton(onClick = onEdit) {
-                                Text("Editar", fontSize = 11.sp)
-                            }
-                        }
-                        if (editable) {
-                            TextButton(onClick = onDelete) {
-                                Text("Borrar", fontSize = 11.sp, color = MaterialTheme.colorScheme.error)
-                            }
-                        }
-                        if (onRegenerate != null) {
-                            TextButton(onClick = onRegenerate) {
-                                Text("Reiniciar", fontSize = 11.sp)
-                            }
-                        }
+                    // Verificación de las citas (F9).
+                    m.citation?.let { CitationBadge(it) }
+                    // Archivos que el modelo creó o descargó (F3).
+                    if (m.attachments.isNotEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        m.attachments.forEach { a -> AttachmentCard(a) }
                     }
                 }
             }
+        }
+        if (isUser) {
+            Surface(
+                shape = RoundedCornerShape(18.dp, 18.dp, 4.dp, 18.dp),
+                color = cs.primaryContainer,
+                modifier = Modifier.widthIn(max = 620.dp),
+            ) {
+                Box(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) { contenido() }
+            }
+        } else {
+            Box(Modifier.fillMaxWidth().padding(horizontal = 2.dp)) { contenido() }
+        }
+
+        // Acciones como iconos: aparecen al pasar el mouse (o siempre en el
+        // último mensaje). Se reserva su alto para que nada salte al aparecer.
+        val visibles = hovered || esUltimo
+        Row(
+            Modifier.height(30.dp).alpha(if (visibles) 1f else 0f),
+            horizontalArrangement = Arrangement.spacedBy(0.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (visibles) {
+                Accion(Icons.Outlined.ContentCopy, "Copiar", onCopy)
+                if (isUser && editable) Accion(Icons.Outlined.Edit, "Editar y reenviar", onEdit)
+                if (onRegenerate != null) Accion(Icons.Outlined.Refresh, "Regenerar respuesta", onRegenerate)
+                if (editable) Accion(Icons.Outlined.DeleteOutline, "Borrar", onDelete, peligro = true)
+            }
+        }
+    }
+}
+
+/** Botón de acción de un mensaje: icono chico con tooltip. */
+@Composable
+private fun Accion(icono: ImageVector, titulo: String, onClick: () -> Unit, peligro: Boolean = false) {
+    Atajo(titulo, null) {
+        IconButton(onClick = onClick, modifier = Modifier.size(30.dp)) {
+            Icon(
+                icono,
+                contentDescription = titulo,
+                modifier = Modifier.size(16.dp),
+                tint = if (peligro) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

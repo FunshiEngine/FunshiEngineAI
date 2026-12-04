@@ -7,6 +7,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import llm.config.LlmConfig
 import llm.provider.CredentialStore
+import rag.util.EscrituraAtomica
 import llm.provider.Providers
 import rag.mcp.McpConfig
 import voice.config.VoiceConfig
@@ -106,6 +107,20 @@ data class RagConfig(
  * Perfil de color guardado por el usuario (pestaña Configuración).
  * Permite guardar combinaciones (tema + acento) y re-aplicarlas en un clic.
  */
+/**
+ * Preferencias de la ventana y de la barra lateral (P3): se recuerdan entre
+ * arranques. Posición -1 = que la elija el sistema.
+ */
+@Serializable
+data class UiPrefs(
+    val sidebarCollapsed: Boolean = false,
+    val windowWidth: Int = 1280,
+    val windowHeight: Int = 800,
+    val windowX: Int = -1,
+    val windowY: Int = -1,
+    val windowMaximized: Boolean = false,
+)
+
 @Serializable
 data class ColorProfile(
     val name: String,
@@ -129,6 +144,8 @@ data class AppConfig(
     val voice: VoiceConfig = VoiceConfig(),
     /** Perfiles de color guardados por el usuario (tema + acento con nombre). */
     val uiColorProfiles: List<ColorProfile> = emptyList(),
+    /** Ventana y barra lateral (P3). */
+    val ui: UiPrefs = UiPrefs(),
 ) {
     companion object {
         /** Carga la config; si es la primera vez crea config, system prompt y carpeta de docs internas. */
@@ -256,9 +273,8 @@ data class AppConfig(
 
     /** Persiste la config actual (la usa el gestor de modelos/APIs). */
     fun save(): AppConfig {
-        val file = AppPaths.resolve("config/app-config.json")
-        Files.createDirectories(file.parent)
-        Files.writeString(file, AppJson.encodeToString(this))
+        // Atómico: un corte a mitad de escritura no deja la config truncada.
+        EscrituraAtomica.escribir(AppPaths.resolve("config/app-config.json"), AppJson.encodeToString(this))
         return this
     }
 

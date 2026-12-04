@@ -1,7 +1,10 @@
-package app.chat
+package app.shell
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -12,6 +15,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -32,21 +39,36 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.style.TextOverflow
+import app.chat.ChatViewModel
+import app.chat.deleteNode
+import app.chat.dropOnto
+import app.chat.newChat
+import app.chat.newFolder
+import app.chat.nodeIsFolder
+import app.chat.nodeName
+import app.chat.openChat
+import app.chat.renameNode
+import app.chat.subtreeCounts
+import app.chat.toggleFolder
+import app.chat.visibleChatRows
 import app.core.ChatRow
 import app.ui.ThemedVerticalScrollbar
 
 // ---------------------------------------------------------------------------
-// Sidebar de chats: árbol de carpetas con click derecho, renombrar y
-// arrastre (drag & drop) para ordenar y anidar.
+// Árbol de chats de la barra lateral: carpetas, click derecho (o el botón
+// "…" al pasar el mouse), renombrar, borrar y arrastrar para ordenar y anidar.
+// Con texto en el buscador muestra los chats que coinciden, en lista plana.
 // ---------------------------------------------------------------------------
 
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
-internal fun ChatListSidebar(vm: ChatViewModel, modifier: Modifier = Modifier) {
+internal fun ChatTreeList(vm: ChatViewModel, modifier: Modifier = Modifier) {
+    val rows = vm.visibleChatRows()
+    val buscando = vm.chatQuery.isNotBlank()
     /** Menú de click derecho: sobre qué fila (null = sobre el fondo vacío). */
     var menuRowId by remember { mutableStateOf<String?>(null) }
     var menuOnEmpty by remember { mutableStateOf(false) }
@@ -77,34 +99,48 @@ internal fun ChatListSidebar(vm: ChatViewModel, modifier: Modifier = Modifier) {
     }
 
     fun hoverTargetAt(pos: Offset): String? =
-        vm.chatRows.firstOrNull {
+        rows.firstOrNull {
             it.id != draggedId && rowBounds[it.id]?.contains(pos) == true
         }?.id
 
     Box(
         modifier
-            .background(MaterialTheme.colorScheme.surfaceVariant)
             .onGloballyPositioned { boxOrigin = it.positionInRoot() }
             // Click derecho sobre el FONDO vacío: sólo si el punto NO cayó
             // sobre una fila (las filas abren su propio menú y pisan este).
             .onPointerEvent(PointerEventType.Press) { e ->
                 if (e.button != PointerButton.Secondary) return@onPointerEvent
                 val posRoot = e.changes.first().position + boxOrigin
-                val overRow = vm.chatRows.any { rowBounds[it.id]?.contains(posRoot) == true }
+                val overRow = rows.any { rowBounds[it.id]?.contains(posRoot) == true }
                 if (!overRow) openMenu(null, e.changes.first().position)
             },
     ) {
         val listState = rememberLazyListState()
 
-        LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
-            items(vm.chatRows, key = { it.id }) { row ->
+        if (rows.isEmpty()) {
+            Text(
+                if (buscando) "Ningún chat coincide con \"${vm.chatQuery.trim()}\"." else "Todavía no hay chats.",
+                Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 8.dp, end = 10.dp, bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(1.dp),
+        ) {
+            items(rows, key = { it.id }) { row ->
                 ChatRowItem(
                     vm = vm,
                     row = row,
                     isDragging = draggedId == row.id,
                     isHover = hoverId == row.id && draggedId != null && draggedId != row.id,
+                    // En la búsqueda no se arrastra: las filas no reflejan el árbol.
+                    draggable = !buscando,
                     onClick = {
-                        if (row.isFolder) vm.toggleFolder(row.id) else vm.switchChat(row.id)
+                        if (row.isFolder) vm.toggleFolder(row.id) else vm.openChat(row.id)
                     },
                     onContextMenu = { posRoot -> openMenu(row.id, posRoot - boxOrigin) },
                     onBounds = { rect -> rowBounds[row.id] = rect },
@@ -121,7 +157,7 @@ internal fun ChatListSidebar(vm: ChatViewModel, modifier: Modifier = Modifier) {
                         val id = draggedId
                         val target = hoverId
                         if (id != null && target != null) {
-                            val intoFolder = vm.chatRows
+                            val intoFolder = rows
                                 .firstOrNull { it.id == target }?.isFolder == true
                             vm.dropOnto(id, target, intoFolder)
                         }
@@ -141,7 +177,7 @@ internal fun ChatListSidebar(vm: ChatViewModel, modifier: Modifier = Modifier) {
 
         // Fantasma del item arrastrado, siguiendo al puntero.
         draggedId?.let { id ->
-            val row = vm.chatRows.firstOrNull { it.id == id } ?: return@let
+            val row = rows.firstOrNull { it.id == id } ?: return@let
             val start = rowBounds[id]?.topLeft ?: Offset.Zero
             Box(
                 Modifier
@@ -162,11 +198,17 @@ internal fun ChatListSidebar(vm: ChatViewModel, modifier: Modifier = Modifier) {
         }
 
         // Menú contextual (sobre un item o sobre el fondo).
-        val menuRow = vm.chatRows.firstOrNull { it.id == menuRowId }
+        val menuRow = rows.firstOrNull { it.id == menuRowId }
+        // Ancla de 1 dp en el punto del clic: el menú se abre ahí mismo (con
+        // la lista entera como ancla se abría arriba, lejos de la fila).
+        Box(
+            Modifier.offset {
+                IntOffset(menuOffset.x.toInt(), menuOffset.y.toInt())
+            }.size(1.dp),
+        ) {
         DropdownMenu(
             expanded = menuRowId != null || menuOnEmpty,
             onDismissRequest = { menuRowId = null; menuOnEmpty = false },
-            offset = DpOffset(menuOffset.x.dp, menuOffset.y.dp),
         ) {
             when {
                 menuRow == null && menuOnEmpty -> {
@@ -211,6 +253,8 @@ internal fun ChatListSidebar(vm: ChatViewModel, modifier: Modifier = Modifier) {
                     )
                 }
             }
+        }
+
         }
 
         // Diálogo de renombrar (chats y carpetas).
@@ -259,6 +303,7 @@ internal fun ChatListSidebar(vm: ChatViewModel, modifier: Modifier = Modifier) {
                         onClick = { vm.deleteNode(id); deleteId = null },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError,
                         ),
                     ) { Text("Borrar") }
                 },
@@ -276,6 +321,7 @@ private fun ChatRowItem(
     row: ChatRow,
     isDragging: Boolean,
     isHover: Boolean,
+    draggable: Boolean,
     onClick: () -> Unit,
     onContextMenu: (Offset) -> Unit,
     onBounds: (Rect) -> Unit,
@@ -284,58 +330,98 @@ private fun ChatRowItem(
     onDragEnd: () -> Unit,
     onDragCancel: () -> Unit,
 ) {
+    val cs = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    // Seleccionado: fondo tenue del acento con texto de contraste pleno
+    // (antes era violeta sobre violeta y no se leía).
     val bg = when {
-        row.active -> MaterialTheme.colorScheme.primaryContainer
-        isHover -> MaterialTheme.colorScheme.secondaryContainer
+        row.active -> cs.secondaryContainer
+        isHover -> cs.secondaryContainer.copy(alpha = 0.6f)
+        hovered -> cs.surfaceContainerHigh
         else -> Color.Transparent
     }
+    val fg = if (row.active) cs.onSecondaryContainer else cs.onSurface
     // Origen de la fila en coordenadas de raíz: sirve para convertir la
     // posición local del gesto de arrastre a coordenadas globales.
     var origin by remember(row.id) { mutableStateOf(Offset.Zero) }
+    var size by remember(row.id) { mutableStateOf(Rect.Zero) }
     Row(
         Modifier
             .fillMaxWidth()
+            .height(34.dp)
             .onGloballyPositioned { coords ->
                 val r = coords.boundsInRoot()
                 origin = r.topLeft
+                size = r
                 onBounds(r)
             }
             .onPointerEvent(PointerEventType.Press) { e ->
                 if (e.button == PointerButton.Secondary) {
-                    // En coordenadas de raíz, para que el sidebar las convierta.
+                    // En coordenadas de raíz, para que la lista las convierta.
                     onContextMenu(origin + e.changes.first().position)
                 }
             }
-            .pointerInput(row.id) {
-                detectDragGestures(
-                    onDragStart = { offset -> onDragStart(origin + offset) },
-                    onDrag = { change, _ -> onDragMove(origin + change.position) },
-                    onDragEnd = { onDragEnd() },
-                    onDragCancel = { onDragCancel() },
-                )
-            }
-            .clickable(onClick = onClick)
+            .then(
+                if (draggable) Modifier.pointerInput(row.id) {
+                    detectDragGestures(
+                        onDragStart = { offset -> onDragStart(origin + offset) },
+                        onDrag = { change, _ -> onDragMove(origin + change.position) },
+                        onDragEnd = { onDragEnd() },
+                        onDragCancel = { onDragCancel() },
+                    )
+                } else Modifier
+            )
             .background(bg, RoundedCornerShape(8.dp))
+            .hoverable(interaction)
+            .clickable(onClick = onClick)
             .alpha(if (isDragging) 0.35f else 1f)
-            .padding(start = 8.dp + 14.dp * row.depth, end = 8.dp, top = 9.dp, bottom = 9.dp),
+            .padding(start = 8.dp + 16.dp * row.depth, end = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        val icono = when {
+            !row.isFolder -> Icons.Outlined.ChatBubbleOutline
+            row.expanded -> Icons.Outlined.FolderOpen
+            else -> Icons.Outlined.Folder
+        }
         if (row.isFolder) {
             Icon(
                 if (row.expanded) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowRight,
                 contentDescription = null,
-                modifier = Modifier.size(18.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(16.dp),
+                tint = cs.onSurfaceVariant,
             )
             Spacer(Modifier.width(2.dp))
         }
+        Icon(
+            icono,
+            contentDescription = null,
+            modifier = Modifier.size(16.dp),
+            tint = if (row.active) cs.onSecondaryContainer else cs.onSurfaceVariant,
+        )
+        Spacer(Modifier.width(10.dp))
         Text(
             row.name,
             Modifier.weight(1f),
-            fontSize = 13.sp,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = if (row.active) androidx.compose.ui.text.font.FontWeight.Medium else null,
             maxLines = 1,
-            color = if (row.active) MaterialTheme.colorScheme.onPrimaryContainer
-            else MaterialTheme.colorScheme.onSurface,
+            overflow = TextOverflow.Ellipsis,
+            color = fg,
         )
+        // Acciones al pasar el mouse: el mismo menú que el click derecho.
+        if (hovered || row.active) {
+            IconButton(
+                onClick = { onContextMenu(Offset(size.right - 8f, size.bottom)) },
+                modifier = Modifier.size(28.dp),
+            ) {
+                Icon(
+                    Icons.Default.MoreHoriz,
+                    contentDescription = "Opciones",
+                    modifier = Modifier.size(16.dp),
+                    tint = if (row.active) cs.onSecondaryContainer else cs.onSurfaceVariant,
+                )
+            }
+        }
     }
 }

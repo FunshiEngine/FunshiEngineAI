@@ -183,6 +183,17 @@ Pendiente (fuera de V1, ideas):
 
 ---
 
+### 0.5 Barra lateral única y tema (P3)
+
+**Estado:** IMPLEMENTADO (2026-12-03) — 498 tests en verde y revisado en la app: barra
+expandida y colapsada, Ctrl+B/N/K, búsqueda sin resultados, estado vacío, menú "…" y click
+derecho, tema claro y oscuro, borrado de un chat (con `chats.json.bak` creado).
+
+- [x] `app.shell` (AppShell, Sidebar, ChatTreeList) y `app.theme`; fuera `NavigationRail` y `ChatScreen`.
+- [x] Cabecera del chat, columna de lectura, acciones al pasar el mouse, estado vacío.
+- [x] Atajos y modo colapsado recordado; ventana recordada (`ui` en `app-config.json`).
+- [x] Guardado atómico + respaldo de `chats.json`; guardado atómico de `app-config.json`.
+
 ### 0.4 Proveedores y claves de API (P2)
 
 **Estado:** IMPLEMENTADO (2026-12-03) — 478 tests en verde y verificado en runtime con un

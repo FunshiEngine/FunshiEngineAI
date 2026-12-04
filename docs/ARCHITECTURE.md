@@ -127,10 +127,12 @@ El módulo **no depende de ktor**: el HTTP es el `HttpClient` del JDK, igual que
 
 | Paquete | Contenido |
 |---------|-----------|
-| `app` | `Main` (ventana, tema), `NavigationRail` (sidebar colapsable) |
+| `app` | `Main` (ventana: tamaño/posición recordados, mínimo 900x600, atajos) |
+| `app.theme` | `AppTheme`: esquema claro/oscuro completo derivado del acento (superficies neutras, contraste WCAG comprobado en `ThemeTest`), tipografía y formas |
+| `app.shell` | `AppShell` (barra lateral + pantalla activa, banners globales), `Sidebar` (marca, nuevo chat, buscador, árbol, navegación, estado del motor; colapsable), `ChatTreeList` (árbol de chats: drag & drop, menú contextual, búsqueda), `ShellUi` (atajos Ctrl+B/N/K) |
 | `app.core` | Tipos compartidos: `UiState.kt` (`Screen`, `UiMessage`, `UiToolCall`, `UiProgress`), `ChatTree.kt` (`ChatNode`, `ChatRow`, `ChatTree`), `ModelKinds.kt` (`ModelCatalogKind` y qué repos/modelos son de voz) |
 | `app.ui` | Render de contenido: `Markdown.kt` (parser + `MarkdownText`), `CodeBlock.kt` (resaltado, copiar, guardar), `MathRender.kt` (F5: TeX → imagen con JLaTeXMath), `Scrollbar.kt` (scrollbar con el color del tema y control por teclado) |
-| `app.chat` | La pantalla de chat: `ChatViewModel` + áreas, `ChatCommands`, `ChatMessages`, `ChatPane`, `ChatSidebar`, `MessageBubble`, `ToolCallCard`, `ComposerBar`, `ChatScreen`, `ChatScrollbarAdapter`, `LoadingPane`, `ChatTools` (F7), `ChatVoice` + `VoiceBar` (V1), `ChatVoiceModels` (V2) |
+| `app.chat` | La pantalla de chat: `ChatViewModel` + áreas, `ChatCommands`, `ChatMessages`, `ChatPane` (cabecera, mensajes centrados, estado vacío), `MessageBubble`, `ToolCallCard`, `ComposerBar`, `ChatScrollbarAdapter`, `LoadingPane`, `ChatTools` (F7), `ChatVoice` + `VoiceBar` (V1), `ChatVoiceModels` (V2) |
 | `app.screens` | `ModelsScreen` (catálogos de texto y de voz), `ApisScreen`, `SettingsPane`, `SettingsComponents`, `ToolsSettings` (F7), `VoiceSettings` (V1) |
 
 ---
@@ -895,12 +897,13 @@ falta un motor externo (whisper.cpp, motor de voz del sistema).
 
 | Archivo | Responsabilidad |
 |---------|-----------------|
-| `app/Main.kt` | Entry point, ventana, tema dinámico |
-| `app/NavigationRail.kt` | Sidebar colapsable (200/72dp), animado; "Chat / Modelos / Motor / Config" |
-| `app/chat/ChatScreen.kt` | Layout raíz: sidebar + contenido + banner de carga |
-| `app/chat/ChatPane.kt` | UI del chat: lista de burbujas, sidebar de chats y redactor |
-| `app/chat/ChatSidebar.kt` | Árbol de chats/carpetas (drag & drop, click derecho) |
-| `app/chat/MessageBubble.kt` | Burbuja de mensaje (usuario / modelo) con copiar y reiniciar |
+| `app/Main.kt` | Entry point, ventana (recuerda tamaño y posición), tema, atajos de teclado |
+| `app/theme/Theme.kt` | Esquema de colores completo a partir del acento, tipografía y formas |
+| `app/shell/AppShell.kt` | Layout raíz: barra lateral + pantalla activa + banners de error y progreso |
+| `app/shell/Sidebar.kt` | Barra lateral única (264/60 dp): nuevo chat, buscador, chats, navegación, estado del motor |
+| `app/shell/ChatTreeList.kt` | Árbol de chats/carpetas (drag & drop, click derecho o "…", búsqueda plana) |
+| `app/chat/ChatPane.kt` | UI del chat: cabecera, mensajes (columna de 860 dp centrada), redactor y línea de estado |
+| `app/chat/MessageBubble.kt` | Mensaje: burbuja del usuario, respuesta de la IA a todo el ancho, acciones al pasar el mouse |
 | `app/chat/ToolCallCard.kt` | Tarjeta de herramienta: nombre, argumentos, estado y resultado |
 | `app/chat/AttachmentCard.kt` | Tarjeta de adjunto: nombre, tamaño, tipo y acciones Abrir / Guardar… |
 | `app/chat/PermissionDialog.kt` | Diálogo de permiso de herramienta (Permitir siempre / Una vez / Cancelar) |
@@ -945,8 +948,8 @@ se testea sin Compose (`ScrollbarKeysTest`).
    que aparezcan como adjuntos.
 2. **Nueva fuente RAG**: implementa `DocSource` y agrégala a `KnowledgeBase.sync()`.
 3. **Nuevo proveedor LLM**: implementa `LlmGateway` y regístralo en `LlmService.start()`.
-4. **Nueva pantalla**: añade el valor al enum `Screen`, el `case` en `ChatScreen` y el item en
-   `NavigationRail`.
+4. **Nueva pantalla**: añade el valor al enum `Screen`, el `case` en `AppShell` y el destino en
+   `NAVEGACION` (`app/shell/Sidebar.kt`).
 5. **Config extra**: extiende `LlmConfig` / `RagConfig` (serialización automática con
    `@Serializable`).
 6. **Nuevo motor de voz**: implementa `SpeechToTextGateway` o `TextToSpeechGateway` en
@@ -978,7 +981,7 @@ se testea sin Compose (`ScrollbarKeysTest`).
 ├── config/
 │   ├── app-config.json      # configuración persistida (sin claves)
 │   ├── credentials.json     # claves de API por proveedor (permisos 600)
-│   ├── chats.json           # árbol de chats (carpetas + mensajes + tool cards)
+│   ├── chats.json           # guardado atómico; chats.json.bak = el guardado anterior           # árbol de chats (carpetas + mensajes + tool cards)
 │   └── system_prompt.md     # prompt del sistema (editable)
 ├── models/                  # GGUF descargados
 │   └── voz/                 # modelos de voz (los .bin de whisper.cpp)

@@ -222,6 +222,12 @@ class ChatViewModel {
     /** Id del chat activo. */
     var activeChatId by mutableStateOf("")
         internal set
+    /** Barra lateral colapsada a sólo iconos (P3, se recuerda). */
+    var sidebarCollapsed by mutableStateOf(config.ui.sidebarCollapsed)
+        internal set
+    /** Texto del buscador de chats de la barra lateral ("" = árbol normal). */
+    var chatQuery by mutableStateOf("")
+        internal set
     /** Modo del chat: "GENERAL" (libre) u "DOCS" (RAG sobre documentación). */
     var chatMode by mutableStateOf(config.llm.chatMode)
         internal set
