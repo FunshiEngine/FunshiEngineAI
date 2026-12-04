@@ -138,9 +138,25 @@ internal fun ChatViewModel.addModel(repo: String, file: String, label: String) {
         error = "Indica repo y archivo (ej. unsloth/...-GGUF y *.gguf)."
         return
     }
+    if (file.lowercase().substringAfterLast('/').startsWith("mmproj")) {
+        error = "\"$file\" es el proyector de visión, no el modelo: elegí el .gguf del modelo (se agrega solo)."
+        return
+    }
     val id = "${repo.substringAfterLast("/")}-${file.hashCode().toUInt().toString(36)}"
-    models.addModel(ModelPreset(id = id, label = label.ifBlank { file }, repo = repo.trim(), file = file.trim()))
+    val preset = ModelPreset(id = id, label = label.ifBlank { file }, repo = repo.trim(), file = file.trim())
+    models.addModel(preset)
     refreshLists()
+    // P4: si el repo trae un proyector de visión (mmproj), el modelo lo usa.
+    scope.launch {
+        val mmproj = runCatching {
+            withContext(Dispatchers.IO) { HuggingFaceDownloader.listGgufFiles(repo.trim(), config.llm.hfToken) }
+        }.getOrNull()?.map { it.name }?.let { llm.catalog.ModelManager.elegirMmproj(it) }
+        if (mmproj != null) {
+            models.addModel(preset.copy(mmproj = mmproj, label = preset.label + if (label.isBlank()) " · visión" else ""))
+            refreshLists()
+            status = "Modelo con visión: se descargará también $mmproj."
+        }
+    }
 }
 
 internal fun ChatViewModel.removeModel(id: String) {

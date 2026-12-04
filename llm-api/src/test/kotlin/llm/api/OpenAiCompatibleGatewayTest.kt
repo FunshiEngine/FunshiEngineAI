@@ -83,6 +83,33 @@ class OpenAiCompatibleGatewayTest {
      * ------------------------------------------------------------------ */
 
     @Test
+    fun `un mensaje con imagenes va como array de partes con el texto al final`() = runBlocking {
+        lineasSse = texto("ok")
+        val img = "data:image/jpeg;base64,AQID"
+        gateway().chatStream(
+            listOf(ChatMessage("system", "sos útil"), ChatMessage("user", "¿qué ves?", images = listOf(img, img))),
+        ).toList()
+        val msgs = kotlinx.serialization.json.Json.parseToJsonElement(bodies.single())
+            .let { it as kotlinx.serialization.json.JsonObject }["messages"].toString()
+        // El system sigue siendo texto; el user lleva dos image_url y el texto.
+        assertTrue(msgs.contains("""{"role":"system","content":"sos útil"}"""), msgs)
+        assertTrue(
+            msgs.contains(
+                """{"role":"user","content":[{"type":"image_url","image_url":{"url":"$img"}},""" +
+                    """{"type":"image_url","image_url":{"url":"$img"}},{"type":"text","text":"¿qué ves?"}]}""",
+            ),
+            msgs,
+        )
+    }
+
+    @Test
+    fun `sin imagenes el contenido sigue siendo texto plano`() = runBlocking {
+        lineasSse = texto("ok")
+        gateway().chatStream(listOf(ChatMessage("user", "hola"))).toList()
+        assertTrue(bodies.single().contains(""""content":"hola""""), bodies.single())
+    }
+
+    @Test
     fun `el texto del stream se arma completo`() = runBlocking {
         lineasSse = texto("hola ", "mundo")
         val chunks = gateway().chatStream(listOf(ChatMessage("user", "hi"))).toList()

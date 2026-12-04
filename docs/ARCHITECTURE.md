@@ -87,6 +87,7 @@ Política (la misma para llama.cpp y whisper.cpp):
 | `llm.local` | `LlamaSetup` (gestor del `llama-server` oficial y su progreso), `LocalServerManager` (proceso, puerto, health, reintento con otra versión) |
 | `llm.catalog` | `ModelManager`, `HuggingFaceDownloader`, entradas de catálogo (`ModelEntry`, `HfGgufFile`…) |
 | `llm.service` | `LlmService`: fachada que une gateway + modelo local y decide LOCAL/REMOTE; `remoteGateway` arma cualquier gateway remoto con la clave del proveedor |
+| `llm.vision` | `ImagePrep`: JPEG de lado ≤ 1600 px recomprimido hasta el tope del proveedor, girar 90°, data URL |
 | `llm.provider` | `Providers` (catálogo, proveedor por URL, id de clave), `ConfigRefs` (`{env:}`/`{file:}`), `CredentialStore` (`config/credentials.json`, 600, una clave por proveedor, enmascarado) |
 
 `ToolSpec` vive en `llm-api` (y no en `backend`) porque es el gateway quien serializa el catálogo
@@ -824,7 +825,7 @@ Archivo: `<app-home>/config/app-config.json`
 - Carga: `AppConfig.loadOrCreate()` (crea defaults + system prompt + carpeta docs si es la
   primera vez).
 - Persistencia: `config.save()` atómica (JSON pretty-print).
-- **Migración por `configVersion`**: la versión actual es **8**. v1→v2: se eliminan las APIs
+- **Migración por `configVersion`**: la versión actual es **9**. v1→v2: se eliminan las APIs
   localhost prefijadas. v2→v3: `chatTimeoutMs = 0` (sin límite de
   tiempo por respuesta). v3→v4: se agregan las secciones `tools`, `outputs`, `latex` y `mcp`,
   **con los mismos valores que usaban las constantes del código**: una instalación migrada se
@@ -840,6 +841,13 @@ Archivo: `<app-home>/config/app-config.json`
   (resolviendo `{env:}`/`{file:}`) → la variable estándar del proveedor → "". Chat, voz y prueba de
   conexión piden la clave por URL (`keyFor`), así una clave sirve para todas las APIs del proveedor.
   La UI sólo recibe `masked()` (una referencia se muestra tal cual: no es secreta).
+- v8→v9 (P4): se agregan al `modelCatalog` guardado los presets con visión (Qwen3-VL) cuyo id
+  no exista. Campos nuevos: `hfMmproj` (proyector del modelo activo) y `visionApiId`.
+- **Visión (P4)**: `ChatMessage.images` (data URLs) hace que el gateway mande `content` como
+  array `[image_url…, text]`. En el frontend (`ChatImages.kt`) las imágenes se guardan en
+  `chats/<chat>/img/<hash>.jpg` y viajan como rutas hasta `sendInternal`, que elige quién las ve
+  (`destinoVision`: el motor si tiene `mmproj` o es remoto, si no `visionApiId`) y las convierte
+  con el tope del proveedor. El `mmproj` vive en `models/texto/mmproj/<owner>__<repo>/`.
 - Las secciones `tools`, `outputs` y `latex` **no son decorativas**: los lee el código (topes de
   tamaño, motor de LaTeX, timeout por herramienta) y se editan en **Ajustes → Herramientas**.
 - La sección `mcp` declara los servidores MCP (id, nombre, transporte, comando/args/env o URL,

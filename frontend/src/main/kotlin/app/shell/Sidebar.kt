@@ -304,13 +304,17 @@ internal fun resumenMotor(vm: ChatViewModel): String {
     val estado = when {
         vm.error.isNotEmpty() -> "Con error"
         !vm.ready -> "Preparando"
+        // `busy` también marca descargas: con progreso en curso no está respondiendo.
+        vm.progress != null -> "Descargando"
         vm.busy -> "Respondiendo"
         else -> "Listo"
     }
     val donde = if (l.mode == LlmMode.REMOTE) {
         l.apiPresets.firstOrNull { it.id == l.activeApiId }?.label ?: "API remota"
-    } else "local · ${l.modelName}"
-    return "$estado · $donde"
+    } else "local · ${l.localModelLabel()}"
+    // P4: si el motor local entiende imágenes, se dice.
+    val vision = if (l.mode == LlmMode.LOCAL && l.hfMmproj.isNotBlank()) " · visión" else ""
+    return "$estado · $donde$vision"
 }
 
 @Composable

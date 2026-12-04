@@ -110,6 +110,17 @@ class ChatTree {
         return tree.remove(p)
     }
 
+    /** Ids de todos los chats del subárbol [id] (incluido él si es un chat). */
+    fun chatIdsIn(id: String): List<String> {
+        val out = ArrayList<String>()
+        fun walk(x: Position<ChatNode>) {
+            if (x.getElement() is ChatNode.Chat) out += x.getElement().id
+            tree.children(x).forEach { walk(it) }
+        }
+        pos[id]?.let { walk(it) }
+        return out
+    }
+
     /** (chats, carpetas) de todo el subárbol [id], incluido el propio nodo. */
     fun subtreeCounts(id: String): Pair<Int, Int> {
         var chats = 0

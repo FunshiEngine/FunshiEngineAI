@@ -84,6 +84,11 @@ internal fun MessageBubble(
             // "ActiveParent with no focused child" al hacer clic en las acciones.
             SelectionContainer {
                 Column {
+                    // Imágenes adjuntas (P4).
+                    if (m.images.isNotEmpty()) {
+                        ImagenesMensaje(m.images)
+                        if (m.text.isNotEmpty()) Spacer(Modifier.height(8.dp))
+                    }
                     // Tarjetas de herramientas usadas en esta respuesta (F1).
                     m.toolCalls.forEach { tc -> ToolCallCard(tc) }
                     if (m.role == "assistant") {

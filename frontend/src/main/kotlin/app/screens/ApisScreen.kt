@@ -184,6 +184,9 @@ fun ApisPane(vm: ChatViewModel) {
                 )
             }
 
+            // Visión (P4): quién responde las imágenes.
+            VisionCard(vm)
+
             // ---------- 3. Configuración del modo elegido ----------
             if (verRemoto) {
                 // Proveedores: una clave por proveedor, compartida por chat, voz y visión.

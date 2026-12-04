@@ -1,6 +1,7 @@
 package app.chat
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -95,7 +96,17 @@ fun ChatPane(vm: ChatViewModel) {
         if (vm.messages.isNotEmpty() && followToBottom.value) scrollToBottom()
     }
 
-    Column(Modifier.fillMaxSize()) {
+    // Arrastrar imágenes sobre el chat las adjunta (P4).
+    val soltando = remember { mutableStateOf(false) }
+    Column(
+        Modifier
+            .fillMaxSize()
+            .soltarImagenes(vm, soltando)
+            .then(
+                if (soltando.value) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(12.dp))
+                else Modifier
+            ),
+    ) {
         ChatTopBar(vm)
         if (!vm.ready) LinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(2.dp))
 

@@ -183,6 +183,20 @@ Pendiente (fuera de V1, ideas):
 
 ---
 
+### 0.6 Imágenes en el chat (P4)
+
+**Estado:** IMPLEMENTADO (2026-12-04) — 511 tests en verde y verificado en la app con
+Qwen3-VL-4B local (`--mmproj`, "loaded multimodal model"): pegar con Ctrl+V, el aviso previo
+con Phi-4-mini, la descripción de una imagen de prueba (texto "PRUEBA 42", formas y colores) y
+una pregunta de seguimiento que usa la misma imagen. Sin probar en runtime: un proveedor
+remoto real (sin claves; el formato está cubierto por tests contra un servidor HTTP local) y la
+API de visión alternativa.
+
+- [x] `ChatMessage.images` → `content` por partes; `llm.vision.ImagePrep` (escala, tope de bytes, girar).
+- [x] `ModelPreset.mmproj`, descarga del par, `--mmproj`; Qwen3-VL en el catálogo (config v9).
+- [x] Adjuntar por botón, arrastrar y Ctrl+V; miniaturas y visor; imágenes guardadas con el chat.
+- [x] API de visión alternativa y aviso previo si nadie puede ver la imagen.
+
 ### 0.5 Barra lateral única y tema (P3)
 
 **Estado:** IMPLEMENTADO (2026-12-03) — 498 tests en verde y revisado en la app: barra

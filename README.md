@@ -309,8 +309,10 @@ En desarrollo todo (config, modelos, docs internas) vive en `<raíz>/app-home`.
 - [x] **P3 — barra lateral única**: chats y navegación en una sola barra (colapsable, Ctrl+B),
       buscador de chats (Ctrl+K), tema derivado del acento con contraste comprobado, mensajes en
       columna centrada y `chats.json` con guardado atómico y respaldo.
+- [x] **P4 — imágenes en el chat**: adjuntar (botón, arrastrar, Ctrl+V), modelos locales con
+      visión (Qwen3-VL + `mmproj`) o una API multimodal, y API de visión alternativa.
 - [x] **Arquitectura modular**: un paquete por área en los tres módulos.
-- [x] **Tests**: 498 tests deterministas con JUnit 5 (`./gradlew test`), reglas en
+- [x] **Tests**: 511 tests deterministas con JUnit 5 (`./gradlew test`), reglas en
       `docs/TESTING.md`.
 - [x] **Verificador determinista de citas**: cada `[n]` de la respuesta se comprueba contra su
       fuente; la respuesta muestra si está respaldada.

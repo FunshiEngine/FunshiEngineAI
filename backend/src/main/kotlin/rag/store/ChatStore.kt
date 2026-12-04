@@ -56,6 +56,11 @@ data class StoredMessage(
     val attachments: List<StoredAttachment> = emptyList(),
     /** Verificación de las citas (sólo en modo Docs, opcional). */
     val citation: StoredCitation? = null,
+    /**
+     * Imágenes adjuntas (P4): rutas relativas al `app-home`
+     * (`chats/<chat>/img/<hash>.jpg`), ya preparadas en JPEG.
+     */
+    val images: List<String> = emptyList(),
 )
 
 /**

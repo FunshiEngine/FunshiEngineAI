@@ -225,6 +225,9 @@ class ChatViewModel {
     /** Barra lateral colapsada a sólo iconos (P3, se recuerda). */
     var sidebarCollapsed by mutableStateOf(config.ui.sidebarCollapsed)
         internal set
+    /** Imágenes adjuntas al mensaje que se está escribiendo (P4, rutas relativas). */
+    var adjuntos by mutableStateOf(listOf<String>())
+        internal set
     /** Texto del buscador de chats de la barra lateral ("" = árbol normal). */
     var chatQuery by mutableStateOf("")
         internal set
@@ -377,34 +380,51 @@ class ChatViewModel {
         testResult = ""
     }
 
-    fun send(text: String) {
-        if (text.isBlank()) return
-        val trimmed = text.trim()
+    /**
+     * Envía [text]. [imagenes] null = las adjuntas en el redactor (y las
+     * consume); regenerar y editar pasan las del mensaje original.
+     */
+    fun send(text: String, imagenes: List<String>? = null) {
+        val imgs = imagenes ?: adjuntos
+        if (text.isBlank() && imgs.isEmpty()) return
+        // Sólo imágenes: una pregunta por defecto (el mensaje no queda vacío).
+        val trimmed = text.trim().ifEmpty { "¿Qué hay en esta imagen?" }
         // La IA está respondiendo: el texto se encola y se enviará junto con
         // los demás en un solo mensaje (uno debajo del otro) al terminar.
         if (busy) {
+            // Las imágenes no se encolan: quedan en el redactor hasta el próximo envío.
+            if (imagenes == null && adjuntos.isNotEmpty()) {
+                status = "Esperá a que termine la respuesta para enviar imágenes."
+                return
+            }
             queuedMessages = queuedMessages + trimmed
             status = "${queuedMessages.size} mensaje(s) en cola — se enviarán juntos al terminar la respuesta."
             return
         }
         // Comandos de chat: se procesan localmente, sin tocar el modelo.
-        if (trimmed.startsWith("/")) {
+        if (trimmed.startsWith("/") && imgs.isEmpty()) {
             handleCommand(trimmed)
             return
         }
-        val history = messages.filter { it.text.isNotEmpty() }.map { ChatMessage(it.role, it.text) }
+        if (imgs.isNotEmpty() && !puedeVerImagenes()) {
+            error = motivoSinVision()
+            return
+        }
+        if (imagenes == null) adjuntos = emptyList()
+        // Historial: el último mensaje con imágenes las conserva (P4).
+        val history = historialConImagenes(messages)
         // Añadir mensaje del usuario + placeholder del asistente inmediatamente
-        messages = messages + UiMessage("user", text) + UiMessage("assistant", "…")
+        messages = messages + UiMessage("user", trimmed, images = imgs) + UiMessage("assistant", "…")
         
         if (engine == null || !ready) {
             // Encolar para cuando el modelo esté listo
-            pendingMessages.add(text to history)
+            pendingMessages.add(trimmed to history)
             queued = true
             status = "Mensaje encolado — el modelo se está cargando…"
             return
         }
         
-        sendInternal(text, history)
+        sendInternal(trimmed, history)
     }
 
     /** Lógica interna de envío (engine garantizado no-nulo y ready=true). */
@@ -417,15 +437,28 @@ class ChatViewModel {
         error = ""
         testResult = ""
         chatJob?.cancel()
+        // Imágenes del turno (P4): las del mensaje del usuario que se responde.
+        val imgsTurno = messages.lastOrNull { it.role == "user" }?.images.orEmpty()
+        val hayImagenes = imgsTurno.isNotEmpty() || history.any { it.images.isNotEmpty() }
+        // Quién ve las imágenes: el motor, la API de visión o nadie (se quitan).
+        val vision = if (hayImagenes) destinoVision() else null
         chatJob = scope.launch {
             try {
                 val useDocs = chatMode == "DOCS"
-                val prepared = withContext(Dispatchers.IO) { eng.prepare(text, history, useDocs) }
+                val prepared = withContext(Dispatchers.IO) {
+                    val p = eng.prepare(text, history, useDocs)
+                    val conTurno = p.messages.toMutableList().also { ms ->
+                        val i = ms.indexOfLast { it.role == "user" }
+                        if (i >= 0 && imgsTurno.isNotEmpty()) ms[i] = ms[i].copy(images = imgsTurno)
+                    }
+                    p.copy(messages = conImagenes(conTurno, vision?.baseUrl.orEmpty(), ve = vision != null))
+                }
                 val sourceLabels = prepared.sources.map { it.label }.distinct()
                 // Camino nativo (`tool_calls` del protocolo OpenAI) sólo REMOTO;
-                // LOCAL usa catálogo por prompt con bloque delimitado.
-                val native = config.llm.mode == LlmMode.REMOTE
-                val loop = AgentLoop(eng.gateway, tools, native, config.tools.timeoutMs)
+                // LOCAL usa catálogo por prompt con bloque delimitado. Si
+                // responde la API de visión, también es remoto.
+                val native = config.llm.mode == LlmMode.REMOTE || vision?.gateway != null
+                val loop = AgentLoop(vision?.gateway ?: eng.gateway, tools, native, config.tools.timeoutMs)
                 var cards = listOf<UiToolCall>()
                 var attachments = listOf<UiAttachment>()
                 val sb = StringBuilder()
@@ -487,6 +520,11 @@ class ChatViewModel {
                         null
                     }
                     updateLast(answer.text, sourceLabels, cards, attachments, citation)
+                } else {
+                    // El usuario cambió de chat (o creó otro) mientras respondíamos:
+                    // la respuesta va igual a SU chat. Antes se perdía y el chat
+                    // quedaba con la pregunta sola.
+                    guardarRespuestaEn(originChatId, UiMessage("assistant", answer.text, sourceLabels, cards, attachments))
                 }
                 // El chat por voz espera esta respuesta para leerla en voz
                 // alta: se le entrega por el único punto de enganche que hay
@@ -511,7 +549,9 @@ class ChatViewModel {
                 if (activeChatId == originChatId) updateLast("(cancelado)")
             } catch (e: Exception) {
                 if (activeChatId == originChatId) updateLast("⚠ ${friendly(e)}")
+                else guardarRespuestaEn(originChatId, UiMessage("assistant", "⚠ ${friendly(e)}"))
             } finally {
+                vision?.gateway?.close()
                 busy = false
                 // Sólo persiste si seguimos en el mismo chat; si no, el historial
                 // ajeno ya quedó guardado por quien lo cambió/borró.
@@ -532,7 +572,7 @@ class ChatViewModel {
         if (queuedMessages.isEmpty()) return
         val combined = queuedMessages.joinToString("\n\n")
         queuedMessages = emptyList()
-        send(combined)
+        send(combined, imagenes = emptyList())
     }
 
     /** Cancela la generación en curso (botón Detener) o desencola mensajes pendientes. */
@@ -581,8 +621,9 @@ class ChatViewModel {
         val userIndex = (index - 1 downTo 0).firstOrNull { messages[it].role == "user" } ?: return
         val userText = messages[userIndex].text
         if (userText.isBlank() || userText == "…") return
+        val imgs = messages[userIndex].images
         messages = messages.take(userIndex)
-        send(userText)
+        send(userText, imgs)
     }
 
     /**
@@ -611,8 +652,9 @@ class ChatViewModel {
         if (index !in messages.indices || messages[index].role != "user") return
         // Corta el historial en ese punto y vuelve a enviar: la respuesta anterior
         // y los turnos posteriores quedan descartados (como en los chats típicos).
+        val imgs = messages[index].images
         messages = messages.take(index)
-        send(text)
+        send(text, imgs)
     }
 
     internal fun updateLast(

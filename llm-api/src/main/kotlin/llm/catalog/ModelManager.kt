@@ -65,9 +65,11 @@ class ModelManager(
         return cfg.modelCatalog.map { p ->
             val f = dir.resolve(p.file)
             val part = dir.resolve(p.file + ".part")
+            // Con visión, el modelo está listo sólo si también está su proyector.
+            val proyector = !p.vision || isNonEmpty(mmprojPath(dir, p.repo, p.mmproj))
             ModelEntry(
                 preset = p,
-                downloaded = isNonEmpty(f),
+                downloaded = isNonEmpty(f) && proyector,
                 active = p.repo == cfg.hfRepo && p.file == cfg.hfFile,
                 sizeBytes = sizeOf(f),
                 partBytes = if (isNonEmpty(f)) 0L else sizeOf(part),
@@ -87,18 +89,25 @@ class ModelManager(
             var last = 0L
             // Reporte inicial: la UI puede pintar la barra desde el primer instante.
             onProgress(ModelOpProgress("download", preset.label, 0L, 0L, 0))
-            return HuggingFaceDownloader(cfg.hfToken).ensureModel(
-                preset.repo, preset.file, modelsDir(),
-            ) { done, total ->
+            fun progreso(label: String): (Long, Long) -> Unit = { done, total ->
                 val now = System.currentTimeMillis()
                 val finished = total > 0 && done >= total
                 // Throttle de 250 ms, pero SIEMPRE se emite el último (100%).
                 if (now - last > 250 || finished) {
                     last = now
                     val pct = if (total > 0) ((done * 100 / total).toInt().coerceIn(0, 100)) else null
-                    onProgress(ModelOpProgress("download", preset.label, done, total, pct))
+                    onProgress(ModelOpProgress("download", label, done, total, pct))
                 }
             }
+            val hf = HuggingFaceDownloader(cfg.hfToken)
+            val modelo = hf.ensureModel(preset.repo, preset.file, modelsDir(), progreso(preset.label))
+            // Modelo con visión: también su proyector (mmproj), en su carpeta.
+            if (preset.vision) {
+                last = 0L
+                val destino = mmprojPath(modelsDir(), preset.repo, preset.mmproj)
+                hf.ensureModel(preset.repo, preset.mmproj, destino.parent, progreso("${preset.label} — visión (mmproj)"))
+            }
+            return modelo
         } finally {
             if (downloadJob == job) downloadJob = null
         }
@@ -110,7 +119,7 @@ class ModelManager(
 
     /** Marca el preset como activo y lo persiste (el próximo arranque lo levanta). */
     fun activate(preset: ModelPreset) {
-        save(cfg.copy(hfRepo = preset.repo, hfFile = preset.file))
+        save(cfg.copy(hfRepo = preset.repo, hfFile = preset.file, hfMmproj = preset.mmproj))
     }
 
     fun addModel(preset: ModelPreset) {
@@ -163,6 +172,33 @@ class ModelManager(
             }
 
     fun current(): LlmConfig = cfg
+
+    companion object {
+        /**
+         * Dónde va el `mmproj` de un repo: `<models>/mmproj/<owner>__<repo>/<archivo>`.
+         * Cada repo en su carpeta porque muchos usan el mismo nombre
+         * (`mmproj-F16.gguf`) y se pisarían entre sí.
+         */
+        /**
+         * El proyector de visión de un repo entre sus archivos [nombres], o
+         * null si no tiene. Prefiere el Q8_0 (liviano y sin pérdida visible),
+         * después F16, BF16 y cualquier otro; nunca el F32 si hay otro.
+         */
+        fun elegirMmproj(nombres: List<String>): String? {
+            val candidatos = nombres.filter { it.substringAfterLast('/').lowercase().let { n -> n.startsWith("mmproj") && n.endsWith(".gguf") } }
+            if (candidatos.isEmpty()) return null
+            // Por token entero: "bf16" contiene "f16" y no es lo mismo.
+            fun cuant(n: String) = n.substringAfterLast('/').lowercase().removeSuffix(".gguf").split('-', '_', '.')
+                .let { t -> t.zipWithNext { a, b -> "${a}_$b" } + t }
+            val orden = listOf("q8_0", "f16", "bf16")
+            return orden.firstNotNullOfOrNull { q -> candidatos.firstOrNull { q in cuant(it) } }
+                ?: candidatos.firstOrNull { "f32" !in cuant(it) }
+                ?: candidatos.first()
+        }
+
+        fun mmprojPath(modelsDir: Path, repo: String, file: String): Path =
+            modelsDir.resolve("mmproj").resolve(repo.trim().replace("/", "__").replace("..", "_")).resolve(file)
+    }
 
     private fun isNonEmpty(p: Path): Boolean =
         try {

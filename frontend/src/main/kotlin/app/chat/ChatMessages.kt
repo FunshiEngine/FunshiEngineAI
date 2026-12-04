@@ -22,6 +22,7 @@ internal object ChatMessages {
         m.toolCards.map { c -> UiToolCall(c.name, c.args, c.ok, c.result) },
         m.attachments.map { a -> UiAttachment(a.name, a.path, a.sizeBytes, a.mime) },
         m.citation?.let { c -> UiCitation(c.verified, c.unsupported, c.unknown) },
+        m.images,
     )
 
     /** Conversión mensaje UI → persistido. */
@@ -30,5 +31,6 @@ internal object ChatMessages {
         m.toolCalls.map { c -> StoredToolCall(c.name, c.args, c.ok, c.result) },
         m.attachments.map { a -> StoredAttachment(a.name, a.path, a.sizeBytes, a.mime) },
         m.citation?.let { c -> StoredCitation(c.verified, c.unsupported, c.unknown) },
+        m.images,
     )
 }

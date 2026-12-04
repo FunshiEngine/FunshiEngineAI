@@ -76,10 +76,23 @@ class LlmService(
                         }
                     }
                 }
+                // Modelo con visión (P4): su proyector, que se pasa con --mmproj.
+                val mmproj = if (cfg.hfMmproj.isBlank()) null else {
+                    val destino = llm.catalog.ModelManager.mmprojPath(baseDir.resolve(cfg.modelsDir), cfg.hfRepo, cfg.hfMmproj)
+                    retryTransient("descarga del proyector de visión") {
+                        HuggingFaceDownloader(cfg.hfToken).ensureModel(cfg.hfRepo, cfg.hfMmproj, destino.parent) { done, total ->
+                            val now = System.currentTimeMillis()
+                            if (now - last > 300 || (total > 0 && done >= total)) {
+                                last = now
+                                onDownload(done, total)
+                            }
+                        }
+                    }
+                }
                 // Servidor por arranque: siempre con la config vigente.
                 server?.stop()
                 val srv = LocalServerManager(cfg, baseDir.resolve("logs"), gestorMotor)
-                srv.start(model, onStatus, onSetup)
+                srv.start(model, onStatus, onSetup, mmproj)
                 server = srv
                 // Puerto efectivo: el escaneo pudo moverlo si el configurado estaba ocupado.
                 "http://127.0.0.1:${srv.boundPort}/v1"

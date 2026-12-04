@@ -34,6 +34,16 @@ internal fun ComposerBar(
     focusRequester: FocusRequester,
 ) {
     fun submit() {
+        // Imágenes que nadie puede ver: se avisa y no se envía (nada se pierde).
+        if (vm.adjuntos.isNotEmpty() && !vm.puedeVerImagenes()) {
+            vm.error = vm.motivoSinVision()
+            return
+        }
+        // Con la IA respondiendo, las imágenes esperan en el redactor.
+        if (vm.busy && vm.adjuntos.isNotEmpty()) {
+            vm.status = "Esperá a que termine la respuesta para enviar imágenes."
+            return
+        }
         vm.send(vm.composerInput)
         vm.setComposerInput("")
         // El foco se queda en el redactor: si la IA está respondiendo, el
@@ -46,15 +56,20 @@ internal fun ComposerBar(
         Column(Modifier.fillMaxWidth()) {
             // Caja de redacción: campo sin borde propio dentro de una
             // superficie redondeada, con dictado y enviar/detener a la derecha.
-            Row(
+            Column(
                 Modifier
                     .fillMaxWidth()
                     .padding(top = 8.dp, bottom = 6.dp)
                     .border(1.dp, cs.outlineVariant, RoundedCornerShape(18.dp))
-                    .background(cs.surfaceContainer, RoundedCornerShape(18.dp))
-                    .padding(start = 4.dp, end = 8.dp, top = 2.dp, bottom = 2.dp),
+                    .background(cs.surfaceContainer, RoundedCornerShape(18.dp)),
+            ) {
+            // Imágenes adjuntas al mensaje (P4), sobre el campo.
+            AdjuntosPendientes(vm)
+            Row(
+                Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp, top = 2.dp, bottom = 2.dp),
                 verticalAlignment = Alignment.Bottom,
             ) {
+                Box(Modifier.padding(bottom = 6.dp)) { BotonAdjuntar(vm) }
                 TextField(
                     value = vm.composerInput,
                     onValueChange = vm::setComposerInput,
@@ -64,6 +79,13 @@ internal fun ComposerBar(
                             !e.isShiftPressed
                         ) {
                             submit(); true
+                        } else if (e.key == androidx.compose.ui.input.key.Key.V &&
+                            e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown &&
+                            (e.isCtrlPressed || e.isMetaPressed)
+                        ) {
+                            // Ctrl+V con una imagen (o archivos de imagen) la adjunta;
+                            // con texto, el pegado normal sigue igual.
+                            vm.pegarImagen()
                         } else false
                     },
                     placeholder = {
@@ -102,10 +124,11 @@ internal fun ComposerBar(
                         vm.queued -> TextButton(onClick = vm::cancel) { Text("Cancelar envío") }
                         else -> FilledIconButton(
                             onClick = ::submit,
-                            enabled = vm.ready && vm.composerInput.isNotBlank(),
+                            enabled = vm.ready && (vm.composerInput.isNotBlank() || vm.adjuntos.isNotEmpty()),
                         ) { Icon(Icons.Filled.ArrowUpward, "Enviar") }
                     }
                 }
+            }
             }
             // Cola de mensajes escritos mientras la IA respondía:
             // se ven los textos (no solo un contador), con Quitar por mensaje.

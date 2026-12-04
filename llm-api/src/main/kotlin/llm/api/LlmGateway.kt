@@ -109,12 +109,29 @@ class OpenAiCompatibleGateway(
     }
 
     /** Ensambla una conversación a JSON: system/user/assistant/tool con sus extras. */
-    private fun messageToBody(m: ChatMessage): JsonObject = buildJsonObject {
+    internal fun messageToBody(m: ChatMessage): JsonObject = buildJsonObject {
         put("role", m.role)
         // Assistant con tool_calls y sin texto: content se omite (algunos
         // proveedores lo exigen). Resto de roles: siempre content.
         val omitContent = m.role == "assistant" && m.content.isEmpty() && m.toolCalls != null
-        if (!omitContent) put("content", m.content)
+        if (m.images.isNotEmpty()) {
+            // Multimodal (P4): partes `image_url` + la parte de texto al final.
+            // Sólo con imágenes: proveedores de sólo texto rechazan el array.
+            putJsonArray("content") {
+                m.images.forEach { url ->
+                    addJsonObject {
+                        put("type", "image_url")
+                        putJsonObject("image_url") { put("url", url) }
+                    }
+                }
+                if (m.content.isNotEmpty()) {
+                    addJsonObject {
+                        put("type", "text")
+                        put("text", m.content)
+                    }
+                }
+            }
+        } else if (!omitContent) put("content", m.content)
         m.toolCalls?.let { put("tool_calls", it) }
         m.toolCallId?.let { put("tool_call_id", it) }
         m.toolName?.let { put("name", it) }

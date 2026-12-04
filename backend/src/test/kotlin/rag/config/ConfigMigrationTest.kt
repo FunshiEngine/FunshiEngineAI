@@ -40,19 +40,19 @@ class ConfigMigrationTest {
 
     @Test
     fun `la version actual es la 8`() {
-        assertEquals(8, LlmConfig.CURRENT_CONFIG_VERSION)
+        assertEquals(9, LlmConfig.CURRENT_CONFIG_VERSION)
     }
 
     @Test
     fun `una config v3 se migra a la 8`() {
         val migrada = configV3().migrated()
-        assertEquals(8, migrada.llm.configVersion)
+        assertEquals(9, migrada.llm.configVersion)
     }
 
     @Test
     fun `una config v4 se migra a la 8`() {
         val migrada = configV4().migrated()
-        assertEquals(8, migrada.llm.configVersion)
+        assertEquals(9, migrada.llm.configVersion)
     }
 
     @Test
@@ -105,7 +105,7 @@ class ConfigMigrationTest {
 
     @Test
     fun `una config ya migrada no cambia`() {
-        val v7 = AppConfig(llm = LlmConfig(configVersion = 8))
+        val v7 = AppConfig(llm = LlmConfig(configVersion = 9))
         val otra = v7.migrated()
         assertEquals(v7.llm.configVersion, otra.llm.configVersion)
         assertEquals(v7.tools, otra.tools)
@@ -117,7 +117,7 @@ class ConfigMigrationTest {
         val v1 = AppConfig(llm = LlmConfig(configVersion = 1))
         val migrada = v1.migrated()
         assertEquals(0L, migrada.llm.chatTimeoutMs, "v2 → v3 deja el timeout sin límite")
-        assertEquals(8, migrada.llm.configVersion)
+        assertEquals(9, migrada.llm.configVersion)
     }
 
     /** Una config v7 con claves en los cuatro lugares donde vivían. */
@@ -160,8 +160,21 @@ class ConfigMigrationTest {
         listOf("1111", "2222", "3333", "4444", "5555", "6666").forEach {
             assertFalse(json.contains(it), "quedó una clave en la config: …$it")
         }
-        assertEquals(8, migrada.llm.configVersion)
+        assertEquals(9, migrada.llm.configVersion)
         assertEquals(3, migrada.llm.apiPresets.size, "las APIs se conservan, sin clave")
+    }
+
+    @Test
+    fun `la v9 agrega al catalogo guardado los modelos con vision sin tocar los del usuario`() {
+        val propio = llm.config.ModelPreset("mio", "Mi modelo", "yo/repo-GGUF", "mio.gguf")
+        // Un preset del usuario con el mismo id que uno con visión: se respeta.
+        val mismoId = llm.config.ModelPreset("qwen3-vl-2b", "Mi Qwen", "yo/qwen-GGUF", "q.gguf")
+        val v8 = AppConfig(llm = LlmConfig(configVersion = 8, modelCatalog = listOf(propio, mismoId)))
+        val cat = v8.migrated().llm.modelCatalog
+        assertEquals(listOf("mio", "qwen3-vl-2b", "qwen3-vl-4b", "qwen3-vl-8b"), cat.map { it.id })
+        assertEquals("Mi Qwen", cat.first { it.id == "qwen3-vl-2b" }.label)
+        assertTrue(cat.first { it.id == "qwen3-vl-4b" }.vision)
+        assertFalse(cat.first { it.id == "mio" }.vision)
     }
 
     @Test

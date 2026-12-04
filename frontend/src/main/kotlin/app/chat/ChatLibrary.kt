@@ -64,7 +64,7 @@ internal fun ChatViewModel.persistTree() {
 internal fun ChatViewModel.persistActiveChat() {
     val chat = tree.nodeOf(activeChatId) as? ChatNode.Chat ?: return
     val stored = messages
-        .filter { it.text.isNotBlank() && it.text != "…" }
+        .filter { (it.text.isNotBlank() || it.images.isNotEmpty()) && it.text != "…" }
         .map { ChatMessages.toStored(it) }
     // El nombre sigue derivándose del primer mensaje sólo si el usuario
     // nunca lo renombró a mano.
@@ -175,7 +175,10 @@ internal fun ChatViewModel.deleteNode(id: String) {
         // la cola y el finally del job pone busy=false solo.
         cancel()
     }
+    val borrados = tree.chatIdsIn(id)
     tree.remove(id)
+    // Las imágenes adjuntas de esos chats (P4) se van con ellos.
+    scope.launch(Dispatchers.IO) { borrarImagenesDe(borrados) }
     // Garantiza que siempre quede al menos un chat visible.
     if (tree.firstChatId() == null) {
         tree.addChild(null, ChatNode.Chat(newChatId(), "Chat nuevo"))
@@ -245,4 +248,15 @@ internal fun ChatViewModel.saveWindow(width: Int, height: Int, x: Int, y: Int, m
     val nuevo = if (maximized) ui.copy(windowMaximized = true)
     else ui.copy(windowWidth = width, windowHeight = height, windowX = x, windowY = y, windowMaximized = false)
     if (nuevo != ui) config = config.copy(ui = nuevo).save()
+}
+
+/**
+ * Agrega una respuesta a un chat que **no** es el activo (el usuario se fue a
+ * otro mientras la IA respondía). Si el chat se borró, no hace nada.
+ */
+internal fun ChatViewModel.guardarRespuestaEn(chatId: String, m: UiMessage) {
+    val chat = tree.nodeOf(chatId) as? ChatNode.Chat ?: return
+    if (m.text.isBlank()) return
+    chat.messages = chat.messages + ChatMessages.toStored(m)
+    persistTree()
 }

@@ -39,6 +39,8 @@ class LocalServerManager(
 ) {
 
     private var process: Process? = null
+    /** Proyector de visión del arranque en curso (null = sólo texto). */
+    private var mmproj: Path? = null
     /** Puerto efectivamente usado (puede diferir del configurado si estaba ocupado). */
     var boundPort: Int = cfg.localPort
         private set
@@ -76,7 +78,10 @@ class LocalServerManager(
         model: Path,
         onStatus: (String) -> Unit,
         onSetup: (LlamaSetupProgress) -> Unit = { onStatus(it.message) },
+        /** Proyector de visión (`--mmproj`) si el modelo entiende imágenes (P4). */
+        mmproj: Path? = null,
     ) = withContext(Dispatchers.IO) {
+        this@LocalServerManager.mmproj = mmproj
         if (healthyFor(model)) {
             onStatus("Servidor local ya activo en :$boundPort")
             onSetup(LlamaSetupProgress(LlamaSetupStage.START, 100, "Servidor local ya activo en :$boundPort"))
@@ -155,7 +160,7 @@ class LocalServerManager(
             "-c", cfg.contextSize.toString(),
             "-ngl", cfg.gpuLayers.toString(),
             "--jinja"
-        )
+        ) + (mmproj?.let { listOf("--mmproj", it.toString()) } ?: emptyList())
         onStatus("Arrancando llama-server en :$port…")
         val pb = ProcessBuilder(cmd).redirectErrorStream(true).redirectOutput(log.toFile())
         // Las librerías del binario oficial van al lado del ejecutable: se buscan por

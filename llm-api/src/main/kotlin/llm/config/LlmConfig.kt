@@ -23,6 +23,12 @@ data class ChatMessage(
     val toolCallId: String? = null,
     /** En `role=tool`: nombre de la herramienta respondida (algunos proveedores). */
     val toolName: String? = null,
+    /**
+     * Imágenes del mensaje (P4) como data URLs (`data:image/jpeg;base64,…`).
+     * Con imágenes, el gateway manda `content` como array de partes
+     * (`image_url` + `text`); sin imágenes, como texto, igual que siempre.
+     */
+    val images: List<String> = emptyList(),
 )
 
 /** Un modelo GGUF descargable de Hugging Face (catálogo para el gestor de modelos). */
@@ -35,7 +41,16 @@ data class ModelPreset(
     /** Tamaño aproximado en GB (para mostrar en la UI). */
     val sizeGb: Double = 0.0,
     val description: String = "",
-)
+    /**
+     * Proyector de visión (`mmproj-*.gguf`) del mismo repo (P4). Vacío = el
+     * modelo sólo entiende texto; con él, llama-server arranca con `--mmproj`
+     * y el chat acepta imágenes.
+     */
+    val mmproj: String = "",
+) {
+    /** El modelo entiende imágenes (tiene proyector de visión). */
+    val vision: Boolean get() = mmproj.isNotBlank()
+}
 
 /** Una API OpenAI-compatible guardada (colección para el selector de APIs). */
 @Serializable
@@ -72,6 +87,13 @@ data class LlmConfig(
     // Modelo por defecto: Phi-4-mini-instruct Q4_K_M, rápido y bueno en español.
     val hfRepo: String = "unsloth/Phi-4-mini-instruct-GGUF",
     val hfFile: String = "Phi-4-mini-instruct-Q4_K_M.gguf",
+    /** `mmproj` del modelo local activo (P4); vacío = sin visión. */
+    val hfMmproj: String = "",
+    /**
+     * API guardada (id de `apiPresets`) que responde los mensajes con imágenes
+     * cuando el motor activo no tiene visión (P4). null = sólo el motor activo.
+     */
+    val visionApiId: String? = null,
     val hfToken: String = "",
     /**
      * Carpeta (relativa al `app-home`) donde viven los modelos de **texto** (chat).
@@ -148,6 +170,18 @@ data class LlmConfig(
 ) {
 
     /**
+     * Nombre corto del modelo **local** activo (el id de su preset, o el
+     * archivo sin `.gguf`). `modelName` es el del modo remoto: en local quedaba
+     * el de la última API usada y la UI mostraba un modelo equivocado.
+     */
+    fun localModelLabel(): String =
+        modelCatalog.firstOrNull { it.repo == hfRepo && it.file == hfFile }?.id
+            ?: hfFile.substringAfterLast('/').removeSuffix(".gguf")
+
+    /** Nombre del modelo activo, local o remoto, para mostrar. */
+    fun activeModelLabel(): String = if (mode == LlmMode.LOCAL) localModelLabel() else modelName
+
+    /**
      * Valida la config resuelta y devuelve los problemas (vacío = válida).
      * Enfoque fail-fast: falla rápido con un mensaje claro
      * en vez de quedar a medio configurar (B-23).
@@ -215,8 +249,10 @@ data class LlmConfig(
          *    relativas para que mover el proyecto no rompa nada.
          * v8: las claves de API salen de la config a `credentials.json` (una por
          *    proveedor, con referencias `{env:}` / `{file:}`).
+         * v9: visión (P4): se agregan al catálogo guardado los modelos con
+         *    `mmproj` (Qwen3-VL) que no estén; nada más cambia.
          */
-        const val CURRENT_CONFIG_VERSION = 8
+        const val CURRENT_CONFIG_VERSION = 9
 
         /**
          * Catálogo inicial: el Phi-4-mini (el por defecto) + dos
@@ -239,6 +275,33 @@ data class LlmConfig(
                 file = "Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
                 sizeGb = 2.6,
                 description = "Alternativa multilingüe compacta.",
+            ),
+            ModelPreset(
+                id = "qwen3-vl-4b",
+                label = "Qwen3-VL-4B-instruct (Q4_K_M) · visión",
+                repo = "Qwen/Qwen3-VL-4B-Instruct-GGUF",
+                file = "Qwen3VL-4B-Instruct-Q4_K_M.gguf",
+                mmproj = "mmproj-Qwen3VL-4B-Instruct-Q8_0.gguf",
+                sizeGb = 2.9,
+                description = "Entiende imágenes y texto: el recomendado para usar con capturas y fotos.",
+            ),
+            ModelPreset(
+                id = "qwen3-vl-8b",
+                label = "Qwen3-VL-8B-instruct (Q4_K_M) · visión",
+                repo = "Qwen/Qwen3-VL-8B-Instruct-GGUF",
+                file = "Qwen3VL-8B-Instruct-Q4_K_M.gguf",
+                mmproj = "mmproj-Qwen3VL-8B-Instruct-Q8_0.gguf",
+                sizeGb = 5.7,
+                description = "Visión con más detalle; necesita ~8 GB de RAM libres.",
+            ),
+            ModelPreset(
+                id = "qwen3-vl-2b",
+                label = "Qwen3-VL-2B-instruct (Q4_K_M) · visión",
+                repo = "Qwen/Qwen3-VL-2B-Instruct-GGUF",
+                file = "Qwen3VL-2B-Instruct-Q4_K_M.gguf",
+                mmproj = "mmproj-Qwen3VL-2B-Instruct-Q8_0.gguf",
+                sizeGb = 1.5,
+                description = "Visión liviana para equipos con poca memoria.",
             ),
             ModelPreset(
                 id = "llama-3.2-3b",

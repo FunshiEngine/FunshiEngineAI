@@ -1,5 +1,33 @@
 # Registro de Cambios - FunshiEngineAI
 
+## v0.18.0 (2026-12-04) — P4: imágenes en el chat
+
+### ✨ Nuevas Características
+- **Adjuntar imágenes** al mensaje: botón 📎, **arrastrar y soltar** sobre el chat o **Ctrl+V**
+  (imagen o archivos copiados). Miniaturas en el redactor con girar y quitar; en el mensaje,
+  clic para verla en grande. Hasta 6 por mensaje; se puede enviar sólo la imagen.
+- **Modelos locales con visión**: Qwen3-VL 2B/4B/8B (GGUF oficiales de Qwen) con su proyector
+  `mmproj`, que se descarga junto al modelo y se pasa a llama-server con `--mmproj`. Al agregar
+  un modelo de Hugging Face, si el repo trae `mmproj` se empareja solo (prefiere Q8_0).
+- **Remoto**: las imágenes van como partes `image_url` (data URL JPEG) a cualquier API
+  compatible con OpenAI, recomprimidas al tope del proveedor (NVIDIA: 130 KB).
+- **Motor → Visión**: si el modelo local no ve imágenes, una API guardada puede responder sólo
+  los mensajes con imágenes. Si nadie puede verlas, se avisa **antes** de enviar.
+- Las imágenes se guardan con el chat (`app-home/chats/<chat>/img/`, ya preparadas: JPEG de
+  lado ≤ 1600 px) y se borran con él. El último mensaje con imágenes se reenvía en el
+  historial, así se puede seguir preguntando por ella.
+
+### 🔧 Cambios
+- Config **v9**: el catálogo guardado recibe los modelos Qwen3-VL (sin tocar los del usuario).
+  Nuevos campos `llm.hfMmproj` y `llm.visionApiId`.
+
+### 🐛 Corregido
+- Si se creaba o cambiaba de chat mientras la IA respondía (menú contextual), la respuesta se
+  perdía y el chat quedaba con la pregunta sola: ahora se guarda en su chat.
+- Durante una descarga, el estado del motor decía "Respondiendo".
+- En modo local, la barra de estado mostraba el nombre del último modelo remoto usado (o
+  "phi-4-mini") en vez del modelo local activo.
+
 ## v0.17.0 (2026-12-03) — P3: barra lateral única y tema nuevo
 
 ### ✨ Nuevas Características

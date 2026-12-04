@@ -246,6 +246,14 @@ data class AppConfig(
             l = l.copy(apiKey = "", apiPresets = l.apiPresets.map { it.copy(apiKey = "") })
             v = v.copy(stt = v.stt.copy(apiKey = ""), tts = v.tts.copy(apiKey = ""))
         }
+        if (l.configVersion < 9) {
+            // Los presets con visión llegan al catálogo guardado (el catálogo
+            // por defecto sólo se usa en configs nuevas). Se respetan los que
+            // el usuario ya tenga con el mismo id.
+            val ids = l.modelCatalog.map { it.id }.toSet()
+            val nuevos = LlmConfig.defaultModelCatalog().filter { it.vision && it.id !in ids }
+            l = l.copy(modelCatalog = l.modelCatalog + nuevos)
+        }
         l = l.copy(configVersion = LlmConfig.CURRENT_CONFIG_VERSION)
         return copy(llm = l, voice = v)
     }

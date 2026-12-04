@@ -69,6 +69,8 @@ data class UiMessage(
     val attachments: List<UiAttachment> = emptyList(),
     /** Verificación de citas (sólo en modo Docs). */
     val citation: UiCitation? = null,
+    /** Imágenes adjuntas (P4): rutas relativas al `app-home`. */
+    val images: List<String> = emptyList(),
 )
 
 /** Archivo documental cargado en un motor (para el panel "Documentación"). */

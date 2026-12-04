@@ -534,9 +534,14 @@ private fun ModelCard(vm: ChatViewModel, entry: ModelEntry) {
     }
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp)) {
-            Text(entry.preset.label, style = MaterialTheme.typography.titleSmall)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(entry.preset.label, style = MaterialTheme.typography.titleSmall)
+                // P4: el modelo entiende imágenes (tiene proyector mmproj).
+                if (entry.preset.vision) KindBadge("visión")
+            }
             Text(
-                "${entry.preset.repo} / ${entry.preset.file}",
+                "${entry.preset.repo} / ${entry.preset.file}" +
+                    if (entry.preset.vision) " + ${entry.preset.mmproj}" else "",
                 fontSize = 11.sp,
                 maxLines = 2,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
