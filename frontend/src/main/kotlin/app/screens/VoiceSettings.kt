@@ -18,6 +18,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,6 +52,9 @@ import app.chat.setTtsVoice
 import app.chat.setVoiceEnabled
 import app.chat.detectWhisperBinary
 import app.chat.installWhisper
+import app.chat.buscarActualizacionWhisper
+import app.chat.refreshBinarios
+import app.chat.setWhisperVariante
 import app.chat.whisperModelReady
 import app.chat.setWhisperCliPath
 import app.chat.setWhisperModelPath
@@ -148,7 +152,7 @@ fun VoiceSettings(vm: ChatViewModel) {
                     Spacer(Modifier.height(8.dp))
                     Text(
                         "El audio NO sale de la máquina: se transcribe con whisper.cpp en local. " +
-                            "Necesitás el binario (whisper-cli) y su modelo GGML.",
+                            "La app baja el binario oficial (whisper-cli) para tu equipo; el modelo GGML se elige en Modelos.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -156,20 +160,36 @@ fun VoiceSettings(vm: ChatViewModel) {
                     // --- Estado del binario y del modelo ---
                     WhisperStatus(vm)
                     Spacer(Modifier.height(8.dp))
+                    LaunchedEffect(Unit) { vm.refreshBinarios() }
+                    BinarioCard(
+                        titulo = "whisper.cpp",
+                        estado = vm.binarioWhisper,
+                        variante = cfg.stt.whisperVariante,
+                        propio = cfg.stt.whisperCliPath.trim().ifBlank { null },
+                        onVariante = { vm.setWhisperVariante(it) },
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = { vm.installWhisper() }) {
+                                Text("Descargar whisper.cpp", fontSize = 12.sp)
+                            }
+                            OutlinedButton(
+                                onClick = { vm.buscarActualizacionWhisper() },
+                                enabled = !vm.buscandoBinario && cfg.stt.whisperCliPath.isBlank(),
+                            ) { Text("Buscar actualización", fontSize = 12.sp) }
+                            OutlinedButton(onClick = { vm.detectWhisperBinary() }) {
+                                Text("Detectar whisper-cli", fontSize = 12.sp)
+                            }
+                        }
+                        if (vm.mensajeWhisper.isNotBlank()) {
+                            Text(vm.mensajeWhisper, fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
                     VoiceTextField(
-                        label = "Ruta del binario (vacío = autodetectar en el PATH)",
+                        label = "Binario propio (vacío = el oficial que descarga la app)",
                         value = cfg.stt.whisperCliPath,
                         onValue = { vm.setWhisperCliPath(it) },
                     )
-                    Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { vm.detectWhisperBinary() }) {
-                            Text("Detectar whisper-cli", fontSize = 12.sp)
-                        }
-                        OutlinedButton(onClick = { vm.installWhisper() }) {
-                            Text("Instalar whisper.cpp", fontSize = 12.sp)
-                        }
-                    }
                     Spacer(Modifier.height(8.dp))
                     VoiceTextField(
                         label = "Ruta del modelo GGML (obligatoria)",
@@ -381,8 +401,8 @@ private fun WhisperStatus(vm: ChatViewModel) {
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                "Binario: " + if (binario.isBlank()) "sin configurar (probá Detectar o Instalar)"
-                else binario,
+                "Binario: " + (binario.ifBlank { null } ?: vm.whisper.findBinary()
+                    ?: "sin descargar (botón \"Descargar whisper.cpp\")"),
                 fontSize = 12.sp,
                 color = if (modeloOk) MaterialTheme.colorScheme.onSurfaceVariant
                 else MaterialTheme.colorScheme.onErrorContainer,

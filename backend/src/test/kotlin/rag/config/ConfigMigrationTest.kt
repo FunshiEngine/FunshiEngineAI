@@ -1,11 +1,16 @@
 package rag.config
 
+import java.nio.file.Files
+import java.nio.file.Path
 import kotlinx.serialization.encodeToString
 import llm.config.LlmConfig
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import voice.config.SttConfig
+import voice.config.VoiceConfig
 import voice.config.SttProvider
 import voice.config.TtsProvider
 
@@ -34,20 +39,20 @@ class ConfigMigrationTest {
     )
 
     @Test
-    fun `la version actual es la 6`() {
-        assertEquals(6, LlmConfig.CURRENT_CONFIG_VERSION)
+    fun `la version actual es la 7`() {
+        assertEquals(7, LlmConfig.CURRENT_CONFIG_VERSION)
     }
 
     @Test
-    fun `una config v3 se migra a la 6`() {
+    fun `una config v3 se migra a la 7`() {
         val migrada = configV3().migrated()
-        assertEquals(6, migrada.llm.configVersion)
+        assertEquals(7, migrada.llm.configVersion)
     }
 
     @Test
-    fun `una config v4 se migra a la 6`() {
+    fun `una config v4 se migra a la 7`() {
         val migrada = configV4().migrated()
-        assertEquals(6, migrada.llm.configVersion)
+        assertEquals(7, migrada.llm.configVersion)
     }
 
     @Test
@@ -100,20 +105,71 @@ class ConfigMigrationTest {
 
     @Test
     fun `una config ya migrada no cambia`() {
-        val v6 = AppConfig(llm = LlmConfig(configVersion = 6))
-        val otra = v6.migrated()
-        assertEquals(v6.llm.configVersion, otra.llm.configVersion)
-        assertEquals(v6.tools, otra.tools)
-        assertEquals(v6.voice, otra.voice)
+        val v7 = AppConfig(llm = LlmConfig(configVersion = 7))
+        val otra = v7.migrated()
+        assertEquals(v7.llm.configVersion, otra.llm.configVersion)
+        assertEquals(v7.tools, otra.tools)
+        assertEquals(v7.voice, otra.voice)
     }
 
     @Test
     fun `la migracion desde la version 1 conserva los arreglo viejos`() {
-        val v1 = AppConfig(llm = LlmConfig(configVersion = 1, buildFromSource = false))
+        val v1 = AppConfig(llm = LlmConfig(configVersion = 1))
         val migrada = v1.migrated()
-        assertTrue(migrada.llm.buildFromSource, "v1 → v2 activa buildFromSource")
         assertEquals(0L, migrada.llm.chatTimeoutMs, "v2 → v3 deja el timeout sin límite")
-        assertEquals(6, migrada.llm.configVersion)
+        assertEquals(7, migrada.llm.configVersion)
+    }
+
+    @Test
+    fun `la migracion a la v7 olvida los binarios de los clones viejos`(@TempDir home: Path) {
+        val v6 = AppConfig(
+            llm = LlmConfig(configVersion = 6, llamaServerPath = "/viejo/app-home/llama.cpp/build/bin/llama-server"),
+            voice = VoiceConfig(stt = SttConfig(whisperCliPath = "C:\\x\\whisper.cpp\\build\\bin\\Release\\whisper-cli.exe")),
+        )
+        val migrada = v6.migrated(home)
+        assertEquals("", migrada.llm.llamaServerPath)
+        assertEquals("", migrada.voice.stt.whisperCliPath)
+        assertEquals("auto", migrada.llm.llamaVariante)
+        assertTrue(migrada.llm.autoActualizarBinarios)
+    }
+
+    @Test
+    fun `la migracion a la v7 respeta los binarios propios`(@TempDir home: Path) {
+        val v6 = AppConfig(
+            llm = LlmConfig(configVersion = 6, llamaServerPath = "/usr/local/bin/llama-server"),
+            voice = VoiceConfig(stt = SttConfig(whisperCliPath = "/opt/whisper/whisper-cli")),
+        )
+        val migrada = v6.migrated(home)
+        assertEquals("/usr/local/bin/llama-server", migrada.llm.llamaServerPath)
+        assertEquals("/opt/whisper/whisper-cli", migrada.voice.stt.whisperCliPath)
+    }
+
+    @Test
+    fun `la migracion a la v7 deja el modelo de voz relativo al app-home`(@TempDir home: Path) {
+        val modelo = home.resolve("models/voz/ggml-tiny.bin")
+        val v6 = AppConfig(
+            llm = LlmConfig(configVersion = 6),
+            voice = VoiceConfig(stt = SttConfig(whisperModelPath = modelo.toString())),
+        )
+        assertEquals("models/voz/ggml-tiny.bin", v6.migrated(home).voice.stt.whisperModelPath)
+    }
+
+    @Test
+    fun `si el proyecto se movio el modelo de voz se busca en la carpeta nueva`(@TempDir home: Path) {
+        Files.createDirectories(home.resolve("models/voz"))
+        Files.writeString(home.resolve("models/voz/ggml-tiny.bin"), "x")
+        val v6 = AppConfig(
+            llm = LlmConfig(configVersion = 6),
+            voice = VoiceConfig(stt = SttConfig(whisperModelPath = "/otro/lugar/app-home/models/voz/ggml-tiny.bin")),
+        )
+        assertEquals("models/voz/ggml-tiny.bin", v6.migrated(home).voice.stt.whisperModelPath)
+    }
+
+    @Test
+    fun `un modelo de voz fuera del app-home que existe queda igual`(@TempDir home: Path, @TempDir fuera: Path) {
+        val modelo = Files.writeString(fuera.resolve("ggml-base.bin"), "x").toString()
+        val v6 = AppConfig(llm = LlmConfig(configVersion = 6), voice = VoiceConfig(stt = SttConfig(whisperModelPath = modelo)))
+        assertEquals(modelo, v6.migrated(home).voice.stt.whisperModelPath)
     }
 
     @Test

@@ -19,6 +19,11 @@ import androidx.compose.ui.unit.sp
 import app.chat.ChatViewModel
 import app.chat.activateApi
 import app.chat.addDocsFiles
+import app.chat.buscarActualizacionLlama
+import app.chat.refreshBinarios
+import app.chat.reiniciarMotor
+import app.chat.setAutoActualizarBinarios
+import app.chat.setLlamaVariante
 import app.chat.configMode
 import app.chat.listDocs
 import app.chat.removeApi
@@ -362,8 +367,9 @@ fun ApisPane(vm: ChatViewModel) {
                         Text("Modelo activo: ${vm.activeModelLabel}", fontSize = 12.sp)
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            "Se descarga con progreso desde la pestaña Modelos. Si falta el binario " +
-                                "llama-server, la app lo clona y compila sola la primera vez.",
+                            "El modelo se descarga con progreso desde la pestaña Modelos. El motor " +
+                                "(llama-server) es el binario oficial de llama.cpp: la app baja la " +
+                                "variante que sirve para tu equipo y lo mantiene actualizado.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -380,6 +386,39 @@ fun ApisPane(vm: ChatViewModel) {
                                 enabled = !vm.busy,
                             ) { Text("Documentación") }
                         }
+                    }
+                }
+                LaunchedEffect(Unit) { vm.refreshBinarios() }
+                BinarioCard(
+                    titulo = "Motor llama.cpp",
+                    estado = vm.binarioLlama,
+                    variante = vm.config.llm.llamaVariante,
+                    propio = vm.config.llm.llamaServerPath.trim().ifBlank { null },
+                    onVariante = { vm.setLlamaVariante(it) },
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Switch(
+                            checked = vm.autoActualizarBinarios,
+                            onCheckedChange = { vm.setAutoActualizarBinarios(it) },
+                        )
+                        Text("Buscar versiones nuevas al arrancar", fontSize = 12.sp)
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { vm.buscarActualizacionLlama() },
+                            enabled = !vm.buscandoBinario && vm.config.llm.llamaServerPath.isBlank(),
+                        ) { Text(if (vm.buscandoBinario) "Buscando…" else "Buscar actualización") }
+                        OutlinedButton(onClick = { vm.reiniciarMotor() }, enabled = !vm.busy) {
+                            Text("Reiniciar motor ahora")
+                        }
+                    }
+                    if (vm.mensajeLlama.isNotBlank()) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(vm.mensajeLlama, fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
                     }
                 }
             }

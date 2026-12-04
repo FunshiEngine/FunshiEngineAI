@@ -28,6 +28,9 @@ import llm.local.LocalServerManager
  */
 class LlmService(private val state: () -> LlmConfig, private val baseDir: Path) {
 
+    /** Gestor del `llama-server` oficial (estado, variante, versiones); uno por servicio. */
+    val gestorMotor: binarios.GestorBinario = llm.local.gestorLlama(baseDir, state)
+
     /** Servidor de la sesión actual (null en REMOTE o antes del primer start). */
     private var server: LocalServerManager? = null
     private var gateway: LlmGateway? = null
@@ -69,7 +72,7 @@ class LlmService(private val state: () -> LlmConfig, private val baseDir: Path) 
                 }
                 // Servidor por arranque: siempre con la config vigente.
                 server?.stop()
-                val srv = LocalServerManager(cfg, baseDir.resolve("logs"))
+                val srv = LocalServerManager(cfg, baseDir.resolve("logs"), gestorMotor)
                 srv.start(model, onStatus, onSetup)
                 server = srv
                 // Puerto efectivo: el escaneo pudo moverlo si el configurado estaba ocupado.
@@ -80,6 +83,17 @@ class LlmService(private val state: () -> LlmConfig, private val baseDir: Path) 
             baseUrl, cfg.apiKey, cfg.modelName, cfg.temperature, cfg.maxTokens, cfg.chatTimeoutMs,
             cfg.thinking, cfg.power,
         ).also { gateway = it }
+    }
+
+    /**
+     * Busca en segundo plano una versión nueva de `llama-server` (sólo en LOCAL
+     * con el binario oficial). Se descarga como pendiente y se aplica en el
+     * próximo arranque del motor; null si no corresponde.
+     */
+    suspend fun buscarActualizacionMotor(): binarios.Actualizacion? {
+        val c = state()
+        if (c.mode != llm.config.LlmMode.LOCAL || c.llamaServerPath.isNotBlank()) return null
+        return gestorMotor.buscarActualizacion()
     }
 
     fun stop() {

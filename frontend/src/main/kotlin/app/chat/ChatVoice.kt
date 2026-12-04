@@ -265,10 +265,8 @@ internal fun plainForSpeech(text: String): String {
  * ------------------------------------------------------------------------- */
 
 /**
- * Busca `whisper-cli` (en el clon local o en el PATH) y guarda su ruta.
- *
- * Si no lo encuentra, lo dice con la guía de instalación (fail-fast): es
- * mejor un mensaje claro que un micrófono que no transcribe nada.
+ * Busca `whisper-cli` sin descargar nada (propio, oficial instalado o PATH) y
+ * lo informa. Ya no guarda la ruta: el oficial se resuelve solo en cada uso.
  */
 internal fun ChatViewModel.detectWhisperBinary() {
     val found = whisper.findBinary()
@@ -276,28 +274,28 @@ internal fun ChatViewModel.detectWhisperBinary() {
         voiceError = whisper.noBinaryError().message
         return
     }
-    setWhisperCliPath(found)
     voiceStatus = "whisper-cli encontrado: $found"
 }
 
 /**
- * Instala whisper.cpp (clona el repo y lo compila) y guarda la ruta del
- * binario resultante.
- *
- * Es el mismo camino que usa la app con llama.cpp: si el binario ya está, no
- * se clona ni se compila nada.
+ * Descarga el `whisper-cli` oficial de las releases de whisper.cpp en la
+ * variante del equipo (o aplica una actualización pendiente). Si ya está,
+ * no descarga nada.
  */
 internal fun ChatViewModel.installWhisper() {
     scope.launch {
         try {
-            voiceStatus = "Instalando whisper.cpp…"
-            val path = whisper.ensureReady { p -> voiceStatus = p.message }
-            setWhisperCliPath(path)
+            voiceStatus = "Preparando whisper.cpp…"
+            val path = whisper.ensureReady { p ->
+                voiceStatus = p.message + (p.percent?.let { " · $it%" } ?: "")
+            }
             voiceStatus = "whisper.cpp listo: $path"
         } catch (e: kotlinx.coroutines.CancellationException) {
-            voiceStatus = "Instalación cancelada."
+            voiceStatus = "Descarga cancelada."
         } catch (e: Exception) {
             voiceError = friendly(e)
+        } finally {
+            refreshBinarios()
         }
     }
 }
@@ -307,7 +305,8 @@ internal fun ChatViewModel.whisperModelReady(): Boolean {
     val path = config.voice.stt.whisperModelPath.trim()
     if (path.isEmpty()) return false
     return try {
-        java.nio.file.Files.isRegularFile(java.nio.file.Path.of(path))
+        // Relativa = dentro del app-home (así se guarda desde la migración v7).
+        java.nio.file.Files.isRegularFile(whisper.baseDir.resolve(path))
     } catch (_: Exception) {
         false
     }

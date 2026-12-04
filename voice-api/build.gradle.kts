@@ -4,6 +4,8 @@ plugins {
 }
 
 dependencies {
+    // Binario oficial de whisper-cli por release (P1): variante, descarga, versiones.
+    api(project(":binarios"))
     // Sin ktor: la voz habla HTTP con el HttpClient del JDK (como
     // `rag/retrieval/Sources.kt` en el backend). Menos dependencias y menos
     // toolchain que mover (mismo criterio que el cliente MCP propio).

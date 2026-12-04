@@ -146,15 +146,7 @@ data class AppConfig(
                 Files.createDirectories(internal)
                 Files.writeString(internal.resolve("bienvenida.md"), "# Bienvenida\n\nColoca aquí tus documentos internos (.md, .txt, .rst, .adoc).\n")
             }
-            val cfg = AppJson.decodeFromString<AppConfig>(Files.readString(file)).migrate()
-            // buildFromSource SIEMPRE activo: sin él, el primer arranque local en una
-            // máquina sin llama.cpp falla ("no tengo llama-server"). Si una config
-            // vieja lo traía en false, se reactiva y persiste (el toggle ya no existe).
-            return if (cfg.llm.buildFromSource) {
-                cfg
-            } else {
-                cfg.copy(llm = cfg.llm.copy(buildFromSource = true)).save()
-            }
+            return AppJson.decodeFromString<AppConfig>(Files.readString(file)).migrate()
         }
     }
 
@@ -171,6 +163,11 @@ data class AppConfig(
      * v5 → v6: los modelos de texto pasan a `models/texto` (dejan de compartir
      * carpeta con los de voz, que viven en `models/voz`). Esta **sí** mueve
      * archivos: por eso [migrate] los mueve antes de guardar la config.
+     * v6 → v7: llama.cpp y whisper.cpp ya no se clonan ni se compilan (P1: binarios
+     * oficiales por release). Se olvidan las rutas a binarios de los clones viejos
+     * (`.../llama.cpp/build/...`, `.../whisper.cpp/build/...`) y la ruta del modelo
+     * de voz pasa a ser relativa al `app-home` (si se movió el proyecto, se busca
+     * el mismo archivo en la carpeta de modelos de voz).
      */
     fun migrate(): AppConfig {
         if (llm.configVersion >= LlmConfig.CURRENT_CONFIG_VERSION) return this
@@ -195,14 +192,24 @@ data class AppConfig(
      * pero devuelve la config nueva en vez de guardarla. Así se puede testear
      * sin tocar la carpeta del usuario.
      */
-    internal fun migrated(): AppConfig {
+    internal fun migrated(home: Path = AppPaths.home): AppConfig {
         if (llm.configVersion >= LlmConfig.CURRENT_CONFIG_VERSION) return this
         var l = llm
-        if (l.configVersion < 2) l = l.copy(buildFromSource = true)
+        var v = voice
         if (l.configVersion < 3) l = l.copy(chatTimeoutMs = 0L)
         if (l.configVersion < 6) l = l.copy(modelsDir = "models/texto")
+        if (l.configVersion < 7) {
+            if (esDeUnClon(l.llamaServerPath, "llama.cpp")) l = l.copy(llamaServerPath = "")
+            val stt = v.stt
+            v = v.copy(
+                stt = stt.copy(
+                    whisperCliPath = if (esDeUnClon(stt.whisperCliPath, "whisper.cpp")) "" else stt.whisperCliPath,
+                    whisperModelPath = relativaAlHome(stt.whisperModelPath, home, v.modelsDir),
+                ),
+            )
+        }
         l = l.copy(configVersion = LlmConfig.CURRENT_CONFIG_VERSION)
-        return copy(llm = l)
+        return copy(llm = l, voice = v)
     }
 
     /** Persiste la config actual (la usa el gestor de modelos/APIs). */
@@ -233,4 +240,29 @@ data class AppConfig(
             ),
         )
     }
+}
+
+/** ¿[ruta] apunta a un binario compilado en un clon de [repo] (lo que hacía la app antes de P1)? */
+internal fun esDeUnClon(ruta: String, repo: String): Boolean {
+    val r = ruta.trim().replace('\\', '/')
+    return r.contains("/$repo/build/")
+}
+
+/**
+ * Ruta del modelo de voz relativa al `app-home` cuando vive dentro de él. Si es
+ * absoluta, no existe y en `<home>/<modelsDir>` hay un archivo con el mismo
+ * nombre (el proyecto se movió), se usa ese. Cualquier otra ruta queda igual.
+ */
+internal fun relativaAlHome(ruta: String, home: Path, modelsDir: String): String {
+    val texto = ruta.trim()
+    if (texto.isEmpty()) return ruta
+    val p = runCatching { Path.of(texto) }.getOrNull() ?: return ruta
+    if (!p.isAbsolute) return ruta
+    val casa = home.toAbsolutePath().normalize()
+    val n = p.normalize()
+    if (n.startsWith(casa)) return casa.relativize(n).toString().replace('\\', '/')
+    if (Files.exists(n)) return ruta
+    val nombre = n.fileName?.toString() ?: return ruta
+    val enCasa = casa.resolve(modelsDir).resolve(nombre)
+    return if (Files.isRegularFile(enCasa)) casa.relativize(enCasa).toString().replace('\\', '/') else ruta
 }

@@ -60,15 +60,16 @@ class VoiceModelManager(
     /**
      * ¿Este preset es el que está en uso?
      *
-     * Se compara por la **ruta absoluta**: es lo que se guarda en
-     * `voice.stt.whisperModelPath`.
+     * Se compara por la **ruta absoluta**: lo guardado en
+     * `voice.stt.whisperModelPath` (relativo al `app-home` si vive dentro) se
+     * resuelve contra [baseDir].
      */
     private fun isActive(preset: VoiceModelPreset, file: Path): Boolean {
         val actual = cfg.stt.whisperModelPath.trim()
         if (actual.isEmpty()) return false
         val esperado = file.toAbsolutePath().normalize().toString()
         val elegido = try {
-            Path.of(actual).toAbsolutePath().normalize().toString()
+            baseDir.resolve(actual).toAbsolutePath().normalize().toString()
         } catch (_: Exception) {
             actual
         }
@@ -114,11 +115,14 @@ class VoiceModelManager(
     }
 
     /**
-     * Activa el modelo para el dictado local: escribe su ruta **absoluta** en
-     * `voice.stt.whisperModelPath` y deja el motor en `WHISPER_CLI`.
+     * Activa el modelo para el dictado local: escribe su ruta en
+     * `voice.stt.whisperModelPath` (relativa al `app-home` si vive dentro, así
+     * mover el proyecto no la rompe) y deja el motor en `WHISPER_CLI`.
      */
     fun activate(preset: VoiceModelPreset) {
-        val target = modelsDir().resolve(preset.file).toAbsolutePath().normalize()
+        val absoluta = modelsDir().resolve(preset.file).toAbsolutePath().normalize()
+        val casa = baseDir.toAbsolutePath().normalize()
+        val target = if (absoluta.startsWith(casa)) casa.relativize(absoluta).toString().replace('\\', '/') else absoluta.toString()
         save(
             cfg.copy(
                 stt = cfg.stt.copy(

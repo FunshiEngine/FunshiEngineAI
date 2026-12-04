@@ -60,9 +60,11 @@ data class SttConfig(
     val model: String = "whisper-1",
     /** Idioma forzado ("es", "en"…); vacío = que lo detecte el motor. */
     val language: String = "es",
-    /** Ruta del binario de whisper.cpp; vacío = autodetectar en el PATH. */
+    /** Binario propio de whisper.cpp; vacío = el oficial que descarga la app (o el del PATH). */
     val whisperCliPath: String = "",
-    /** Ruta del modelo GGML de whisper (obligatoria con WHISPER_CLI). */
+    /** Variante del binario oficial: `auto` (según el hardware), `cpu` o `cuda-12` (Windows). */
+    val whisperVariante: String = "auto",
+    /** Modelo GGML de whisper (obligatorio con WHISPER_CLI); relativo = dentro del `app-home`. */
     val whisperModelPath: String = "",
     /** Timeout de la transcripción (ms). */
     val timeoutMs: Long = 60_000,

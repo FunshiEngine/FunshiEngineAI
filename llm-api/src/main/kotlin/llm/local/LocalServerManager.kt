@@ -1,5 +1,8 @@
 package llm.local
 
+import binarios.AccionFallo
+import binarios.BinarioNoDisponibleException
+import binarios.GestorBinario
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.ServerSocket
@@ -20,16 +23,22 @@ import llm.error.LlmException
  * Mejoras sobre un servidor básico:
  *  - Si el puerto configurado está ocupado, escanea los siguientes (rango de 20)
  *    hasta encontrar uno libre (B-11) — en vez de morir con "address in use".
- *  - Autodetecta el binario (`llama-server[.exe]` según plataforma).
+ *  - Binario oficial gestionado por [GestorBinario] (variante según el
+ *    hardware, actualización en el siguiente arranque, reversión de versiones
+ *    rotas). Si falla al arrancar, el gestor decide si se reintenta con la
+ *    versión anterior, otra variante o una versión más vieja.
  *  - Incluye el *tail* del log del proceso en los errores (últimas líneas visibles).
  *  - Espera graceful: `destroy()` + espera de 3 s antes de `destroyForcibly()`.
  *  - Poll de salud cada 300 ms y timeout de carga configurable (`loadTimeoutMs`).
  */
-class LocalServerManager(private val cfg: LlmConfig, private val logDir: Path) {
+class LocalServerManager(
+    private val cfg: LlmConfig,
+    private val logDir: Path,
+    /** Gestor del binario oficial; se ignora si `llm.llamaServerPath` está fijada. */
+    private val gestor: GestorBinario = gestorLlama(logDir.parent ?: Path.of("."), { cfg }),
+) {
 
     private var process: Process? = null
-    /** Último error de preparación (clon/compilar) para enriquecer un fallo de arranque. */
-    private var setupHint: String? = null
     /** Puerto efectivamente usado (puede diferir del configurado si estaba ocupado). */
     var boundPort: Int = cfg.localPort
         private set
@@ -90,9 +99,56 @@ class LocalServerManager(private val cfg: LlmConfig, private val logDir: Path) {
             onStatus("Puerto ${cfg.localPort} ocupado; usando $port")
         }
 
-        val binary = resolveBinary(onSetup)
+        var binario = resolveBinary(onSetup)
+        repeat(MAX_INTENTOS) {
+            when (val r = lanzar(binario, model, port, log, onStatus, onSetup)) {
+                is Lanzamiento.Listo -> {
+                    if (binario.gestionado) gestor.reportarExito(binario.ruta)
+                    return@withContext
+                }
+                is Lanzamiento.Fallo -> {
+                    if (!binario.gestionado) throw r.error
+                    when (val accion = gestor.reportarFallo(binario.ruta, r.codigo, r.log) { onSetup(it.comoSetup()) }) {
+                        is AccionFallo.Reintentar -> {
+                            onStatus(accion.motivo)
+                            binario = Binario(accion.ejecutable, gestionado = true)
+                        }
+                        is AccionFallo.Rendirse -> throw LlmException(
+                            LlmErrorCode.SERVIDOR_CAIDO,
+                            "llama-server no arrancó: ${accion.mensaje}.\nLog (${log.fileName}):\n${logTail(log)}",
+                            retryable = false,
+                        )
+                    }
+                }
+            }
+        }
+        throw LlmException(
+            LlmErrorCode.SERVIDOR_CAIDO,
+            "llama-server no arrancó tras $MAX_INTENTOS intentos. Log (${log.fileName}):\n${logTail(log)}",
+            retryable = false,
+        )
+    }
+
+    /** Ejecutable a lanzar y si sus versiones las gestiona [gestor]. */
+    private data class Binario(val ruta: Path, val gestionado: Boolean)
+
+    private sealed interface Lanzamiento {
+        data object Listo : Lanzamiento
+        /** Murió antes de quedar sano: código de salida (null = no se pudo ejecutar) y cola del log. */
+        data class Fallo(val codigo: Int?, val log: String, val error: LlmException) : Lanzamiento
+    }
+
+    /** Lanza [binario] y espera a que sirva [model]; un timeout de carga se lanza como excepción. */
+    private suspend fun lanzar(
+        binario: Binario,
+        model: Path,
+        port: Int,
+        log: Path,
+        onStatus: (String) -> Unit,
+        onSetup: (LlamaSetupProgress) -> Unit,
+    ): Lanzamiento {
         val cmd = listOf(
-            binary,
+            binario.ruta.toString(),
             "-m", model.toString(),
             "--host", "127.0.0.1",
             "--port", port.toString(),
@@ -101,17 +157,22 @@ class LocalServerManager(private val cfg: LlmConfig, private val logDir: Path) {
             "--jinja"
         )
         onStatus("Arrancando llama-server en :$port…")
+        val pb = ProcessBuilder(cmd).redirectErrorStream(true).redirectOutput(log.toFile())
+        // Las librerías del binario oficial van al lado del ejecutable: se buscan por
+        // LD_LIBRARY_PATH / PATH, así mover la carpeta del proyecto no rompe nada.
+        if (binario.gestionado) pb.environment().putAll(gestor.entorno(binario.ruta))
         val p = try {
-            ProcessBuilder(cmd).redirectErrorStream(true).redirectOutput(log.toFile()).start()
+            pb.start()
         } catch (e: IOException) {
-            throw LlmException(
-                LlmErrorCode.NO_CONFIGURADO,
-                "No pude ejecutar '$binary'. Si no tienes llama-server, deja activa " +
-                    "llm.buildFromSource=true para clonarlo y compilarlo (necesitas git y cmake). " +
-                    "O ajusta llm.llamaServerPath en la config. (${e.message})" +
-                    (setupHint?.let { "\nNota: $it" } ?: ""),
-                retryable = false,
-                cause = e,
+            return Lanzamiento.Fallo(
+                null, e.message.orEmpty(),
+                LlmException(
+                    LlmErrorCode.NO_CONFIGURADO,
+                    "No pude ejecutar '${binario.ruta}'. Revisa llm.llamaServerPath o déjala vacía " +
+                        "para usar el llama-server oficial que descarga la app. (${e.message})",
+                    retryable = false,
+                    cause = e,
+                ),
             )
         }
         process = p
@@ -121,16 +182,22 @@ class LocalServerManager(private val cfg: LlmConfig, private val logDir: Path) {
         var lastStatus = ""
         while (System.currentTimeMillis() < deadline) {
             if (!p.isAlive) {
-                throw LlmException(
-                    LlmErrorCode.SERVIDOR_CAIDO,
-                    "llama-server terminó (código ${p.exitValue()}). Log (${log.fileName}):\n${logTail(log)}",
-                    retryable = false,
+                process = null
+                val codigo = p.exitValue()
+                val cola = logTail(log, maxLines = 60, maxBytes = 16_384)
+                return Lanzamiento.Fallo(
+                    codigo, cola,
+                    LlmException(
+                        LlmErrorCode.SERVIDOR_CAIDO,
+                        "llama-server terminó (código $codigo). Log (${log.fileName}):\n${logTail(log)}",
+                        retryable = false,
+                    ),
                 )
             }
             if (healthyFor(model)) {
-                onStatus("Modelo cargado ✔")
-                onSetup(LlamaSetupProgress(LlamaSetupStage.START, 100, "Modelo cargado ✔"))
-                return@withContext
+                onStatus("Modelo cargado")
+                onSetup(LlamaSetupProgress(LlamaSetupStage.START, 100, "Modelo cargado"))
+                return Lanzamiento.Listo
             }
             // Refleja el avance real del log (porcentaje de carga) si cambió.
             val pct = logPercent(log)
@@ -204,39 +271,41 @@ class LocalServerManager(private val cfg: LlmConfig, private val logDir: Path) {
 
     /**
      * Binario a ejecutar:
-     * 1. `llamaServerPath` explícita si existe.
-     * 2. Binario compilado dentro del clon (`LlamaManager`).
-     * 3. `llama-server[.exe]` del PATH (Windows necesita el sufijo).
+     * 1. `llm.llamaServerPath` explícita (binario propio: no se gestionan versiones).
+     * 2. El oficial gestionado (promueve la actualización pendiente; si no hay
+     *    ninguno, descarga la última versión en la variante del hardware).
+     * 3. `llama-server` del PATH, sólo si no hay red para descargar el oficial.
      */
-    private suspend fun resolveBinary(onSetup: (LlamaSetupProgress) -> Unit): String {
-        setupHint = null
-        val isWindows = System.getProperty("os.name").lowercase().contains("win")
-        val exe = if (isWindows) ".exe" else ""
+    private suspend fun resolveBinary(onSetup: (LlamaSetupProgress) -> Unit): Binario {
         val explicit = cfg.llamaServerPath.trim()
         if (explicit.isNotEmpty()) {
-            val asPath = java.nio.file.Paths.get(explicit)
-            val withExe = if (isWindows && !explicit.endsWith(".exe", ignoreCase = true) &&
-                java.nio.file.Files.isRegularFile(java.nio.file.Paths.get("$explicit.exe"))
+            val windows = gestor.plataforma.so == binarios.So.WINDOWS
+            val conExe = if (windows && !explicit.endsWith(".exe", ignoreCase = true) &&
+                Files.isRegularFile(Path.of("$explicit.exe"))
             ) "$explicit.exe" else explicit
-            if (java.nio.file.Files.isRegularFile(asPath) || java.nio.file.Files.isRegularFile(java.nio.file.Paths.get(withExe))) {
-                return withExe
-            }
-            // Ruta explícita que no existe: la devolvemos igual para que el error
-            // de ProcessBuilder la mencione (mensaje claro en NO_CONFIGURADO).
-            return withExe
+            return Binario(Path.of(conExe), gestionado = false)
         }
-        // Sin ruta explícita: si hay clon compilado (o se puede compilar), va
-        // primero — se busca en el repo antes de rendirse.
-        val manager = LlamaManager(cfg, logDir.parent ?: java.nio.file.Paths.get("."))
-        try {
-            return manager.ensureReady(onSetup)
-        } catch (e: LlmException) {
-            if (e.code != LlmErrorCode.NO_CONFIGURADO) throw e
-            // Sin repo ni build: caemos al PATH, pero guardamos el motivo real
-            // para que un fallo posterior lo explique (evita mensajes engañosos).
-            setupHint = e.message
+        return try {
+            Binario(gestor.prepararArranque { onSetup(it.comoSetup()) }, gestionado = true)
+        } catch (e: BinarioNoDisponibleException) {
+            enPath()?.let { return Binario(it, gestionado = false) }
+            throw LlmException(
+                LlmErrorCode.NO_CONFIGURADO,
+                (e.message ?: "No hay llama-server.") +
+                    " También puedes indicar un binario propio en llm.llamaServerPath.",
+                retryable = e.sinConexion,
+                cause = e,
+            )
         }
-        return "llama-server$exe"
+    }
+
+    /** `llama-server[.exe]` en el PATH, si existe. */
+    private fun enPath(): Path? {
+        val nombre = "llama-server" + gestor.plataforma.sufijoEjecutable
+        return System.getenv("PATH").orEmpty().split(java.io.File.pathSeparatorChar)
+            .filter { it.isNotBlank() }
+            .map { Path.of(it, nombre) }
+            .firstOrNull { Files.isRegularFile(it) && Files.isExecutable(it) }
     }
 
     /** Últimas líneas del log para incluir en errores (tail). */
@@ -267,5 +336,8 @@ class LocalServerManager(private val cfg: LlmConfig, private val logDir: Path) {
     companion object {
         /** Cuántos puertos consecutivos se prueban desde el configurado (B-11). */
         const val PORT_SCAN_SPAN = 20
+
+        /** Arranques como máximo (reversión, cambio de variante, versiones más viejas). */
+        const val MAX_INTENTOS = 8
     }
 }

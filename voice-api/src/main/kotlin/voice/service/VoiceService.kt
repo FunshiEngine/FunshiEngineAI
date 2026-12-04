@@ -24,6 +24,8 @@ import voice.tts.SystemTextToSpeech
  */
 class VoiceService(
     private val configProvider: () -> VoiceConfig,
+    /** whisper-cli oficial (P1); null = sólo ruta propia o PATH. */
+    private val whisper: voice.local.WhisperManager? = null,
 ) {
 
     /** Config de voz actual. */
@@ -69,6 +71,9 @@ class VoiceService(
                     modelPath = model,
                     language = cfg.stt.language,
                     timeoutMs = cfg.stt.timeoutMs,
+                    baseDir = whisper?.baseDir,
+                    gestionado = { whisper?.gestor?.listo() },
+                    seguimiento = whisper?.gestor?.seguimiento,
                 )
             }
         }

@@ -1,5 +1,54 @@
 # Registro de Cambios - FunshiEngineAI
 
+## v0.15.0 (2026-12-03) — P1: binarios oficiales de llama.cpp y whisper.cpp
+
+### ✨ Nuevas Características
+
+#### Ya no se clona ni se compila nada
+- `llama-server` y `whisper-cli` se **descargan de las releases oficiales** de
+  `ggml-org/llama.cpp` y `ggml-org/whisper.cpp` (módulo nuevo `binarios`).
+  Sin git, sin cmake, sin 20 minutos de compilación en el primer arranque.
+- **Variante según el equipo**, detectado antes de descargar: GPUs (vulkaninfo,
+  lspci), driver NVIDIA, runtime CUDA y ROCm. llama.cpp en Linux elige entre
+  `cuda-13`, `cuda-12`, `vulkan`, `rocm` y `cpu`; se puede fijar a mano.
+- Descarga **reanudable** y **verificada** (sha256 publicado por GitHub).
+- Las librerías se cargan con `LD_LIBRARY_PATH`/`PATH` en el lanzamiento y el
+  registro (`bin/<id>/installed.json`) guarda rutas relativas: **mover la carpeta
+  del proyecto ya no rompe el motor** (antes fallaba por el RUNPATH del build).
+
+#### Actualizaciones seguras
+- Con el motor ya andando se busca una versión nueva y se descarga como
+  **pendiente**; se aplica en el **siguiente arranque** y la anterior queda de
+  respaldo.
+- Si la nueva falla por un problema **propio** (librerías, instrucción ilegal,
+  segfault…), se marca **rota**, se vuelve a la anterior y nunca se guarda como
+  respaldo ni se reinstala; la próxima versión la reemplaza. Si era la única,
+  se baja una **más vieja**.
+- Si falla la **variante de GPU** (sin dispositivo Vulkan, driver CUDA viejo),
+  se pasa a la siguiente (p. ej. `cpu`) en el mismo arranque.
+- Los fallos ajenos a la versión (modelo roto, memoria, puerto, opciones) no la
+  tocan, y el banner muestra el **error real** de llama-server.
+
+#### Dónde se ve
+- **Motor → Modelo local**: versión en uso, respaldo, pendiente, rotas, equipo
+  detectado, selector de variante, "Buscar actualización", "Reiniciar motor
+  ahora" y el interruptor "Buscar versiones nuevas al arrancar".
+- **Ajustes → Voz**: la misma tarjeta para whisper.cpp y el botón
+  "Descargar whisper.cpp".
+
+### 🔧 Cambios
+- Config **v7**: desaparecen `buildFromSource`, `llamaRepoUrl`,
+  `llamaRepoVersion`, `llamaRepoDir` y `gitBin`; entran `llm.llamaVariante`,
+  `llm.autoActualizarBinarios` y `voice.stt.whisperVariante`. La migración
+  olvida las rutas a binarios de los clones viejos y deja la ruta del modelo de
+  voz **relativa** al `app-home` (si el proyecto se movió, lo encuentra igual).
+- Gradle 9.9.3 con toolchain **JDK 21** (Gradle puede correr sobre el JDK 25
+  del sistema).
+
+### 🐛 Corregido
+- llama.cpp publica **todas** sus releases como *prerelease* (y whisper.cpp sus
+  `bNNNN` con binarios): se aceptan para esos repos; los borradores nunca.
+
 ## v0.14.0 (2026-10-21) — V2: modelos de voz (descarga de whisper desde Hugging Face)
 
 ### ✨ Nuevas Características

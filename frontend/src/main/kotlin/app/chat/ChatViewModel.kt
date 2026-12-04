@@ -96,7 +96,16 @@ class ChatViewModel {
      * Voz (V1): elige los motores de dictado y locución según la config.
      * La config se lee en cada llamada (lambda), como en `LlmService`.
      */
-    internal val voiceService = VoiceService({ config.resolvedVoice() })
+    /**
+     * whisper-cli oficial (P1): se descarga de las releases de whisper.cpp en la
+     * variante del hardware, igual que `llama-server`. Nada se compila.
+     */
+    internal val whisper = WhisperManager(
+        { config.voice },
+        AppPaths.home,
+        autoActualizar = { config.llm.autoActualizarBinarios },
+    )
+    internal val voiceService = VoiceService({ config.resolvedVoice() }, whisper)
     /**
      * Modelos de **voz** (V2): catálogo, descarga y activación de los
      * `.bin` de whisper.cpp.
@@ -108,11 +117,6 @@ class ChatViewModel {
     internal val voiceModels = VoiceModelManager({ config.voice }, AppPaths.home) { updated ->
         config = config.copy(voice = updated).save()
     }
-    /**
-     * Binario de whisper.cpp (V2): lo detecta o lo instala (clona + compila),
-     * igual que la app hace con `llama-server`.
-     */
-    internal val whisper = WhisperManager({ config.voice }, AppPaths.home)
     internal var chatJob: Job? = null
     /** Cola de mensajes pendientes mientras no hay engine listo. */
     internal val pendingMessages = mutableListOf<Pair<String, List<ChatMessage>>>()
@@ -156,8 +160,23 @@ class ChatViewModel {
     /** Puerto del servidor local (editable desde la pestaña Motor). */
     var localPort by mutableStateOf(config.llm.localPort)
         internal set
-    /** Compilar llama.cpp si falta el binario (editable desde la pestaña Motor). */
-    var buildFromSource by mutableStateOf(config.llm.buildFromSource)
+    /** Buscar versiones nuevas de llama.cpp/whisper.cpp al arrancar (pestaña Motor). */
+    var autoActualizarBinarios by mutableStateOf(config.llm.autoActualizarBinarios)
+        internal set
+    /** Estado del `llama-server` oficial (versiones, variante, hardware); null = sin leer. */
+    var binarioLlama by mutableStateOf<UiBinario?>(null)
+        internal set
+    /** Estado del `whisper-cli` oficial. */
+    var binarioWhisper by mutableStateOf<UiBinario?>(null)
+        internal set
+    /** Resultado de la última búsqueda de versiones o cambio de variante de llama.cpp. */
+    var mensajeLlama by mutableStateOf("")
+        internal set
+    /** Lo mismo para whisper.cpp (cada tarjeta muestra sólo lo suyo). */
+    var mensajeWhisper by mutableStateOf("")
+        internal set
+    /** true mientras se buscan versiones a pedido del usuario. */
+    var buscandoBinario by mutableStateOf(false)
         internal set
     /** true mientras se prueba una conexión de API ("Probar conexión"). */
     var testing by mutableStateOf(false)

@@ -57,7 +57,7 @@ internal fun ChatViewModel.refreshLists() {
     activeApiId = models.activeApi()?.id
     activeModelLabel = "${config.llm.hfRepo}/${config.llm.hfFile}"
     localPort = config.llm.localPort
-    buildFromSource = config.llm.buildFromSource
+    autoActualizarBinarios = config.llm.autoActualizarBinarios
 }
 
 // ---- gestor de modelos ----
@@ -338,11 +338,6 @@ internal fun ChatViewModel.changeLocalPort(port: Int) {
     localPort = port
 }
 
-/** Activa/desactiva la compilación automática de llama.cpp cuando falta. */
-internal fun ChatViewModel.changeBuildFromSource(enabled: Boolean) {
-    config = config.copy(llm = config.llm.copy(buildFromSource = enabled)).save()
-    buildFromSource = enabled
-}
 
 /** Prueba de conexión a una API remota (GET /models). */
 internal fun ChatViewModel.testApi(baseUrl: String, apiKey: String, model: String) {

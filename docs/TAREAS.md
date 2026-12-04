@@ -183,6 +183,23 @@ Pendiente (fuera de V1, ideas):
 
 ---
 
+### 0.3 Binarios oficiales de llama.cpp y whisper.cpp (P1)
+
+**Estado:** IMPLEMENTADO (2026-12-03) — 461 tests en verde y verificado en runtime:
+instalación limpia que baja `llama-server` b12973 en variante **vulkan** (Radeon
+integrada), la valida y responde al chat; "Buscar actualización" informa "al día";
+`whisper-cli` b5907 (cpu) se descarga desde Ajustes → Voz y transcribe.
+
+- [x] Módulo `binarios`: hardware, releases, variantes, clasificación de fallos,
+      registro con rutas relativas, descarga reanudable con sha256, extracción.
+- [x] Política de versiones: pendiente → siguiente arranque, respaldo, rotas
+      (nunca respaldo ni reinstalación), versión más vieja si la rota era la única,
+      cambio de variante si falla la GPU.
+- [x] `LocalServerManager` reintenta con lo que decide el gestor; `LlamaManager`
+      eliminado. `WhisperManager` y `WhisperCliSpeechToText` usan el mismo gestor.
+- [x] Config v7 y migración (rutas viejas de clones, modelo de voz relativo).
+- [x] UI: tarjetas del binario en Motor y en Ajustes → Voz.
+
 ### 0.2 Modelos de voz: descarga de whisper desde Hugging Face (V2)
 
 **Estado:** IMPLEMENTADO (2026-10-21) — compilado, 402 tests en verde y verificado

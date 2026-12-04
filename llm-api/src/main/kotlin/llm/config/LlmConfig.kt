@@ -76,22 +76,18 @@ data class LlmConfig(
      * mezclarse: son archivos giantísimos y de finalidades distintas.
      */
     val modelsDir: String = "models/texto",
-    /** Ruta al binario; vacío = autodetectar (`llama-server[.exe]` en PATH y candidatos). */
-    val llamaServerPath: String = "",
-    /** Repo git de llama.cpp a clonar. */
-    val llamaRepoUrl: String = "https://github.com/ggml-org/llama.cpp.git",
-    /** Rama/tag a clonar (vacío = HEAD por defecto). */
-    val llamaRepoVersion: String = "",
-    /** Directorio del clon (vacío = <app-home>/llama.cpp). */
-    val llamaRepoDir: String = "",
-    /** Binario git (default "git"). */
-    val gitBin: String = "git",
     /**
-     * true = clonar/compilar `llama-server` con cmake si todavía no está clonado
-     * o compilado. Por defecto activo: sin él el arranque
-     * local falla la primera vez en una máquina sin llama.cpp.
+     * Binario propio de `llama-server`; vacío = el oficial que la app descarga
+     * de las releases de llama.cpp y mantiene actualizado (`<app-home>/bin/llama`).
      */
-    val buildFromSource: Boolean = true,
+    val llamaServerPath: String = "",
+    /**
+     * Variante del binario oficial: `auto` (según el hardware detectado), `cpu`,
+     * `vulkan`, `cuda-12`, `cuda-13` o `rocm`.
+     */
+    val llamaVariante: String = "auto",
+    /** Buscar versiones nuevas de los binarios al arrancar (se aplican en el siguiente arranque). */
+    val autoActualizarBinarios: Boolean = true,
     /** Catálogo de modelos locales (el activo lo marcan hfRepo/hfFile). */
     val modelCatalog: List<ModelPreset> = defaultModelCatalog(),
     /** Colección de APIs OpenAI-compatibles (la activa la marcan remoteBaseUrl/apiKey/modelName). */
@@ -205,8 +201,11 @@ data class LlmConfig(
          * v5: sección `voice` (dictado y locución) en la config de la app.
          * v6: los modelos de texto pasan a `models/texto` (dejan de compartir
          *    carpeta con los de voz, que viven en `models/voz`).
+         * v7: llama.cpp y whisper.cpp ya no se clonan ni se compilan (binarios
+         *    oficiales por release); las rutas dentro de `app-home` se guardan
+         *    relativas para que mover el proyecto no rompa nada.
          */
-        const val CURRENT_CONFIG_VERSION = 6
+        const val CURRENT_CONFIG_VERSION = 7
 
         /**
          * Catálogo inicial: el Phi-4-mini (el por defecto) + dos

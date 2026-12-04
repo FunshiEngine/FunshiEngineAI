@@ -133,14 +133,11 @@ Todo se configura en `app-home/config/app-config.json` (se crea solo en el prime
     "maxTokens": 1024,
     "chatTimeoutMs": 0,               // 0 = sin límite de tiempo por respuesta
     "loadTimeoutMs": 180000,          // espera máxima a llama-server
-    "llamaServerPath": "",            // vacío = autodetecta (clon compilado → PATH)
-    "llamaRepoUrl": "https://github.com/ggml-org/llama.cpp.git",
-    "llamaRepoVersion": "",           // rama/tag (vacío = HEAD)
-    "llamaRepoDir": "",               // vacío = <app-home>/llama.cpp
-    "gitBin": "git",
-    "buildFromSource": true,          // true = clona y compila llama-server con cmake
+    "llamaServerPath": "",            // vacío = el llama-server oficial que baja la app
+    "llamaVariante": "auto",          // auto | cpu | vulkan | cuda-12 | cuda-13 | rocm
+    "autoActualizarBinarios": true,   // busca versiones nuevas (se aplican al siguiente arranque)
     "localPort": 8081,                // si está ocupado, prueba los 19 siguientes
-    "modelsDir": "models",
+    "modelsDir": "models/texto",
     "hfToken": "",                    // solo si el repo de HF lo exige
     "modelCatalog": [ … ],            // catálogo de modelos (pantalla Modelos)
     "apiPresets": [ … ]               // colección de APIs (pantalla Motor)
@@ -211,7 +208,7 @@ Todo se configura en `app-home/config/app-config.json` (se crea solo en el prime
 
 Las secciones `tools`, `outputs`, `latex` y `mcp` se editan también desde **Ajustes →
 Herramientas** (la app las guarda al instante). La sección `voice` se edita desde **Ajustes →
-Voz**. Una config v3 se migra sola a la v5 y queda exactamente igual de comportamiento.
+Voz**. Una config vieja se migra sola a la v7 (la actual) sin cambiar de comportamiento.
 
 Los chats (carpetas, mensajes, tarjetas de herramientas y adjuntos) se guardan aparte, en
 `app-home/config/chats.json`. Los archivos que crea o descarga el modelo van a
@@ -223,10 +220,11 @@ Los chats (carpetas, mensajes, tarjetas de herramientas y adjuntos) se guardan a
 
 **Requisitos**: un JDK 17 o más nuevo para lanzar Gradle (sirve el del sistema, incluido el 25). El
 proyecto compila y corre con **JDK 21** vía toolchain de Gradle: si no está instalado, Gradle lo
-descarga solo. No hace falta instalar Gradle (se usa `./gradlew`). Además, `llama-server` de llama.cpp en el PATH (o indicar la ruta en
-`llm.llamaServerPath`). Opcional: **TeX Live o MiKTeX** en el PATH, sólo para la tool
+descarga solo. No hace falta instalar Gradle (se usa `./gradlew`). Tampoco llama.cpp: la app baja el
+`llama-server` oficial de sus releases en la variante de tu equipo (CPU, Vulkan, CUDA o ROCm) y lo
+mantiene actualizado (sin red, sirve uno del PATH o el de `llm.llamaServerPath`). Opcional: **TeX Live o MiKTeX** en el PATH, sólo para la tool
 `latex_compile` (la matemática del chat funciona sin él). Opcional para la voz: **whisper.cpp**
-(`whisper-cli` + su modelo GGML) para el dictado local, y un motor de voz del sistema
+(la app baja el `whisper-cli` oficial; el modelo GGML se elige en Modelos) para el dictado local, y un motor de voz del sistema
 (`powershell`/`say`/`espeak-ng`) para la locución local; si falta alguno, la app lo dice con
 una guía de instalación.
 
@@ -286,8 +284,11 @@ En desarrollo todo (config, modelos, docs internas) vive en `<raíz>/app-home`.
 - [x] **V2 — modelos de voz**: descarga de los modelos de whisper desde Hugging Face (con
       progreso y reanudación), binario `whisper-cli` detectable o instalable, y catálogo de
       voz **separado** del de los LLM (nunca activan el motor equivocado).
+- [x] **P1 — binarios oficiales**: `llama-server` y `whisper-cli` se descargan de las releases
+      oficiales en la variante del equipo, se actualizan en el siguiente arranque y una versión
+      rota se revierte sola (módulo `binarios`). Ya no se clona ni se compila nada.
 - [x] **Arquitectura modular**: un paquete por área en los tres módulos.
-- [x] **Tests**: 402 tests deterministas con JUnit 5 (`./gradlew test`), reglas en
+- [x] **Tests**: 461 tests deterministas con JUnit 5 (`./gradlew test`), reglas en
       `docs/TESTING.md`.
 - [x] **Verificador determinista de citas**: cada `[n]` de la respuesta se comprueba contra su
       fuente; la respuesta muestra si está respaldada.
