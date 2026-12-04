@@ -104,10 +104,7 @@ internal fun ChatViewModel.cmdModel(arg: String): String {
     scope.launch {
         try {
             val names = withContext(Dispatchers.IO) {
-                val gw = OpenAiCompatibleGateway(
-                    c.remoteBaseUrl, c.apiKey, c.modelName, c.temperature, c.maxTokens,
-                    20_000, c.thinking, c.power,
-                )
+                val gw = llmService.remoteGateway(c.remoteBaseUrl, c.modelName, timeoutMs = 20_000)
                 try { withTimeout(20_000) { gw.listModels() } } finally { gw.close() }
             }
             val list = names.take(40).joinToString("\n") { "· $it" }
@@ -173,7 +170,7 @@ internal fun ChatViewModel.cmdVoz(): String {
         return "La voz está **apagada**. Activala en **Ajustes → Voz** " +
             "(o en la sección `voice` de la config)."
     }
-    val problemas = config.resolvedVoice().validate()
+    val problemas = config.resolvedVoice(llmService.credentials).validate()
     if (problemas.isNotEmpty()) {
         return "La configuración de voz está incompleta:\n\n" +
             problemas.joinToString("\n") { "· $it" } +
@@ -192,7 +189,7 @@ internal fun ChatViewModel.cmdDictar(): String {
     if (!config.voice.enabled) {
         return "La voz está **apagada**. Activala en **Ajustes → Voz**."
     }
-    if (!config.resolvedVoice().hasStt) {
+    if (!config.resolvedVoice(llmService.credentials).hasStt) {
         return "No hay motor de **dictado** configurado. Elegilo en **Ajustes → Voz**."
     }
     if (voiceListening) {

@@ -1,5 +1,27 @@
 # Registro de Cambios - FunshiEngineAI
 
+## v0.16.0 (2026-12-03) — P2: proveedores y claves de API
+
+### ✨ Nuevas Características
+- **Una clave por proveedor** (Google Gemini, OpenAI, NVIDIA NIM, OpenRouter, Groq, xAI y
+  servidores propios por host), compartida por todas sus APIs guardadas y por la voz.
+- Las claves viven en `config/credentials.json` con permisos **600**, nunca en
+  `app-config.json`. Admiten `{env:VAR}` y `{file:ruta}`, y si no hay nada guardado se usa la
+  variable estándar del proveedor (`OPENAI_API_KEY`, `GEMINI_API_KEY`…).
+- **Motor → API remota → Proveedores**: estado de cada clave **enmascarado** y de dónde sale,
+  campo tipo contraseña con "Mostrar", "Probar y ver modelos" (`GET /models`) y clic en un
+  modelo para usarlo en el chat (crea o activa su API).
+- Ajustes → Voz: el campo de clave se reemplaza por la clave del proveedor de la URL.
+
+### 🔧 Cambios
+- Config **v8**: las claves de `llm.apiKey`, `apiPresets[].apiKey` y `voice.stt/tts.apiKey` se
+  mueven a `credentials.json` (agrupadas por proveedor) antes de borrarlas de la config.
+- El formulario de API ya no muestra la clave guardada: vacío = se conserva.
+
+### 🐛 Corregido
+- Sin ninguna API guardada, "API remota" no hacía nada (sólo un error que mandaba a un
+  formulario invisible): ahora muestra los proveedores y el alta sin cambiar el motor.
+
 ## v0.15.0 (2026-12-03) — P1: binarios oficiales de llama.cpp y whisper.cpp
 
 ### ✨ Nuevas Características

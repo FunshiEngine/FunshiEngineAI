@@ -54,7 +54,10 @@ data class SttConfig(
      * activo (ver `AppConfig.resolvedVoice`).
      */
     val baseUrl: String = "",
-    /** Clave de la API. Vacío = se usa la del motor de inferencia activo. */
+    /**
+     * Clave resuelta en memoria (la del proveedor de [baseUrl], desde
+     * `credentials.json`). En disco queda vacía desde la config v8.
+     */
     val apiKey: String = "",
     /** Modelo de transcripción ("whisper-1", "whisper-large-v3"…). */
     val model: String = "whisper-1",
@@ -77,7 +80,10 @@ data class TtsConfig(
     val provider: TtsProvider = TtsProvider.NONE,
     /** URL base de la API de voz; vacío = la del motor de inferencia activo. */
     val baseUrl: String = "",
-    /** Clave de la API; vacía = la del motor de inferencia activo. */
+    /**
+     * Clave resuelta en memoria (la del proveedor de [baseUrl], desde
+     * `credentials.json`). En disco queda vacía desde la config v8.
+     */
     val apiKey: String = "",
     /** Modelo de síntesis ("tts-1", "tts-1-hd"…). */
     val model: String = "tts-1",
@@ -177,7 +183,7 @@ data class VoiceConfig(
                     errors += "Dictado por API: la URL base debe empezar con http:// o https://."
                 }
                 if (stt.apiKey.isBlank() && fallbackApiKey.isBlank() && !isLoopback(url)) {
-                    errors += "Dictado por API: falta la clave (voice.stt.apiKey)."
+                    errors += "Dictado por API: falta la clave del proveedor de $url (Motor → Proveedores)."
                 }
             }
             SttProvider.WHISPER_CLI -> {
@@ -194,7 +200,7 @@ data class VoiceConfig(
                     errors += "Locución por API: falta la URL base (voice.tts.baseUrl)."
                 }
                 if (tts.apiKey.isBlank() && fallbackApiKey.isBlank() && !isLoopback(url)) {
-                    errors += "Locución por API: falta la clave (voice.tts.apiKey)."
+                    errors += "Locución por API: falta la clave del proveedor de $url (Motor → Proveedores)."
                 }
             }
             TtsProvider.SYSTEM -> Unit

@@ -1,5 +1,6 @@
 package app.screens
 
+import llm.provider.Providers
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -36,13 +37,11 @@ import app.chat.setMinRecordingMs
 import app.chat.setSilenceThreshold
 import app.chat.setSilenceTimeoutMs
 import app.chat.setSpeakAnswers
-import app.chat.setSttApiKey
 import app.chat.setSttBaseUrl
 import app.chat.setSttLanguage
 import app.chat.setSttModel
 import app.chat.setSttProvider
 import app.chat.setSttTimeoutSeconds
-import app.chat.setTtsApiKey
 import app.chat.setTtsBaseUrl
 import app.chat.setTtsModel
 import app.chat.setTtsProvider
@@ -124,11 +123,10 @@ fun VoiceSettings(vm: ChatViewModel) {
                         onValue = { vm.setSttBaseUrl(it) },
                     )
                     Spacer(Modifier.height(8.dp))
-                    VoiceTextField(
-                        label = "Clave de la API (vacía = la del motor activo)",
-                        value = cfg.stt.apiKey,
-                        onValue = { vm.setSttApiKey(it) },
-                    )
+                    val sttUrl = cfg.stt.baseUrl.ifBlank { vm.config.llm.remoteBaseUrl }
+                    if (sttUrl.isNotBlank() && !Providers.isLocalUrl(sttUrl)) {
+                        ClaveField(vm, Providers.keyIdFor(sttUrl), "Clave de ${nombreProveedor(sttUrl)}")
+                    }
                     Spacer(Modifier.height(8.dp))
                     VoiceTextField(
                         label = "Modelo de transcripción",
@@ -237,11 +235,10 @@ fun VoiceSettings(vm: ChatViewModel) {
                         onValue = { vm.setTtsBaseUrl(it) },
                     )
                     Spacer(Modifier.height(8.dp))
-                    VoiceTextField(
-                        label = "Clave de la API (vacía = la del motor activo)",
-                        value = cfg.tts.apiKey,
-                        onValue = { vm.setTtsApiKey(it) },
-                    )
+                    val ttsUrl = cfg.tts.baseUrl.ifBlank { vm.config.llm.remoteBaseUrl }
+                    if (ttsUrl.isNotBlank() && !Providers.isLocalUrl(ttsUrl)) {
+                        ClaveField(vm, Providers.keyIdFor(ttsUrl), "Clave de ${nombreProveedor(ttsUrl)}")
+                    }
                     Spacer(Modifier.height(8.dp))
                     VoiceTextField(
                         label = "Modelo de locución",
@@ -347,7 +344,8 @@ fun VoiceSettings(vm: ChatViewModel) {
             )
 
             // Problemas de la configuración: se muestran antes de usarla.
-            val problemas = cfg.validate(vm.config.llm.remoteBaseUrl, vm.config.llm.apiKey)
+            vm.proveedores // repinta al cambiar una clave
+            val problemas = vm.config.resolvedVoice(vm.llmService.credentials).validate()
             if (cfg.enabled && problemas.isNotEmpty()) {
                 Spacer(Modifier.height(16.dp))
                 Card(
@@ -480,4 +478,10 @@ private fun VoiceNumberField(
         ),
         modifier = modifier.fillMaxWidth(),
     )
+}
+
+/** "OpenAI", "Google Gemini"… o el host para un servidor propio. */
+internal fun nombreProveedor(url: String): String {
+    val id = Providers.keyIdFor(url)
+    return Providers.byId(id)?.label ?: id.removePrefix(Providers.CUSTOM + ":")
 }

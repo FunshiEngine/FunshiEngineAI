@@ -59,10 +59,7 @@ internal fun ChatViewModel.restartGateway() {
     if (c.remoteBaseUrl.isBlank()) return
     try {
         llmService.stop()
-        val gw = OpenAiCompatibleGateway(
-            c.remoteBaseUrl, c.apiKey, c.modelName, c.temperature, c.maxTokens,
-            c.chatTimeoutMs, c.thinking, c.power,
-        )
+        val gw = llmService.remoteGateway(c.remoteBaseUrl, c.modelName)
         engine = RagEngine(config.rag, kb, gw)
         ready = true
     } catch (e: Exception) {

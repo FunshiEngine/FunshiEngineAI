@@ -80,8 +80,7 @@ class LlmConfigTest {
             mode = LlmMode.REMOTE,
             remoteBaseUrl = "https://api.openai.com/v1",
             modelName = "",
-            apiKey = "sk-abc",
-        ).validate()
+        ).validate(keyAvailable = true)
         assertTrue(errors.any { "modelName" in it }, "hay que avisar del modelo: $errors")
     }
 
@@ -91,9 +90,18 @@ class LlmConfigTest {
             mode = LlmMode.REMOTE,
             remoteBaseUrl = "https://api.openai.com/v1",
             modelName = "gpt-4o-mini",
-            apiKey = "",
-        ).validate()
-        assertTrue(errors.any { "apiKey" in it }, "una API remota exige clave: $errors")
+        ).validate(keyAvailable = false)
+        assertTrue(errors.any { "clave" in it && "OPENAI_API_KEY" in it }, "una API remota exige clave: $errors")
+    }
+
+    @Test
+    fun `con clave disponible una api remota es valida`() {
+        val errors = LlmConfig(
+            mode = LlmMode.REMOTE,
+            remoteBaseUrl = "https://api.openai.com/v1",
+            modelName = "gpt-4o-mini",
+        ).validate(keyAvailable = true)
+        assertTrue(errors.isEmpty(), "$errors")
     }
 
     @Test
@@ -102,7 +110,6 @@ class LlmConfigTest {
             mode = LlmMode.REMOTE,
             remoteBaseUrl = "http://localhost:11434/v1",
             modelName = "llama3.2",
-            apiKey = "",
         ).validate()
         assertTrue(errors.isEmpty(), "Ollama y LM Studio funcionan sin clave: $errors")
     }

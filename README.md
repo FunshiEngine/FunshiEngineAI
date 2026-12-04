@@ -120,10 +120,10 @@ Todo se configura en `app-home/config/app-config.json` (se crea solo en el prime
 ```jsonc
 {
   "llm": {
-    "configVersion": 5,
+    "configVersion": 8,
     "mode": "LOCAL",                  // LOCAL (llama-server) | REMOTE (API compatible OpenAI)
     "remoteBaseUrl": "http://localhost:11434/v1",
-    "apiKey": "",
+    // Las claves NO van acá: viven en config/credentials.json (ver "Claves de API").
     "modelName": "phi-4-mini",
     "hfRepo": "unsloth/Phi-4-mini-instruct-GGUF",
     "hfFile": "Phi-4-mini-instruct-Q4_K_M.gguf",
@@ -175,8 +175,7 @@ Todo se configura en `app-home/config/app-config.json` (se crea solo en el prime
     "stt": {
       "provider": "NONE",            // NONE | OPENAI | WHISPER_CLI
       "baseUrl": "",                 // vacío = hereda la del motor de inferencia activo
-      "apiKey": "",                  // vacío = hereda la del motor de inferencia activo
-      "model": "whisper-1",
+      "model": "whisper-1",          // la clave es la del proveedor de la URL (credentials.json)
       "language": "es",              // vacío = que lo detecte el motor
       "whisperCliPath": "",          // vacío = autodetectar en el PATH (con WHISPER_CLI)
       "whisperModelPath": "",        // modelo GGML de whisper (con WHISPER_CLI)
@@ -185,7 +184,6 @@ Todo se configura en `app-home/config/app-config.json` (se crea solo en el prime
     "tts": {
       "provider": "NONE",            // NONE | OPENAI | SYSTEM
       "baseUrl": "",                 // vacío = hereda la del motor de inferencia activo
-      "apiKey": "",
       "model": "tts-1",
       "voice": "alloy",
       "speed": 1.0,
@@ -205,6 +203,24 @@ Todo se configura en `app-home/config/app-config.json` (se crea solo en el prime
   }
 }
 ```
+
+### Claves de API
+
+Una clave **por proveedor** (Google Gemini, OpenAI, NVIDIA NIM, OpenRouter, Groq, xAI, servidores
+propios), compartida por todas sus APIs guardadas y por la voz. Se cargan en **Motor → API remota →
+Proveedores** y se guardan aparte, en `app-home/config/credentials.json` (permisos `600`), nunca en
+`app-config.json`: así compartir la config no lleva secretos. La UI sólo las muestra enmascaradas.
+
+```json
+{ "version": 1,
+  "keys": { "google": "{env:GEMINI_API_KEY}", "openai": "sk-…", "custom:mi-vllm.lan:8000": "{file:~/.secrets/vllm}" } }
+```
+
+- `{env:VAR}` lee una variable de entorno y `{file:ruta}` un archivo (`~/` y rutas relativas a
+  `config/`): la clave no queda escrita en ningún archivo de la app.
+- Sin nada guardado, se usa la variable estándar del proveedor (`OPENAI_API_KEY`,
+  `GEMINI_API_KEY`/`GOOGLE_API_KEY`, `NVIDIA_API_KEY`, `OPENROUTER_API_KEY`, `GROQ_API_KEY`, `XAI_API_KEY`).
+- El proveedor se deduce de la URL; un servidor propio tiene su clave por host (`custom:<host:puerto>`).
 
 Las secciones `tools`, `outputs`, `latex` y `mcp` se editan también desde **Ajustes →
 Herramientas** (la app las guarda al instante). La sección `voice` se edita desde **Ajustes →
@@ -287,8 +303,11 @@ En desarrollo todo (config, modelos, docs internas) vive en `<raíz>/app-home`.
 - [x] **P1 — binarios oficiales**: `llama-server` y `whisper-cli` se descargan de las releases
       oficiales en la variante del equipo, se actualizan en el siguiente arranque y una versión
       rota se revierte sola (módulo `binarios`). Ya no se clona ni se compila nada.
+- [x] **P2 — proveedores y claves**: una clave por proveedor en `credentials.json` (600), con
+      `{env:}`/`{file:}` y variable estándar de respaldo; pantalla Proveedores con prueba y
+      listado de modelos; ninguna clave en `app-config.json`.
 - [x] **Arquitectura modular**: un paquete por área en los tres módulos.
-- [x] **Tests**: 461 tests deterministas con JUnit 5 (`./gradlew test`), reglas en
+- [x] **Tests**: 478 tests deterministas con JUnit 5 (`./gradlew test`), reglas en
       `docs/TESTING.md`.
 - [x] **Verificador determinista de citas**: cada `[n]` de la respuesta se comprueba contra su
       fuente; la respuesta muestra si está respaldada.

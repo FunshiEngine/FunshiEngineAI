@@ -58,6 +58,7 @@ internal fun ChatViewModel.refreshLists() {
     activeModelLabel = "${config.llm.hfRepo}/${config.llm.hfFile}"
     localPort = config.llm.localPort
     autoActualizarBinarios = config.llm.autoActualizarBinarios
+    refreshProveedores()
 }
 
 // ---- gestor de modelos ----
@@ -228,16 +229,28 @@ internal fun ChatViewModel.saveApi(
         return false
     }
     val l = label.trim()
+    guardarClave(baseUrl, apiKey)
     val preset = ApiPreset(
         id = id ?: "api-${l.hashCode().toUInt().toString(36)}-${System.currentTimeMillis() % 10000}",
         label = l,
         baseUrl = baseUrl.trim(),
-        apiKey = apiKey.trim(),
         model = model.trim(),
     )
     models.addApi(preset) // upsert por id: crea o reemplaza
     if (activate) activateApi(preset) else refreshLists()
     return true
+}
+
+/**
+ * La clave escrita en el formulario de una API va a `credentials.json`, a la
+ * del proveedor de [baseUrl] (una por proveedor; vacía = se conserva la que
+ * hubiera). Nunca queda en la config.
+ */
+private fun ChatViewModel.guardarClave(baseUrl: String, apiKey: String) {
+    val k = apiKey.trim()
+    if (k.isEmpty()) return
+    llmService.credentials.set(llm.provider.Providers.keyIdFor(baseUrl.trim()), k)
+    refreshProveedores()
 }
 
 /** Mensaje de duplicado: misma URL base + mismo modelo guardados con OTRO id. */
@@ -269,13 +282,12 @@ internal fun ChatViewModel.saveAndActivateApi(label: String, baseUrl: String, ap
     }
     val l = label.trim()
     val u = baseUrl.trim()
-    val k = apiKey.trim()
     val m = model.trim()
+    guardarClave(u, apiKey)
     val preset = ApiPreset(
         id = "api-${l.hashCode().toUInt().toString(36)}-${System.currentTimeMillis() % 10000}",
         label = l,
         baseUrl = u,
-        apiKey = k,
         model = m,
     )
     models.addApi(preset)
@@ -352,14 +364,7 @@ internal fun ChatViewModel.testApi(baseUrl: String, apiKey: String, model: Strin
         error = ""
         try {
             val names = withContext(Dispatchers.IO) {
-                val gw = OpenAiCompatibleGateway(
-                    baseUrl.trim(),
-                    apiKey.trim(),
-                    model.trim(),
-                    config.llm.temperature,
-                    config.llm.maxTokens,
-                    20_000,
-                )
+                val gw = llmService.remoteGateway(baseUrl, model, timeoutMs = 20_000, keyOverride = apiKey)
                 try {
                     // withTimeout: si el endpoint no responde, corta a los 20 s
                     // aunque el cliente HTTP se quede esperando (cooperativo).

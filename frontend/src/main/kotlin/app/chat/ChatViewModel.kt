@@ -105,7 +105,7 @@ class ChatViewModel {
         AppPaths.home,
         autoActualizar = { config.llm.autoActualizarBinarios },
     )
-    internal val voiceService = VoiceService({ config.resolvedVoice() }, whisper)
+    internal val voiceService = VoiceService({ config.resolvedVoice(llmService.credentials) }, whisper)
     /**
      * Modelos de **voz** (V2): catálogo, descarga y activación de los
      * `.bin` de whisper.cpp.
@@ -177,6 +177,18 @@ class ChatViewModel {
         internal set
     /** true mientras se buscan versiones a pedido del usuario. */
     var buscandoBinario by mutableStateOf(false)
+        internal set
+    /** Proveedores de API con su clave enmascarada (pantalla Motor → Proveedores). */
+    var proveedores by mutableStateOf(listOf<UiProveedor>())
+        internal set
+    /** Último mensaje por proveedor: (keyId, texto). */
+    var mensajeProveedor by mutableStateOf<Pair<String, String>?>(null)
+        internal set
+    /** Modelos listados por proveedor (keyId → nombres). */
+    var modelosProveedor by mutableStateOf(mapOf<String, List<String>>())
+        internal set
+    /** keyId del proveedor que se está consultando (null = ninguno). */
+    var proveedorOcupado by mutableStateOf<String?>(null)
         internal set
     /** true mientras se prueba una conexión de API ("Probar conexión"). */
     var testing by mutableStateOf(false)

@@ -6,6 +6,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import llm.config.LlmConfig
+import llm.provider.CredentialStore
+import llm.provider.Providers
 import rag.mcp.McpConfig
 import voice.config.VoiceConfig
 
@@ -163,14 +165,29 @@ data class AppConfig(
      * v5 → v6: los modelos de texto pasan a `models/texto` (dejan de compartir
      * carpeta con los de voz, que viven en `models/voz`). Esta **sí** mueve
      * archivos: por eso [migrate] los mueve antes de guardar la config.
+     * v7 → v8: las claves de API salen de la config (`llm.apiKey`, cada
+     * `llm.apiPresets[].apiKey`, `voice.stt.apiKey`, `voice.tts.apiKey`) a
+     * `config/credentials.json`, una por proveedor ([clavesAMigrar]).
      * v6 → v7: llama.cpp y whisper.cpp ya no se clonan ni se compilan (P1: binarios
      * oficiales por release). Se olvidan las rutas a binarios de los clones viejos
      * (`.../llama.cpp/build/...`, `.../whisper.cpp/build/...`) y la ruta del modelo
      * de voz pasa a ser relativa al `app-home` (si se movió el proyecto, se busca
      * el mismo archivo en la carpeta de modelos de voz).
      */
-    fun migrate(): AppConfig {
+    fun migrate(credentials: CredentialStore = CredentialStore.inHome(AppPaths.home)): AppConfig {
         if (llm.configVersion >= LlmConfig.CURRENT_CONFIG_VERSION) return this
+        // v8: las claves se escriben en credentials.json ANTES de borrarlas de
+        // la config. Si no se puede escribir, no se migra (y no se pierde nada):
+        // se reintenta en el próximo arranque.
+        val claves = clavesAMigrar()
+        if (claves.isNotEmpty()) {
+            try {
+                credentials.mergeIfAbsent(claves)
+            } catch (e: Exception) {
+                System.err.println("No se pudieron mover las claves a ${credentials.file}: ${e.message}")
+                return this
+            }
+        }
         val nueva = migrated()
         // La carpeta de los modelos cambia: hay que mover los archivos ya
         // descargados **antes** de guardar la config nueva. Si no se movieran,
@@ -208,8 +225,33 @@ data class AppConfig(
                 ),
             )
         }
+        if (l.configVersion < 8) {
+            l = l.copy(apiKey = "", apiPresets = l.apiPresets.map { it.copy(apiKey = "") })
+            v = v.copy(stt = v.stt.copy(apiKey = ""), tts = v.tts.copy(apiKey = ""))
+        }
         l = l.copy(configVersion = LlmConfig.CURRENT_CONFIG_VERSION)
         return copy(llm = l, voice = v)
+    }
+
+    /**
+     * Claves que la v8 saca de la config, por id de clave del proveedor
+     * (deducido de cada URL). Si dos lugares dan claves distintas para el mismo
+     * proveedor, gana la de la API activa, después las APIs guardadas y por
+     * último la voz.
+     */
+    internal fun clavesAMigrar(): Map<String, String> {
+        if (llm.configVersion >= 8) return emptyMap()
+        val out = linkedMapOf<String, String>()
+        fun add(url: String, key: String) {
+            val k = key.trim()
+            if (k.isEmpty() || url.isBlank()) return
+            out.putIfAbsent(Providers.keyIdFor(url.trim()), k)
+        }
+        add(llm.remoteBaseUrl, llm.apiKey)
+        llm.apiPresets.forEach { add(it.baseUrl, it.apiKey) }
+        add(voice.stt.baseUrl.ifBlank { llm.remoteBaseUrl }, voice.stt.apiKey)
+        add(voice.tts.baseUrl.ifBlank { llm.remoteBaseUrl }, voice.tts.apiKey)
+        return out
     }
 
     /** Persiste la config actual (la usa el gestor de modelos/APIs). */
@@ -221,23 +263,22 @@ data class AppConfig(
     }
 
     /**
-     * Config de voz **resuelta**: si el dictado o la locución no tienen URL ni
-     * clave propias, se usan los del motor de inferencia activo.
+     * Config de voz **resuelta**: si el dictado o la locución no tienen URL
+     * propia, se usa la del motor de inferencia activo; la clave sale de
+     * `credentials.json` (la del proveedor de esa URL).
      *
      * Así el caso común (la misma API que ya speakea, también transcribe) no
      * obliga a repetir la URL y la clave en dos lados.
      */
-    fun resolvedVoice(): VoiceConfig {
+    fun resolvedVoice(credentials: CredentialStore): VoiceConfig {
         val v = voice
+        val sttUrl = v.stt.baseUrl.ifBlank { llm.remoteBaseUrl }
+        val ttsUrl = v.tts.baseUrl.ifBlank { llm.remoteBaseUrl }
+        // La clave es la del proveedor de cada URL (una por proveedor): sólo
+        // vive en memoria en la config resuelta, nunca se guarda en la config.
         return v.copy(
-            stt = v.stt.copy(
-                baseUrl = v.stt.baseUrl.ifBlank { llm.remoteBaseUrl },
-                apiKey = v.stt.apiKey.ifBlank { llm.apiKey },
-            ),
-            tts = v.tts.copy(
-                baseUrl = v.tts.baseUrl.ifBlank { llm.remoteBaseUrl },
-                apiKey = v.tts.apiKey.ifBlank { llm.apiKey },
-            ),
+            stt = v.stt.copy(baseUrl = sttUrl, apiKey = credentials.keyFor(sttUrl)),
+            tts = v.tts.copy(baseUrl = ttsUrl, apiKey = credentials.keyFor(ttsUrl)),
         )
     }
 }

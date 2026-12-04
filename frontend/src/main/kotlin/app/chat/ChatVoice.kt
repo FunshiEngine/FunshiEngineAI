@@ -38,7 +38,7 @@ import voice.session.VoiceSession
  * claro que un micrófono que no transcribe nada.
  */
 internal fun ChatViewModel.buildVoiceSession(): VoiceSession? {
-    val cfg = config.resolvedVoice()
+    val cfg = config.resolvedVoice(llmService.credentials)
     if (!cfg.enabled) {
         voiceError = "La voz está apagada. Activala en Ajustes → Voz."
         return null
@@ -334,11 +334,6 @@ internal fun ChatViewModel.setSttBaseUrl(url: String) {
     config = config.copy(voice = config.voice.copy(stt = config.voice.stt.copy(baseUrl = url.trim()))).save()
 }
 
-/** Clave del servicio de transcripción. */
-internal fun ChatViewModel.setSttApiKey(key: String) {
-    config = config.copy(voice = config.voice.copy(stt = config.voice.stt.copy(apiKey = key.trim()))).save()
-}
-
 /** Modelo de transcripción. */
 internal fun ChatViewModel.setSttModel(model: String) {
     config = config.copy(voice = config.voice.copy(stt = config.voice.stt.copy(model = model.trim()))).save()
@@ -375,11 +370,6 @@ internal fun ChatViewModel.setTtsProvider(provider: String) {
 /** URL base del servicio de locución. */
 internal fun ChatViewModel.setTtsBaseUrl(url: String) {
     config = config.copy(voice = config.voice.copy(tts = config.voice.tts.copy(baseUrl = url.trim()))).save()
-}
-
-/** Clave del servicio de locución. */
-internal fun ChatViewModel.setTtsApiKey(key: String) {
-    config = config.copy(voice = config.voice.copy(tts = config.voice.tts.copy(apiKey = key.trim()))).save()
 }
 
 /** Modelo de locución. */

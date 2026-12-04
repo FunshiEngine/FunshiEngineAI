@@ -183,6 +183,18 @@ Pendiente (fuera de V1, ideas):
 
 ---
 
+### 0.4 Proveedores y claves de API (P2)
+
+**Estado:** IMPLEMENTADO (2026-12-03) — 478 tests en verde y verificado en runtime con un
+`llama-server` de prueba que exige `--api-key`: sin clave → HTTP 401; con la clave cargada
+como `{file:…}` desde la app → "Guardar y activar" pasa a REMOTE y el chat responde.
+`credentials.json` queda con permisos 600 y `app-config.json` sin ninguna clave.
+
+- [x] `llm.provider`: catálogo, proveedor por URL, `{env:}`/`{file:}`, `CredentialStore`.
+- [x] Chat, prueba de conexión, `/modelo` y voz toman la clave del proveedor.
+- [x] Migración v8 (claves de los 4 lugares → `credentials.json`).
+- [x] Pantalla Proveedores y campos de clave enmascarados.
+
 ### 0.3 Binarios oficiales de llama.cpp y whisper.cpp (P1)
 
 **Estado:** IMPLEMENTADO (2026-12-03) — 461 tests en verde y verificado en runtime:

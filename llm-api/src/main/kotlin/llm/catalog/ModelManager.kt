@@ -142,7 +142,6 @@ class ModelManager(
             cfg.copy(
                 mode = LlmMode.REMOTE,
                 remoteBaseUrl = preset.baseUrl,
-                apiKey = preset.apiKey,
                 modelName = preset.model,
                 activeApiId = preset.id,
             )

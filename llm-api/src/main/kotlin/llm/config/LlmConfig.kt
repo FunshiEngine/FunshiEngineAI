@@ -43,7 +43,10 @@ data class ApiPreset(
     val id: String,
     val label: String,
     val baseUrl: String,
-    /** Vacío = sin clave (endpoints localhost como Ollama/LM Studio). */
+    /**
+     * Obsoleto desde la config v8: la clave vive en `credentials.json`, una por
+     * proveedor (deducido de [baseUrl]). Sólo se lee para migrar; queda vacío.
+     */
     val apiKey: String = "",
     val model: String = "",
 )
@@ -61,6 +64,7 @@ data class LlmConfig(
      * (o guardar una API, que la completa sola).
      */
     val remoteBaseUrl: String = "",
+    /** Obsoleto desde la config v8 (la clave vive en `credentials.json`); sólo para migrar. */
     val apiKey: String = "",
     val modelName: String = "phi-4-mini",
 
@@ -147,8 +151,11 @@ data class LlmConfig(
      * Valida la config resuelta y devuelve los problemas (vacío = válida).
      * Enfoque fail-fast: falla rápido con un mensaje claro
      * en vez de quedar a medio configurar (B-23).
+     *
+     * [keyAvailable]: si hay clave para el proveedor de [remoteBaseUrl] (la
+     * clave no vive en esta config sino en `credentials.json`).
      */
-    fun validate(): List<String> {
+    fun validate(keyAvailable: Boolean = false): List<String> {
         val errors = mutableListOf<String>()
         if (maxTokens <= 0) errors += "llm.maxTokens debe ser mayor que 0 (actual: $maxTokens)."
         if (temperature < 0.0 || temperature > 2.0) {
@@ -177,11 +184,13 @@ data class LlmConfig(
             } else if (modelName.isBlank()) {
                 errors += "Modo REMOTE: falta llm.modelName (el nombre del modelo del proveedor, " +
                     "ej. gpt-4o-mini)."
-            } else if (apiKey.isBlank() && !isLocalhostUrl(remoteBaseUrl)) {
+            } else if (!keyAvailable && !isLocalhostUrl(remoteBaseUrl)) {
                 // Patrón de APIs: la API remota exige clave; los endpoints
                 // localhost (Ollama/LM Studio/llama-server) funcionan sin ella.
-                errors += "Modo REMOTE: falta llm.apiKey para $remoteBaseUrl (los endpoints " +
-                    "localhost no la necesitan)."
+                val prov = llm.provider.Providers.byId(llm.provider.Providers.forUrl(remoteBaseUrl))
+                val env = prov?.envVars?.firstOrNull()?.let { " o la variable $it" }.orEmpty()
+                errors += "Modo REMOTE: falta la clave de API de ${prov?.label ?: remoteBaseUrl}. " +
+                    "Cárgala en Motor → Proveedores$env (los endpoints localhost no la necesitan)."
             }
         }
         return errors
@@ -204,8 +213,10 @@ data class LlmConfig(
          * v7: llama.cpp y whisper.cpp ya no se clonan ni se compilan (binarios
          *    oficiales por release); las rutas dentro de `app-home` se guardan
          *    relativas para que mover el proyecto no rompa nada.
+         * v8: las claves de API salen de la config a `credentials.json` (una por
+         *    proveedor, con referencias `{env:}` / `{file:}`).
          */
-        const val CURRENT_CONFIG_VERSION = 7
+        const val CURRENT_CONFIG_VERSION = 8
 
         /**
          * Catálogo inicial: el Phi-4-mini (el por defecto) + dos

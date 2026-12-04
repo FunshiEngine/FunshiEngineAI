@@ -41,6 +41,8 @@ import javax.swing.SwingUtilities
 import javax.swing.filechooser.FileNameExtensionFilter
 import kotlinx.coroutines.launch
 import llm.config.ApiPreset
+import llm.provider.Providers
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 
 /**
  * Plantilla de proveedor: los datos que NUNCA cambian (URL base) ya vienen
@@ -57,44 +59,11 @@ private data class ApiProvider(
     val enabled: Boolean = true,
 )
 
-// Plantillas pre-armadas con datos verificados contra la API real de cada
-// proveedor. Orden: las nube primero (clave obligatoria) y locales al final.
-private val API_PROVIDERS = listOf(
-    ApiProvider(
-        "Nvidia NIM", "https://integrate.api.nvidia.com/v1",
-        "meta/llama-3.3-70b-instruct", needsKey = true,
-    ),
-    ApiProvider(
-        "Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai",
-        // Verificado con curl: gemini-2.5-flash devuelve 404 para cuentas nuevas
-        // ("no longer available to new users"); este es el modelo vigente.
-        "gemini-3.8-flash", needsKey = true,
-    ),
-    ApiProvider(
-        "OpenAI", "https://api.openai.com/v1",
-        "gpt-4o-mini", needsKey = true,
-    ),
-    ApiProvider(
-        "Grok (xAI)", "https://api.x.ai/v1",
-        "grok-4", needsKey = true,
-    ),
-    ApiProvider(
-        "Groq", "https://api.groq.com/openai/v1",
-        "llama-3.3-70b-versatile", needsKey = true,
-    ),
-    ApiProvider(
-        "OpenRouter", "https://openrouter.ai/api/v1",
-        "openrouter/auto", needsKey = true,
-    ),
-    ApiProvider(
-        "Ollama local", "http://localhost:11434/v1",
-        "phi4-mini", needsKey = false,
-    ),
-    ApiProvider(
-        "LM Studio local", "http://localhost:1234/v1",
-        "local-model", needsKey = false,
-    ),
-)
+// Plantillas: salen del catálogo único de proveedores (`llm.provider.Providers`),
+// el mismo que decide de quién es cada clave.
+private val API_PROVIDERS = Providers.all
+    .filter { it.id != Providers.CUSTOM }
+    .map { ApiProvider(it.label, it.baseUrl, it.defaultModel, needsKey = it.needsKey) }
 
 /** Etiqueta del chip "a mano": permite editar URL/modelo libremente. */
 private const val CUSTOM_PROVIDER = "Otro (a mano)"
@@ -119,7 +88,8 @@ fun ApisPane(vm: ChatViewModel) {
     val seed = vm.apiPresets.firstOrNull { it.id == vm.activeApiId } ?: vm.apiPresets.firstOrNull()
     var label by remember { mutableStateOf(seed?.label ?: "") }
     var baseUrl by remember { mutableStateOf(seed?.baseUrl ?: "") }
-    var apiKey by remember { mutableStateOf(seed?.apiKey ?: "") }
+    // La clave guardada nunca vuelve al formulario: vacío = se conserva la del proveedor.
+    var apiKey by remember { mutableStateOf("") }
     var model by remember { mutableStateOf(seed?.model ?: "") }
     // Proveedor elegido: si la semilla coincide con uno conocido, se marca ese.
     var provider by remember {
@@ -151,6 +121,10 @@ fun ApisPane(vm: ChatViewModel) {
     }
 
     val remote = vm.configMode == "REMOTE"
+    // Qué configuración se muestra. Puede ser "remota" aunque el motor siga en
+    // local: sin ninguna API guardada hay que poder ver los proveedores y el
+    // formulario para crear la primera (antes el botón no hacía nada).
+    var verRemoto by remember(remote) { mutableStateOf(remote) }
     val activeApi = vm.apiPresets.firstOrNull { it.id == vm.activeApiId }
     // URL automática según proveedor: si hay, el campo URL base NO se muestra.
     val autoUrl = API_PROVIDERS.firstOrNull { it.name == provider }?.baseUrl ?: ""
@@ -189,23 +163,33 @@ fun ApisPane(vm: ChatViewModel) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ModeSegment(
                     text = "Modelo local",
-                    selected = !remote,
+                    selected = !verRemoto,
                     enabled = !vm.busy,
                     modifier = Modifier.weight(1f),
-                    onClick = { if (remote) vm.useLocal() },
+                    onClick = {
+                        verRemoto = false
+                        if (remote) vm.useLocal()
+                    },
                 )
                 ModeSegment(
                     text = "API remota",
-                    selected = remote,
+                    selected = verRemoto,
                     enabled = !vm.busy,
                     modifier = Modifier.weight(1f),
-                    onClick = { if (!remote) vm.setConfigMode("REMOTE") },
+                    onClick = {
+                        verRemoto = true
+                        // Con APIs guardadas cambia el motor; sin ninguna, sólo muestra el alta.
+                        if (!remote && vm.apiPresets.isNotEmpty()) vm.setConfigMode("REMOTE")
+                    },
                 )
             }
 
             // ---------- 3. Configuración del modo elegido ----------
-            if (remote) {
-                // APIs guardadas (varias, cada una con su clave)
+            if (verRemoto) {
+                // Proveedores: una clave por proveedor, compartida por chat, voz y visión.
+                ProveedoresSection(vm)
+                Spacer(Modifier.height(4.dp))
+                // APIs guardadas (proveedor + modelo; la clave es la del proveedor)
                 Text("Tus APIs (${vm.apiPresets.size})", style = MaterialTheme.typography.titleMedium)
                 if (vm.apiPresets.isEmpty()) {
                     Text(
@@ -222,7 +206,7 @@ fun ApisPane(vm: ChatViewModel) {
                         editingId = preset.id
                         label = preset.label
                         baseUrl = preset.baseUrl
-                        apiKey = preset.apiKey
+                        apiKey = ""
                         model = preset.model
                         provider = API_PROVIDERS.firstOrNull { it.baseUrl == preset.baseUrl }?.name
                             ?: CUSTOM_PROVIDER
@@ -313,12 +297,22 @@ fun ApisPane(vm: ChatViewModel) {
                         )
                         Spacer(Modifier.height(8.dp))
                         val needsKey = API_PROVIDERS.firstOrNull { it.name == provider }?.needsKey ?: true
+                        val keyId = Providers.keyIdFor(baseUrl.trim())
+                        vm.proveedores // repinta al cambiar una clave
+                        val guardada = vm.llmService.credentials.masked(keyId)
                         OutlinedTextField(
                             value = apiKey,
                             onValueChange = { apiKey = it },
                             label = {
-                                Text(if (needsKey) "API key" else "API key (opcional: los locales no la usan)")
+                                Text(
+                                    when {
+                                        guardada.isNotBlank() -> "API key de ${nombreProveedor(baseUrl)}: $guardada (vacío = se conserva)"
+                                        needsKey -> "API key (o {env:VARIABLE})"
+                                        else -> "API key (opcional: los locales no la usan)"
+                                    },
+                                )
                             },
+                            visualTransformation = PasswordVisualTransformation(),
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true,
                         )
@@ -496,7 +490,15 @@ private fun ApiCard(vm: ChatViewModel, preset: ApiPreset, onEdit: () -> Unit, on
             Text(preset.baseUrl, fontSize = 11.sp, maxLines = 1, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (preset.model.isNotBlank()) Text("Modelo: ${preset.model}", fontSize = 12.sp)
             Text(
-                if (preset.apiKey.isBlank()) "Sin clave (localhost)" else "Clave guardada ✔",
+                vm.proveedores.let {
+                    val keyId = Providers.keyIdFor(preset.baseUrl)
+                    val cred = vm.llmService.credentials
+                    when {
+                        cred.has(keyId) -> "Clave de ${nombreProveedor(preset.baseUrl)}: ${cred.masked(keyId)}"
+                        Providers.isLocalUrl(preset.baseUrl) -> "Sin clave (local)"
+                        else -> "Falta la clave de ${nombreProveedor(preset.baseUrl)}"
+                    }
+                },
                 fontSize = 11.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

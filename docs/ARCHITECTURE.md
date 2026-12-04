@@ -86,7 +86,8 @@ Política (la misma para llama.cpp y whisper.cpp):
 | `llm.error` | `LlmException`, `LlmErrorCode` (errores tipados con código y `retryable`) |
 | `llm.local` | `LlamaSetup` (gestor del `llama-server` oficial y su progreso), `LocalServerManager` (proceso, puerto, health, reintento con otra versión) |
 | `llm.catalog` | `ModelManager`, `HuggingFaceDownloader`, entradas de catálogo (`ModelEntry`, `HfGgufFile`…) |
-| `llm.service` | `LlmService`: fachada que une gateway + modelo local y decide LOCAL/REMOTE |
+| `llm.service` | `LlmService`: fachada que une gateway + modelo local y decide LOCAL/REMOTE; `remoteGateway` arma cualquier gateway remoto con la clave del proveedor |
+| `llm.provider` | `Providers` (catálogo, proveedor por URL, id de clave), `ConfigRefs` (`{env:}`/`{file:}`), `CredentialStore` (`config/credentials.json`, 600, una clave por proveedor, enmascarado) |
 
 `ToolSpec` vive en `llm-api` (y no en `backend`) porque es el gateway quien serializa el catálogo
 en el request `tools[]`; la dependencia va en un solo sentido.
@@ -808,8 +809,8 @@ Archivo: `<app-home>/config/app-config.json`
   "mcp": { "servers": [] },
   "voice": {
     "enabled": false,
-    "stt": { "provider": "NONE", "baseUrl": "", "apiKey": "", "model": "whisper-1", "language": "es" },
-    "tts": { "provider": "NONE", "baseUrl": "", "apiKey": "", "model": "tts-1", "voice": "alloy" },
+    "stt": { "provider": "NONE", "baseUrl": "", "model": "whisper-1", "language": "es" },
+    "tts": { "provider": "NONE", "baseUrl": "", "model": "tts-1", "voice": "alloy" },
     "capture": { "sampleRate": 16000, "silenceThreshold": 0.02, "silenceTimeoutMs": 1500 },
     "speakAnswers": true,
     "models": [],                      // catálogo de modelos de voz (los .bin de whisper.cpp)
@@ -821,7 +822,7 @@ Archivo: `<app-home>/config/app-config.json`
 - Carga: `AppConfig.loadOrCreate()` (crea defaults + system prompt + carpeta docs si es la
   primera vez).
 - Persistencia: `config.save()` atómica (JSON pretty-print).
-- **Migración por `configVersion`**: la versión actual es **7**. v1→v2: se eliminan las APIs
+- **Migración por `configVersion`**: la versión actual es **8**. v1→v2: se eliminan las APIs
   localhost prefijadas. v2→v3: `chatTimeoutMs = 0` (sin límite de
   tiempo por respuesta). v3→v4: se agregan las secciones `tools`, `outputs`, `latex` y `mcp`,
   **con los mismos valores que usaban las constantes del código**: una instalación migrada se
@@ -829,7 +830,14 @@ Archivo: `<app-home>/config/app-config.json`
   (`enabled: false`, motores `NONE`): la voz entra sin cambiar el comportamiento de nadie.
   v5→v6: los modelos de texto pasan a `models/texto`. v6→v7: llama.cpp y whisper.cpp dejan de
   clonarse y compilarse (binarios oficiales); se olvidan las rutas a binarios de los clones
-  viejos y la ruta del modelo de voz pasa a ser relativa al `app-home`.
+  viejos y la ruta del modelo de voz pasa a ser relativa al `app-home`. v7→v8: las claves
+  (`llm.apiKey`, `apiPresets[].apiKey`, `voice.stt/tts.apiKey`) pasan a `config/credentials.json`
+  agrupadas por proveedor; el archivo se escribe **antes** de borrarlas de la config, y si no se
+  puede escribir no se migra (se reintenta en el próximo arranque).
+- **Claves de API**: nunca en `app-config.json`. `CredentialStore.effective(id)` = lo guardado
+  (resolviendo `{env:}`/`{file:}`) → la variable estándar del proveedor → "". Chat, voz y prueba de
+  conexión piden la clave por URL (`keyFor`), así una clave sirve para todas las APIs del proveedor.
+  La UI sólo recibe `masked()` (una referencia se muestra tal cual: no es secreta).
 - Las secciones `tools`, `outputs` y `latex` **no son decorativas**: los lee el código (topes de
   tamaño, motor de LaTeX, timeout por herramienta) y se editan en **Ajustes → Herramientas**.
 - La sección `mcp` declara los servidores MCP (id, nombre, transporte, comando/args/env o URL,
@@ -968,7 +976,8 @@ se testea sin Compose (`ScrollbarKeysTest`).
 ```
 ~/.docs-chatbot/  (o $DOCS_CHATBOT_HOME o -Dapp.home=...)
 ├── config/
-│   ├── app-config.json      # configuración persistida
+│   ├── app-config.json      # configuración persistida (sin claves)
+│   ├── credentials.json     # claves de API por proveedor (permisos 600)
 │   ├── chats.json           # árbol de chats (carpetas + mensajes + tool cards)
 │   └── system_prompt.md     # prompt del sistema (editable)
 ├── models/                  # GGUF descargados

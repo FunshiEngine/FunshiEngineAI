@@ -39,20 +39,20 @@ class ConfigMigrationTest {
     )
 
     @Test
-    fun `la version actual es la 7`() {
-        assertEquals(7, LlmConfig.CURRENT_CONFIG_VERSION)
+    fun `la version actual es la 8`() {
+        assertEquals(8, LlmConfig.CURRENT_CONFIG_VERSION)
     }
 
     @Test
-    fun `una config v3 se migra a la 7`() {
+    fun `una config v3 se migra a la 8`() {
         val migrada = configV3().migrated()
-        assertEquals(7, migrada.llm.configVersion)
+        assertEquals(8, migrada.llm.configVersion)
     }
 
     @Test
-    fun `una config v4 se migra a la 7`() {
+    fun `una config v4 se migra a la 8`() {
         val migrada = configV4().migrated()
-        assertEquals(7, migrada.llm.configVersion)
+        assertEquals(8, migrada.llm.configVersion)
     }
 
     @Test
@@ -105,7 +105,7 @@ class ConfigMigrationTest {
 
     @Test
     fun `una config ya migrada no cambia`() {
-        val v7 = AppConfig(llm = LlmConfig(configVersion = 7))
+        val v7 = AppConfig(llm = LlmConfig(configVersion = 8))
         val otra = v7.migrated()
         assertEquals(v7.llm.configVersion, otra.llm.configVersion)
         assertEquals(v7.tools, otra.tools)
@@ -117,7 +117,56 @@ class ConfigMigrationTest {
         val v1 = AppConfig(llm = LlmConfig(configVersion = 1))
         val migrada = v1.migrated()
         assertEquals(0L, migrada.llm.chatTimeoutMs, "v2 → v3 deja el timeout sin límite")
-        assertEquals(7, migrada.llm.configVersion)
+        assertEquals(8, migrada.llm.configVersion)
+    }
+
+    /** Una config v7 con claves en los cuatro lugares donde vivían. */
+    private fun configV7ConClaves() = AppConfig(
+        llm = LlmConfig(
+            configVersion = 7,
+            mode = llm.config.LlmMode.REMOTE,
+            remoteBaseUrl = "https://api.openai.com/v1",
+            apiKey = "sk-activa-1111",
+            apiPresets = listOf(
+                llm.config.ApiPreset("a", "OpenAI", "https://api.openai.com/v1", apiKey = "sk-otra-2222", model = "gpt-4o-mini"),
+                llm.config.ApiPreset("b", "Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", apiKey = "AIza-3333", model = "gemini-3.8-flash"),
+                llm.config.ApiPreset("c", "vLLM", "http://mi-vllm.lan:8000/v1", apiKey = "tok-4444", model = "qwen"),
+            ),
+        ),
+        voice = VoiceConfig(
+            stt = SttConfig(baseUrl = "https://api.groq.com/openai/v1", apiKey = "gsk-5555"),
+            tts = voice.config.TtsConfig(apiKey = "sk-tts-6666"),
+        ),
+    )
+
+    @Test
+    fun `la migracion a la v8 junta las claves por proveedor`() {
+        val claves = configV7ConClaves().clavesAMigrar()
+        assertEquals(
+            mapOf(
+                "openai" to "sk-activa-1111", // gana la de la API activa
+                "google" to "AIza-3333",
+                "custom:mi-vllm.lan:8000" to "tok-4444",
+                "groq" to "gsk-5555",
+            ),
+            claves,
+        )
+    }
+
+    @Test
+    fun `la migracion a la v8 no deja ninguna clave en la config`(@TempDir home: Path) {
+        val migrada = configV7ConClaves().migrated(home)
+        val json = AppJson.encodeToString(migrada)
+        listOf("1111", "2222", "3333", "4444", "5555", "6666").forEach {
+            assertFalse(json.contains(it), "quedó una clave en la config: …$it")
+        }
+        assertEquals(8, migrada.llm.configVersion)
+        assertEquals(3, migrada.llm.apiPresets.size, "las APIs se conservan, sin clave")
+    }
+
+    @Test
+    fun `una config ya en v8 no tiene claves que migrar`() {
+        assertTrue(AppConfig(llm = LlmConfig(configVersion = 8, apiKey = "x")).clavesAMigrar().isEmpty())
     }
 
     @Test
