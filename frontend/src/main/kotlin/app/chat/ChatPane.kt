@@ -318,7 +318,12 @@ private fun BoxScope.EstadoVacio(vm: ChatViewModel, focus: FocusRequester) {
         Modifier.align(Alignment.Center).widthIn(max = 560.dp).padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text("¿En qué te ayudo?", style = MaterialTheme.typography.headlineSmall, color = cs.onSurface)
+        Text(
+            vm.nombreAsistente()?.let { "Hola, soy $it. ¿En qué te ayudo?" } ?: "¿En qué te ayudo?",
+            style = MaterialTheme.typography.headlineSmall,
+            color = cs.onSurface,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
         Spacer(Modifier.height(6.dp))
         Text(
             if (vm.chatMode == "DOCS") "Modo Docs: las respuestas citan la documentación indexada."

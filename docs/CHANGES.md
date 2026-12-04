@@ -1,5 +1,23 @@
 # Registro de Cambios - FunshiEngineAI
 
+## v0.19.0 (2026-12-04) — Perfil del asistente: Silvy
+
+### ✨ Nuevas Características
+- **Capa de perfil**: el asistente es **Silvy**, asistente de desarrollo del sector de
+  Ingeniería y Diseño de FunshiEngine (el motor de videojuegos y su ecosistema). El perfil se
+  antepone al prompt de **todos** los modos (General, Docs y voz): sabe su nombre, habla de sí
+  en primera persona y no se presenta como un modelo o producto de otra empresa (si insisten,
+  dice que funciona sobre un modelo de lenguaje que configura el equipo).
+- Vive en `config/perfil.md` (editable, se relee en cada pregunta; `{nombre}` se reemplaza) y
+  se gestiona en **Ajustes → Perfil del asistente**: activar/desactivar, nombre, texto y
+  "Restaurar el original".
+- El chat vacío saluda con el nombre: "Hola, soy Silvy. ¿En qué te ayudo?".
+
+### 🔧 Cambios
+- Los prompts de General y de Docs ya no dicen "Eres un asistente…" (lo dice el perfil). El
+  `system_prompt.md` de fábrica se reemplaza solo si nunca se editó. En Docs, las preguntas
+  sobre el asistente se responden según el perfil y no con "no está en la documentación".
+
 ## v0.18.0 (2026-12-04) — P4: imágenes en el chat
 
 ### ✨ Nuevas Características

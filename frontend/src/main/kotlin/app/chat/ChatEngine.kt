@@ -60,7 +60,7 @@ internal fun ChatViewModel.restartGateway() {
     try {
         llmService.stop()
         val gw = llmService.remoteGateway(c.remoteBaseUrl, c.modelName)
-        engine = RagEngine(config.rag, kb, gw)
+        engine = RagEngine(config.rag, kb, gw) { textoPerfil() }
         ready = true
     } catch (e: Exception) {
         error = friendly(e)
@@ -129,7 +129,7 @@ internal suspend fun ChatViewModel.boot() {
             },
         )
         progress = null
-        engine = RagEngine(config.rag, kb, llm)
+        engine = RagEngine(config.rag, kb, llm) { textoPerfil() }
         ready = true
         // Servidores MCP: se buscan sus herramientas y se registran (F7).
         // Si no hay transporte todavía, el estado lo explica y el chat sigue.

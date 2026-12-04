@@ -17,8 +17,18 @@ data class Prepared(val sources: List<Chunk>, val messages: List<ChatMessage>)
 class RagEngine(
     private val cfg: RagConfig,
     private val kb: KnowledgeBase,
-    private val llm: LlmGateway
+    private val llm: LlmGateway,
+    /**
+     * Capa de perfil (quién es el asistente): va antes del prompt de cada
+     * modo. Se pide en cada pregunta, así un cambio en Ajustes o en
+     * `config/perfil.md` aplica sin reiniciar. "" = sin perfil.
+     */
+    private val perfil: () -> String = { "" },
 ) {
+    /** Prompt de sistema = perfil + instrucciones del modo. */
+    private fun sistema(modo: String): String =
+        listOf(perfil().trim(), modo.trim()).filter { it.isNotEmpty() }.joinToString("\n\n---\n\n")
+
     /** Gateway en uso (por si el caller arma un AgentLoop con el mismo motor). */
     val gateway: LlmGateway get() = llm
 
@@ -39,7 +49,7 @@ class RagEngine(
             return Prepared(
                 emptyList(),
                 buildList {
-                    add(ChatMessage("system", GENERAL_PROMPT))
+                    add(ChatMessage("system", sistema(GENERAL_PROMPT)))
                     addAll(history.takeLast(cfg.historyTurns * 2))
                     add(ChatMessage("user", question))
                 },
@@ -53,7 +63,7 @@ class RagEngine(
                 .joinToString("\n\n---\n\n")
 
         val messages = buildList {
-            add(ChatMessage("system", systemPrompt()))
+            add(ChatMessage("system", sistema(systemPrompt())))
             addAll(history.takeLast(cfg.historyTurns * 2))
             add(ChatMessage("user", "CONTEXTO:\n$context\n\nPREGUNTA:\n$question"))
         }
@@ -87,10 +97,11 @@ class RagEngine(
 
     companion object {
         /** Prompt del modo General (chatear sin depender de la documentación). */
+        /** Modo General: sólo cómo responder (quién es lo dice el perfil). */
         private val GENERAL_PROMPT = """
-            Eres un asistente útil y conversacional.
-            Responde en el mismo idioma de la pregunta, de forma clara y concisa.
-            Si muestras código, usa bloques de código. No inventes fuentes ni citas.
+            Modo General: conversación libre, sin documentación adjunta.
+            Respondé en el idioma de la pregunta, de forma clara y concisa.
+            Si mostrás código, usá bloques de código. No inventes fuentes ni citas.
         """.trimIndent()
     }
 }

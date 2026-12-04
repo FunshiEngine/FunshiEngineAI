@@ -36,7 +36,7 @@ class RagEngineTest {
     }
 
     /** Docs de prueba + motor listo (con el índice ya construido). */
-    private suspend fun motor(respuesta: String = "respuesta"): Pair<RagEngine, FakeGateway> {
+    private suspend fun motor(respuesta: String = "respuesta", perfil: String = ""): Pair<RagEngine, FakeGateway> {
         val dir = Files.createTempDirectory("ragengine-test-")
         Files.writeString(dir.resolve("motor.md"), "# Motor\n\nEl motor usa Vulkan para renderizar.")
         val cfg = RagConfig(
@@ -50,7 +50,25 @@ class RagEngineTest {
         val kb = KnowledgeBase(cfg)
         kb.sync { }
         val gateway = FakeGateway(respuesta)
-        return RagEngine(cfg, kb, gateway) to gateway
+        return RagEngine(cfg, kb, gateway) { perfil } to gateway
+    }
+
+    @Test
+    fun `el perfil va primero en el prompt de sistema en los dos modos`() = runTest {
+        val (engine, _) = motor(perfil = "Sos Silvy.")
+        for (docs in listOf(false, true)) {
+            val system = engine.prepare("hola", emptyList(), useDocs = docs).messages.first()
+            assertEquals("system", system.role)
+            assertTrue(system.content.startsWith("Sos Silvy."), system.content.take(60))
+            assertTrue(system.content.length > "Sos Silvy.".length, "falta el prompt del modo")
+        }
+    }
+
+    @Test
+    fun `sin perfil el prompt de sistema es solo el del modo`() = runTest {
+        val (engine, _) = motor()
+        val system = engine.prepare("hola", emptyList(), useDocs = false).messages.first()
+        assertTrue(system.content.startsWith("Modo General"), system.content.take(60))
     }
 
     @Test

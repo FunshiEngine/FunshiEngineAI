@@ -81,6 +81,9 @@ fun SettingsPane(vm: ChatViewModel) {
                 }
             }
 
+            // ---------- Perfil del asistente (Silvy) ----------
+            PerfilSettings(vm)
+
             // ---------- Herramientas ----------
             ToolsSettings(vm)
 

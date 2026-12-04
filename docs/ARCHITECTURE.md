@@ -87,6 +87,7 @@ Política (la misma para llama.cpp y whisper.cpp):
 | `llm.local` | `LlamaSetup` (gestor del `llama-server` oficial y su progreso), `LocalServerManager` (proceso, puerto, health, reintento con otra versión) |
 | `llm.catalog` | `ModelManager`, `HuggingFaceDownloader`, entradas de catálogo (`ModelEntry`, `HfGgufFile`…) |
 | `llm.service` | `LlmService`: fachada que une gateway + modelo local y decide LOCAL/REMOTE; `remoteGateway` arma cualquier gateway remoto con la clave del proveedor |
+| `rag.perfil` | `Perfil` + `PerfilConfig`: capa de identidad (Silvy) desde `config/perfil.md`; `RagEngine` la antepone al prompt de cada modo |
 | `llm.vision` | `ImagePrep`: JPEG de lado ≤ 1600 px recomprimido hasta el tope del proveedor, girar 90°, data URL |
 | `llm.provider` | `Providers` (catálogo, proveedor por URL, id de clave), `ConfigRefs` (`{env:}`/`{file:}`), `CredentialStore` (`config/credentials.json`, 600, una clave por proveedor, enmascarado) |
 
@@ -988,6 +989,7 @@ se testea sin Compose (`ScrollbarKeysTest`).
 ~/.docs-chatbot/  (o $DOCS_CHATBOT_HOME o -Dapp.home=...)
 ├── config/
 │   ├── app-config.json      # configuración persistida (sin claves)
+│   ├── perfil.md            # perfil del asistente (Silvy), {nombre} = perfil.nombre
 │   ├── credentials.json     # claves de API por proveedor (permisos 600)
 │   ├── chats.json           # guardado atómico; chats.json.bak = el guardado anterior           # árbol de chats (carpetas + mensajes + tool cards)
 │   └── system_prompt.md     # prompt del sistema (editable)
