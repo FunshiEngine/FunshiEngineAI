@@ -131,9 +131,9 @@ El módulo **no depende de ktor**: el HTTP es el `HttpClient` del JDK, igual que
 
 | Paquete | Contenido |
 |---------|-----------|
-| `app` | `Main` (ventana: tamaño/posición recordados, mínimo 900x600, atajos) |
+| `app` | `Main` (ventana: icono del gatito, tamaño/posición recordados, mínimo 900x600, atajos) |
 | `app.theme` | `AppTheme`: esquema claro/oscuro completo derivado del acento (superficies neutras, contraste WCAG comprobado en `ThemeTest`), tipografía y formas |
-| `app.shell` | `AppShell` (barra lateral + pantalla activa, banners globales), `Sidebar` (marca, nuevo chat, buscador, árbol, navegación, estado del motor; colapsable), `ChatTreeList` (árbol de chats: drag & drop, menú contextual, búsqueda), `ShellUi` (atajos Ctrl+B/N/K) |
+| `app.shell` | `AppShell` (barra lateral + pantalla activa, banners globales), `Sidebar` (nuevo chat, buscador, árbol, navegación, estado del motor; colapsable; sin marca duplicada: logo y título viven en la ventana), `ChatTreeList` (árbol de chats: drag & drop, menú contextual, búsqueda), `ShellUi` (atajos Ctrl+B/N/K) |
 | `app.core` | Tipos compartidos: `UiState.kt` (`Screen`, `UiMessage`, `UiToolCall`, `UiProgress`), `ChatTree.kt` (`ChatNode`, `ChatRow`, `ChatTree`), `ModelKinds.kt` (`ModelCatalogKind` y qué repos/modelos son de voz) |
 | `app.ui` | Render de contenido: `Markdown.kt` (parser + `MarkdownText`), `CodeBlock.kt` (resaltado, copiar, guardar), `MathRender.kt` (F5: TeX → imagen con JLaTeXMath), `Scrollbar.kt` (scrollbar con el color del tema y control por teclado) |
 | `app.chat` | La pantalla de chat: `ChatViewModel` + áreas, `ChatCommands`, `ChatMessages`, `ChatPane` (cabecera, mensajes centrados, estado vacío), `MessageBubble`, `ToolCallCard`, `ComposerBar`, `ChatScrollbarAdapter`, `LoadingPane`, `ChatTools` (F7), `ChatVoice` + `VoiceBar` (V1), `ChatVoiceModels` (V2) |
@@ -718,7 +718,7 @@ muestra; la conversación se guarda igual en el chat activo.
 |-------|-------|----------|
 | `startVoiceMode` / `stopVoiceMode` / `interrumpirVoz` | `app.chat.ChatVoice` | Bucle `escuchar → pensar → hablar` sobre `send()`; endpointing de 850 ms sólo en este modo (`ajustesModoVoz`), TTS obligatorio (fail-fast), lectura por frases y corte sin salir. |
 | `VozFase` / `GatitoAnimo` | `app.core.UiState` | Estados de sesión (no persistidos): INACTIVA, ESCUCHANDO, PENSANDO, HABLANDO, ERROR; seis ánimos. |
-| `GatitoAvatar` | `app.screens` | Canvas puro (sin assets): pixel-art arcade en una grilla de 120 x 120, todo en el color acento del usuario. La silueta son píxeles sólidos aplanados en tramos por fila y ojos, nariz y boca son huecos (`BlendMode.Clear`) que muestran el fondo. Parpadea, mueve una cola pegada al cuerpo que asoma en ambas poses, tiene orejas romas fundidas en la cabeza y boca kawaii en ω en reposo; la boca crece con el nivel real del audio. Geometría y ánimos con tests (`GatitoPixelTest`). |
+| `GatitoAvatar` | `app.screens` | Canvas puro (sin assets): pixel-art arcade en una grilla de 120 x 120, todo en el color acento del usuario. La silueta son píxeles sólidos aplanados en tramos por fila y ojos, nariz y boca son huecos (`BlendMode.Clear`) que muestran el fondo. Parpadea, mueve una cola pegada al cuerpo que asoma en ambas poses, tiene orejas romas fundidas en la cabeza y boca kawaii en ω en reposo; la boca crece con el nivel real del audio. Al hablar rebota con dos destellos y la cola al ritmo; al pensar se balancea y las burbujas ondulan. Sin marco alrededor: gato, cola y sombra centrados en el lienzo. Geometría y ánimos con tests (`GatitoPixelTest`). |
 | `VozAnimo.kt` | `app.chat` | `animoDe()` por reglas (error, pregunta, disculpa, entusiasmo, pensar) e `animoConHisteresis()` de 2,5 s. Determinista y testeado. |
 | `AudioLevelSource` | `voice-api` | Contrato opcional: `JdkMicrophoneCapture` y `JdkAudioPlayback` exponen el RMS del último bloque; `VoiceSession.nivel()` y `LectorEnVoz.nivel()` lo publican (o -1 si no hay dato). El ViewModel lo sondea a ~30 Hz. |
 

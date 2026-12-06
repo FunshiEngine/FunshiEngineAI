@@ -1,5 +1,35 @@
 # Registro de Cambios - FunshiEngineAI
 
+## v0.21.3 (2026-12-06) — Marca en la ventana y animaciones del gatito
+
+### ✨ Nuevas Características
+- **Icono de ventana**: la app muestra el gatito minimalista en la barra de tareas y en el
+  selector de ventanas (`frontend/src/main/resources/icon.png`: silueta blanca de 12 x 12
+  sobre el acento por defecto, cargada con `painterResource`).
+- **Al hablar**, el gatito rebota en el lugar (la sombra queda apoyada), la cola sigue el
+  ritmo del rebote y dos destellos pixelados titilan a contratiempo; en ánimo triste o error
+  los destellos se apagan.
+- **Al pensar**, el gato se balancea suave y las burbujas de pensamiento crecen hacia afuera
+  y ondulan con fases distintas, en lugar de sólo aparecer y desvanecerse.
+
+### 🔧 Cambios
+- La **barra lateral ya no repite logo ni título**: la marca vive en la barra de título de la
+  ventana. El botón para ocultarla (Ctrl+B) queda solo, arriba a la derecha.
+- Se quitó el **marco de escucha** alrededor del gatito (no aportaba y competía con la
+  silueta); el gato, la cola y la sombra quedan centrados en el lienzo.
+- La **pantalla de carga** usa los colores del tema (`onSurface`/`onSurfaceVariant`): el texto
+  se lee tanto en modo oscuro como claro.
+- 574 tests verdes.
+
+## v0.21.2 (2026-12-06) — Retoques del modo voz
+
+### 🔧 Cambios
+- El aviso de latencia ("Kokoro tarda ~5 s...") ya no queda fijo en pantalla: se **cierra con
+  la ×** o **desaparece solo** al medirse el primer audio del turno. El botón **Cambiar voz**
+  sigue disponible mientras se muestra.
+- La cabecera del chat ya no muestra el botón **Chat por voz**: el **Modo voz** dedicado es la
+  vía para conversar hablando. El comando `/voz` del chat de texto sigue existiendo.
+
 ## v0.21.1 (2026-12-06) — Gatito pixel-art en el color acento
 
 ### 🔧 Cambios
@@ -10,18 +40,9 @@
 - Ojos elípticos por ánimo (arcos felices, entornados, tamaños desparejos al curiosear), orejas
   romas con base fundida en la cabeza y muesca interior, cola pegada al cuerpo que asoma por el
   costado en ambas poses (nunca se esconde), boca kawaii en **ω** cuando está en reposo,
-  parpadeo, corchetes al escuchar y puntos al pensar. La boca crece con el nivel real del audio.
+  parpadeo y boca con el nivel real del audio.
 - La silueta se dibuja aplanada en tramos por fila con un pequeño solape para que no queden
   líneas de fondo entre filas. Geometría cubierta por `GatitoPixelTest` (574 tests en total).
-
-## v0.21.2 (2026-12-06) — Retoques del modo voz
-
-### 🔧 Cambios
-- El aviso de latencia ("Kokoro tarda ~5 s...") ya no queda fijo en pantalla: se **cierra con
-  la ×** o **desaparece solo** al medirse el primer audio del turno. El botón **Cambiar voz**
-  sigue disponible mientras se muestra.
-- La cabecera del chat ya no muestra el botón **Chat por voz**: el **Modo voz** dedicado es la
-  vía para conversar hablando. El comando `/voz` del chat de texto sigue existiendo.
 
 ## v0.21.0 (2026-12-06) — P7: modo voz dedicado con gatito
 

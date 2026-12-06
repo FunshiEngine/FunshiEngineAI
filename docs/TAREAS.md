@@ -238,7 +238,11 @@ pantalla en esta máquina. Diseño completo en `.local/planes/P7-modo-voz.md`.
 - [x] Gatito pixel-art arcade en Canvas: grilla de 120 x 120, un solo color acento, silueta en
       tramos y ojos/nariz/boca como huecos. Parpadeo, cola pegada al cuerpo que asoma siempre,
       orejas romas con muesca, boca kawaii en ω en reposo y boca con el nivel real, ojos por
-      ánimo, corchetes al escuchar y puntos al pensar. Geometría cubierta por `GatitoPixelTest`.
+      ánimo; al hablar rebota con destellos y cola al ritmo, al pensar se balancea con burbujas
+      que crecen y ondulan. Sin marco de escucha y con gato/cola/sombra centrados. Geometría
+      cubierta por `GatitoPixelTest`.
+- [x] Icono de ventana con el gatito (`icon.png`) y barra lateral sin logo/título duplicados;
+      la marca queda en la barra de título de la ventana.
 - [x] Ánimos por reglas (`animoDe`) con histéresis de 2,5 s y tests de reglas.
 - [x] Latencia percibida: muletilla cacheada si el LLM tarda más de 1,2 s, medición del primer
       audio por turno en pantalla y aviso de Kokoro (~5 s) con acceso a Piper (~3 s).
