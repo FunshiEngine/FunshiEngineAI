@@ -11,7 +11,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -27,6 +31,7 @@ import androidx.compose.ui.input.key.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.shell.Atajo
 
 /**
  * Barra de envío: campo de texto, botón (Enviar / Detener / Cancelar envío),
@@ -86,7 +91,8 @@ internal fun ComposerBar(
                 Spacer(Modifier.height(6.dp))
             }
             // Caja de redacción: campo sin borde propio dentro de una
-            // superficie redondeada, con dictado y enviar/detener a la derecha.
+            // superficie redondeada; los íconos de funcionalidades viven en
+            // una franja inferior separada por una línea punteada.
             Column(
                 Modifier
                     .fillMaxWidth()
@@ -94,91 +100,108 @@ internal fun ComposerBar(
                     .border(1.dp, cs.outlineVariant, RoundedCornerShape(18.dp))
                     .background(cs.surfaceContainer, RoundedCornerShape(18.dp)),
             ) {
-            // Imágenes adjuntas al mensaje (P4), sobre el campo.
-            AdjuntosPendientes(vm)
-            Row(
-                Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp, top = 2.dp, bottom = 2.dp),
-                verticalAlignment = Alignment.Bottom,
-            ) {
-                Box(Modifier.padding(bottom = 6.dp)) { BotonAdjuntar(vm) }
-                TextField(
-                    value = vm.composerInput,
-                    onValueChange = vm::setComposerInput,
-                    modifier = Modifier.weight(1f).focusRequester(focusRequester).onPreviewKeyEvent { e ->
-                        val abajo = e.type == KeyEventType.KeyDown
-                        when {
-                            visibles && abajo && e.key == Key.DirectionDown -> {
-                                seleccion = (seleccion + 1) % sugerencias.size; true
-                            }
-                            visibles && abajo && e.key == Key.DirectionUp -> {
-                                seleccion = (seleccion - 1 + sugerencias.size) % sugerencias.size; true
-                            }
-                            visibles && abajo && e.key == Key.Escape -> {
-                                ocultas = true; true
-                            }
-                            visibles && abajo && e.key == Key.Tab -> {
-                                completar(sugerencias[seleccion.coerceIn(0, sugerencias.lastIndex)]); true
-                            }
-                            e.key == Key.Enter && abajo && !e.isShiftPressed -> {
-                                // Comando completo escrito: Enter lo ejecuta. A mitad
-                                // de camino, completa la sugerencia elegida.
-                                val exacto = CHAT_COMMANDS.any { "/" + it.name == vm.composerInput.trim() }
-                                if (visibles && !exacto) {
-                                    completar(sugerencias[seleccion.coerceIn(0, sugerencias.lastIndex)])
-                                } else {
-                                    submit()
-                                }
-                                true
-                            }
-                            e.key == Key.V && abajo && (e.isCtrlPressed || e.isMetaPressed) -> {
-                                // Ctrl+V con una imagen (o archivos de imagen) la adjunta;
-                                // con texto, el pegado normal sigue igual.
-                                vm.pegarImagen()
-                            }
-                            else -> false
-                        }
-                    },
-                    placeholder = {
-                        Text(
+                // Imágenes adjuntas al mensaje (P4), sobre el campo.
+                AdjuntosPendientes(vm)
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, top = 2.dp, bottom = 2.dp),
+                    verticalAlignment = Alignment.Bottom,
+                ) {
+                    TextField(
+                        value = vm.composerInput,
+                        onValueChange = vm::setComposerInput,
+                        modifier = Modifier.weight(1f).focusRequester(focusRequester).onPreviewKeyEvent { e ->
+                            val abajo = e.type == KeyEventType.KeyDown
                             when {
-                                !vm.ready -> "Preparando…"
-                                // Con la IA respondiendo el campo sigue activo: lo que
-                                // se escriba se encola y se envía junto al terminar.
-                                vm.busy -> "Escribí tu mensaje… (se encolará hasta que termine la respuesta)"
-                                else -> "Escribí tu mensaje…  (Shift+Enter: nueva línea · /help: comandos)"
-                            },
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    },
-                    // Habilitado aunque la IA esté respondiendo: permite encolar.
-                    enabled = vm.ready,
-                    maxLines = 8,
-                    colors = TextFieldDefaults.colors(
-                        focusedContainerColor = Color.Transparent,
-                        unfocusedContainerColor = Color.Transparent,
-                        disabledContainerColor = Color.Transparent,
-                        focusedIndicatorColor = Color.Transparent,
-                        unfocusedIndicatorColor = Color.Transparent,
-                        disabledIndicatorColor = Color.Transparent,
-                    ),
-                )
-                Row(Modifier.padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    // Micrófono: dicta el texto al redactor (no lo envía solo).
-                    DictationButton(vm)
-                    Spacer(Modifier.width(2.dp))
-                    when {
-                        vm.busy -> FilledIconButton(onClick = vm::cancel) {
-                            Icon(Icons.Filled.Stop, "Detener")
+                                visibles && abajo && e.key == Key.DirectionDown -> {
+                                    seleccion = (seleccion + 1) % sugerencias.size; true
+                                }
+                                visibles && abajo && e.key == Key.DirectionUp -> {
+                                    seleccion = (seleccion - 1 + sugerencias.size) % sugerencias.size; true
+                                }
+                                visibles && abajo && e.key == Key.Escape -> {
+                                    ocultas = true; true
+                                }
+                                visibles && abajo && e.key == Key.Tab -> {
+                                    completar(sugerencias[seleccion.coerceIn(0, sugerencias.lastIndex)]); true
+                                }
+                                e.key == Key.Enter && abajo && !e.isShiftPressed -> {
+                                    // Comando completo escrito: Enter lo ejecuta. A mitad
+                                    // de camino, completa la sugerencia elegida.
+                                    val exacto = CHAT_COMMANDS.any { "/" + it.name == vm.composerInput.trim() }
+                                    if (visibles && !exacto) {
+                                        completar(sugerencias[seleccion.coerceIn(0, sugerencias.lastIndex)])
+                                    } else {
+                                        submit()
+                                    }
+                                    true
+                                }
+                                e.key == Key.V && abajo && (e.isCtrlPressed || e.isMetaPressed) -> {
+                                    // Ctrl+V con una imagen (o archivos de imagen) la adjunta;
+                                    // con texto, el pegado normal sigue igual.
+                                    vm.pegarImagen()
+                                }
+                                else -> false
+                            }
+                        },
+                        placeholder = {
+                            Text(
+                                when {
+                                    !vm.ready -> "Preparando…"
+                                    // Con la IA respondiendo el campo sigue activo: lo que
+                                    // se escriba se encola y se envía junto al terminar.
+                                    vm.busy -> "Escribí tu mensaje… (se encolará hasta que termine la respuesta)"
+                                    else -> "Escribí tu mensaje…  (Shift+Enter: nueva línea · /help: comandos)"
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                        // Habilitado aunque la IA esté respondiendo: permite encolar.
+                        enabled = vm.ready,
+                        maxLines = 8,
+                        colors = TextFieldDefaults.colors(
+                            focusedContainerColor = Color.Transparent,
+                            unfocusedContainerColor = Color.Transparent,
+                            disabledContainerColor = Color.Transparent,
+                            focusedIndicatorColor = Color.Transparent,
+                            unfocusedIndicatorColor = Color.Transparent,
+                            disabledIndicatorColor = Color.Transparent,
+                        ),
+                    )
+                    Row(Modifier.padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        when {
+                            vm.busy -> FilledIconButton(onClick = vm::cancel) {
+                                Icon(Icons.Filled.Stop, "Detener")
+                            }
+                            vm.queued -> TextButton(onClick = vm::cancel) { Text("Cancelar envío") }
+                            else -> FilledIconButton(
+                                onClick = ::submit,
+                                enabled = vm.ready && (vm.composerInput.isNotBlank() || vm.adjuntos.isNotEmpty()),
+                            ) { Icon(Icons.Filled.ArrowUpward, "Enviar") }
                         }
-                        vm.queued -> TextButton(onClick = vm::cancel) { Text("Cancelar envío") }
-                        else -> FilledIconButton(
-                            onClick = ::submit,
-                            enabled = vm.ready && (vm.composerInput.isNotBlank() || vm.adjuntos.isNotEmpty()),
-                        ) { Icon(Icons.Filled.ArrowUpward, "Enviar") }
                     }
                 }
-            }
+                LineaPunteada(cs.outlineVariant)
+                // Franja inferior: funcionalidades separadas del texto para
+                // que el redactor no se sienta saturado.
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 2.dp, end = 10.dp, bottom = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    BotonAdjuntar(vm, Modifier.size(36.dp))
+                    DictationButton(vm, Modifier.size(36.dp))
+                    Spacer(Modifier.weight(1f))
+                    if (!vm.puedeVerImagenes()) {
+                        Atajo(vm.motivoSinVision(), null) {
+                            Text(
+                                "Imágenes desactivadas",
+                                Modifier.padding(end = 4.dp),
+                                fontSize = 10.sp,
+                                color = cs.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
             }
             // Cola de mensajes escritos mientras la IA respondía:
             // se ven los textos (no solo un contador), con Quitar por mensaje.
@@ -215,6 +238,31 @@ internal fun ComposerBar(
             }
         }
     }
+}
+
+/**
+ * Separador punteado entre el campo de texto y la franja de funcionalidades.
+ * Se dibuja a mano porque Compose no trae un divisor punteado nativo.
+ */
+@Composable
+private fun LineaPunteada(color: Color) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp)
+            .height(2.dp)
+            .drawBehind {
+                val y = size.height / 2
+                drawLine(
+                    color = color,
+                    start = Offset(0f, y),
+                    end = Offset(size.width, y),
+                    strokeWidth = 1.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(2.dp.toPx(), 3.dp.toPx())),
+                    cap = StrokeCap.Round,
+                )
+            },
+    )
 }
 
 /**

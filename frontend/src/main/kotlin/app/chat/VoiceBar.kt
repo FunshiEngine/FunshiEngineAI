@@ -91,9 +91,9 @@ internal fun VoiceBar(vm: ChatViewModel) {
 
 /** Botón de dictado: aparece junto al redactor. */
 @Composable
-internal fun DictationButton(vm: ChatViewModel) {
+internal fun DictationButton(vm: ChatViewModel, modifier: Modifier = Modifier) {
     val habilitado = vm.ready && !vm.voiceActive
-    IconButton(onClick = vm::toggleDictation, enabled = habilitado) {
+    IconButton(onClick = vm::toggleDictation, enabled = habilitado, modifier = modifier) {
         Icon(
             imageVector = if (vm.voiceListening) Icons.Filled.Stop else Icons.Filled.Mic,
             contentDescription = if (vm.voiceListening) "Detener el dictado" else "Dictar por voz",

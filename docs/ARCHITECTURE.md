@@ -136,7 +136,7 @@ El módulo **no depende de ktor**: el HTTP es el `HttpClient` del JDK, igual que
 | `app.shell` | `AppShell` (barra lateral + pantalla activa, banners globales), `Sidebar` (nuevo chat, buscador, árbol, navegación; colapsable con punto de estado del motor y sin marca duplicada: logo y título viven en la ventana), `ChatTreeList` (árbol de chats: drag & drop, menú contextual, búsqueda; la fila activa sólo se resalta en la pantalla del chat), `ShellUi` (atajos Ctrl+B/N/K) |
 | `app.core` | Tipos compartidos: `UiState.kt` (`Screen`, `UiMessage`, `UiToolCall`, `UiProgress`), `ChatTree.kt` (`ChatNode`, `ChatRow`, `ChatTree`), `ModelKinds.kt` (`ModelCatalogKind` y qué repos/modelos son de voz) |
 | `app.ui` | Render de contenido: `Markdown.kt` (parser + `MarkdownText`), `CodeBlock.kt` (resaltado, copiar, guardar), `MathRender.kt` (F5: TeX → imagen con JLaTeXMath), `Scrollbar.kt` (scrollbar con el color del tema y control por teclado) |
-| `app.chat` | La pantalla de chat: `ChatViewModel` + áreas, `ChatCommands`, `ChatMessages`, `ChatPane` (cabecera, mensajes centrados, estado vacío), `MessageBubble`, `ToolCallCard`, `ComposerBar`, `ChatScrollbarAdapter`, `LoadingPane`, `ChatTools` (F7), `ChatVoice` + `VoiceBar` (V1), `ChatVoiceModels` (V2) |
+| `app/chat` | La pantalla de chat: `ChatViewModel` + áreas, `ChatCommands`, `ChatMessages`, `ChatPane` (cabecera, mensajes centrados, estado vacío), `ModelSelector` (cambio rápido de modelo), `MessageBubble`, `ToolCallCard`, `ComposerBar`, `ChatScrollbarAdapter`, `LoadingPane`, `ChatTools` (F7), `ChatVoice` + `VoiceBar` (V1), `ChatVoiceModels` (V2) |
 | `app.screens` | `ModelsScreen` (catálogos de texto y de voz), `ApisScreen`, `SettingsPane`, `SettingsComponents`, `ToolsSettings` (F7), `VoiceSettings` (V1), `VoiceModePane` + `GatitoAvatar` (P7) |
 
 ---
@@ -915,8 +915,17 @@ Archivo: `<app-home>/config/app-config.json`
 - **Visión (P4)**: `ChatMessage.images` (data URLs) hace que el gateway mande `content` como
   array `[image_url…, text]`. En el frontend (`ChatImages.kt`) las imágenes se guardan en
   `chats/<chat>/img/<hash>.jpg` y viajan como rutas hasta `sendInternal`, que elige quién las ve
-  (`destinoVision`: el motor si tiene `mmproj` o es remoto, si no `visionApiId`) y las convierte
-  con el tope del proveedor. El `mmproj` vive en `models/texto/mmproj/<owner>__<repo>/`.
+  (`destinoVision`: el motor si tiene visión, si no `visionApiId`) y las convierte con el tope
+  del proveedor. El `mmproj` vive en `models/texto/mmproj/<owner>__<repo>/`.
+- **¿Quién ve imágenes?** `motorVe()` decide: local = `hfMmproj` no vacío; remoto =
+  `modeloRemotoVe(nombre)`, una heurística por familias conocidas (`gpt-4o`, `gpt-4.1`, `gpt-5`,
+  `gemini`, `claude-3/4`, `qwen*-vl`, `llava`, `pixtral`, `gemma-3`, `o1…o4`…). Un nombre
+  desconocido se trata **sin visión**: es preferible avisar antes de enviar que fallar en el
+  proveedor. Con visión bloqueada, el clip muestra `ImageNotSupported`, el redactor dice
+  "Imágenes desactivadas" y adjuntar/pegar/soltar/enviar explican el motivo (`motivoSinVision`).
+- **Cambio de modelo en caliente**: `ModelSelector` lista sólo modelos locales **descargados** y
+  APIs guardadas; `activateModel`/`activateApi` reinician el motor (`stop` + `boot`). Activar un
+  modelo local llama además a `models.useLocal()`: elegirlo estando en REMOTE cambia el modo.
 - Las secciones `tools`, `outputs` y `latex` **no son decorativas**: los lee el código (topes de
   tamaño, motor de LaTeX, timeout por herramienta) y se editan en **Ajustes → Herramientas**.
 - La sección `mcp` declara los servidores MCP (id, nombre, transporte, comando/args/env o URL,
@@ -982,12 +991,13 @@ falta un motor externo (whisper.cpp, motor de voz del sistema).
 | `app/shell/AppShell.kt` | Layout raíz: barra lateral + pantalla activa + banners de error y progreso |
 | `app/shell/Sidebar.kt` | Barra lateral única (264/60 dp): nuevo chat, buscador, chats, navegación; el pie con el modelo ya no se muestra expandida (sólo el punto de estado al colapsar) |
 | `app/shell/ChatTreeList.kt` | Árbol de chats/carpetas (drag & drop, click derecho o "…", búsqueda plana); la fila activa se resalta sólo en la pantalla del chat. Durante el arrastre: fantasma con ícono, destino pintado (dentro/después/inválido), línea de inserción, ayuda al pie y auto-expansión de carpetas cerradas |
-| `app/chat/ChatPane.kt` | UI del chat: cabecera, mensajes (columna de 860 dp centrada), redactor y línea de estado |
+| `app/chat/ChatPane.kt` | UI del chat: cabecera (título, `ModeloButton`, modo General/Docs, menú ⋮), mensajes (columna de 860 dp centrada), redactor y línea de estado |
+| `app/chat/ModelSelector.kt` | Botón de modelo de la cabecera: etiqueta del motor activo y menú con modelos locales descargados + APIs guardadas (activo, insignia de visión); sin opciones lleva a Modelos |
 | `app/chat/MessageBubble.kt` | Mensaje: burbuja del usuario, respuesta de la IA a todo el ancho, acciones al pasar el mouse |
 | `app/chat/ToolCallCard.kt` | Tarjeta de herramienta: nombre, argumentos, estado y resultado |
 | `app/chat/AttachmentCard.kt` | Tarjeta de adjunto: nombre, tamaño, tipo y acciones Abrir / Guardar… |
 | `app/chat/PermissionDialog.kt` | Diálogo de permiso de herramienta (Permitir siempre / Una vez / Cancelar) |
-| `app/chat/ComposerBar.kt` | Redactor, cola de mensajes y botones enviar/detener (y el de micrófono); sugerencias de comandos filtradas por prefijo con teclado (↑↓, Tab, Esc) |
+| `app/chat/ComposerBar.kt` | Redactor, cola de mensajes, enviar/detener y sugerencias de comandos con teclado (↑↓, Tab, Esc); adjuntar y dictado viven en una franja inferior separada por una línea punteada |
 | `app/chat/ChatVoice.kt` | Estado y operaciones de voz: dictado, chat por voz y mutadores de la config de voz |
 | `app/chat/VoiceBar.kt` | Barra de estado de voz y botón de dictado |
 | `app/chat/ChatScrollbarAdapter.kt` | Scrollbar de altura estable (no salta con respuestas largas) |

@@ -217,6 +217,8 @@ private fun ChatTopBar(vm: ChatViewModel) {
             }
         }
         Spacer(Modifier.width(12.dp))
+        ModeloButton(vm)
+        Spacer(Modifier.width(8.dp))
         ChatModeToggle(vm)
         Spacer(Modifier.width(8.dp))
         Box {

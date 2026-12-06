@@ -85,6 +85,9 @@ internal fun ChatViewModel.downloadModel(entry: ModelEntry, activateAfter: Boole
             refreshLists()
             if (activateAfter) {
                 models.activate(entry.preset)
+                // Activar un modelo local también cambia a modo LOCAL: si se
+                // venía de una API remota, "Descargar y usar" debe usarlo.
+                models.useLocal()
                 refreshLists()
                 ready = false
                 llmService.stop()
@@ -121,6 +124,9 @@ internal fun ChatViewModel.activateModel(entry: ModelEntry) {
         testResult = ""
         try {
             models.activate(entry.preset)
+            // Elegir un modelo local implica pasar a modo LOCAL (aunque se
+            // venga de una API remota); si no, boot() seguiría usando la API.
+            models.useLocal()
             refreshLists()
             ready = false
             llmService.stop()

@@ -13,6 +13,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.BrokenImage
+import androidx.compose.material.icons.outlined.ImageNotSupported
 import androidx.compose.material.icons.outlined.RotateRight
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -157,12 +158,34 @@ private fun BotonMini(icono: androidx.compose.ui.graphics.vector.ImageVector, ti
     }
 }
 
-/** Botón de adjuntar imágenes (diálogo de archivos del sistema). */
+/**
+ * Botón de adjuntar imágenes (diálogo de archivos del sistema).
+ *
+ * Si el modelo activo no lee imágenes, el botón queda apagado con un ícono de
+ * "imagen no soportada": al tocarlo explica el motivo en vez de abrir el
+ * diálogo. El tooltip también muestra la explicación completa.
+ */
 @Composable
-internal fun BotonAdjuntar(vm: ChatViewModel) {
-    Atajo("Adjuntar imágenes (también arrastrar o Ctrl+V)", null) {
-        IconButton(onClick = { elegirImagenes()?.let(vm::adjuntarArchivos) }, enabled = vm.ready) {
-            Icon(Icons.Outlined.AttachFile, "Adjuntar imágenes", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+internal fun BotonAdjuntar(vm: ChatViewModel, modifier: Modifier = Modifier) {
+    val puede = vm.puedeVerImagenes()
+    Atajo(if (puede) "Adjuntar imágenes (también arrastrar o Ctrl+V)" else vm.motivoSinVision(), null) {
+        IconButton(
+            onClick = {
+                if (puede) elegirImagenes()?.let(vm::adjuntarArchivos)
+                else vm.error = vm.motivoSinVision()
+            },
+            enabled = vm.ready,
+            modifier = modifier,
+        ) {
+            Icon(
+                if (puede) Icons.Outlined.AttachFile else Icons.Outlined.ImageNotSupported,
+                "Adjuntar imágenes",
+                tint = if (puede) {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                },
+            )
         }
     }
 }
@@ -193,6 +216,10 @@ internal fun Modifier.soltarImagenes(vm: ChatViewModel, encima: MutableState<Boo
                 encima.value = false
                 val t = event.awtTransferable
                 if (!t.isDataFlavorSupported(DataFlavor.javaFileListFlavor)) return false
+                if (!vm.puedeVerImagenes()) {
+                    vm.error = vm.motivoSinVision()
+                    return true
+                }
                 @Suppress("UNCHECKED_CAST")
                 val files = (t.getTransferData(DataFlavor.javaFileListFlavor) as List<File>).map { it.toPath() }
                 if (files.isEmpty()) return false

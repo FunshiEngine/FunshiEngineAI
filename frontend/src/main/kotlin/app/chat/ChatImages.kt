@@ -39,10 +39,34 @@ internal fun rutaImagen(rel: String): Path = AppPaths.resolve(rel)
 private fun carpetaImagenes(chatId: String): Path =
     AppPaths.resolve("chats/" + chatId.replace(Regex("[^A-Za-z0-9_-]"), "_") + "/img")
 
-/** El motor activo entiende imágenes: local con `mmproj` o una API remota. */
+/**
+ * El motor activo entiende imágenes: local con `mmproj` o un modelo remoto
+ * multimodal. En remoto no alcanza con que la API sea OpenAI-compatible: un
+ * modelo de texto (llama, mixtral, deepseek-chat…) rechaza las imágenes.
+ */
 internal fun ChatViewModel.motorVe(): Boolean = when (config.llm.mode) {
-    LlmMode.REMOTE -> true
+    LlmMode.REMOTE -> modeloRemotoVe(models.activeApi()?.model ?: config.llm.modelName)
     LlmMode.LOCAL -> config.llm.hfMmproj.isNotBlank()
+}
+
+/**
+ * ¿El modelo remoto entiende imágenes? Se reconoce por su nombre (familias
+ * multimodales conocidas). Un nombre desconocido se considera sin visión:
+ * es mejor avisar antes de mandar una imagen que fallar en el proveedor.
+ */
+internal fun modeloRemotoVe(modelo: String): Boolean {
+    val m = modelo.lowercase().trim()
+    if (m.isEmpty()) return false
+    val marcas = listOf(
+        "vision", "-vl", "vl-", "multimodal", "llava", "moondream", "pixtral",
+        "minicpm-v", "internvl", "gemma-3", "gemma3", "gemini",
+        "gpt-4o", "gpt-4.1", "gpt-4-turbo", "gpt-5", "grok-2-vision", "grok-4",
+        "qwen2-vl", "qwen2.5-vl", "qwen3-vl", "llama-3.2-11b-vision",
+        "llama-3.2-90b-vision", "llama-4", "claude-3", "claude-4",
+    )
+    if (marcas.any { m.contains(it) }) return true
+    // o1/o3/o4 (razonamiento multimodal) como token, no como subcadena.
+    return Regex("(^|[/_-])o[1-4]([-_.]|$)").containsMatchIn(m)
 }
 
 /** API configurada para responder imágenes cuando el motor no ve (o null). */
@@ -54,8 +78,9 @@ internal fun ChatViewModel.puedeVerImagenes(): Boolean = motorVe() || apiVision(
 
 /** Mensaje claro (antes de enviar) cuando nadie puede ver la imagen. */
 internal fun ChatViewModel.motivoSinVision(): String =
-    "El modelo activo (${config.llm.activeModelLabel()}) no entiende imágenes. Descargá y activá uno con visión " +
-        "en Modelos (Qwen3-VL), o elegí una API con visión en Motor y proveedores → Visión."
+    "El modelo activo (${config.llm.activeModelLabel()}) no lee imágenes. " +
+        "Elegí un modelo con visión en el selector de modelo (Qwen3-VL local o una API multimodal), " +
+        "o configurá una API de visión en Motor y proveedores → Visión."
 
 /** Elige la API que responde las imágenes cuando el motor no ve (null = ninguna). */
 internal fun ChatViewModel.setApiVision(id: String?) {
@@ -65,6 +90,10 @@ internal fun ChatViewModel.setApiVision(id: String?) {
 
 /** Adjunta archivos de imagen (botón o arrastrar y soltar). */
 internal fun ChatViewModel.adjuntarArchivos(paths: List<Path>) {
+    if (!puedeVerImagenes()) {
+        error = motivoSinVision()
+        return
+    }
     val chatId = activeChatId
     scope.launch {
         val errores = mutableListOf<String>()
@@ -108,6 +137,10 @@ internal fun ChatViewModel.pegarImagen(): Boolean {
         }
     }
     if (!runCatching { cb.isDataFlavorAvailable(DataFlavor.imageFlavor) }.getOrDefault(false)) return false
+    if (!puedeVerImagenes()) {
+        error = motivoSinVision()
+        return true
+    }
     val img = runCatching { cb.getData(DataFlavor.imageFlavor) as? java.awt.Image }.getOrNull() ?: return false
     val chatId = activeChatId
     scope.launch {

@@ -1,5 +1,27 @@
 # Registro de Cambios - FunshiEngineAI
 
+## v0.21.6 (2026-12-06) — Cambio rápido de modelo y redactor más limpio
+
+### ✨ Nuevas Características
+- **Botón de modelo en la cabecera del chat**: muestra el modelo en uso y abre un menú con los
+  **modelos locales ya descargados** y las **APIs guardadas**; un clic cambia de motor sin salir
+  del chat (el modelo activo queda marcado y los multimodales llevan la insignia **visión**).
+- Sin modelos montados, el botón avisa y lleva directo a **Modelos** para descargar o configurar.
+  El pie del menú ofrece siempre "Descargar o configurar modelos…".
+- **Imágenes según lo que el modelo puede leer**: con un modelo sin visión, el clip se muestra
+  desactivado y el redactor indica **"Imágenes desactivadas"**. Tocar, pegar (Ctrl+V), soltar o
+  enviar una imagen explica el motivo y ofrece las salidas (Qwen3-VL local o una API multimodal).
+- **Franja inferior punteada** en el redactor: adjuntar y dictado viven debajo de una línea
+  punteada, separados del texto y del botón enviar, para descomprimir el cuadro de escritura.
+
+### 🔧 Cambios
+- En modo remoto la visión ya no se da por sentada: se deduce del nombre del modelo
+  (`gpt-4o`, `gemini`, `claude-3`, `qwen*-vl`, `llava`, `o3`…) y un modelo de texto bloquea las
+  imágenes antes de enviarlas. El `visionApiId` configurado sigue siendo el respaldo.
+- Elegir un modelo local desde una API remota ahora **pasa a modo LOCAL** (antes el motor seguía
+  usando la API aunque el catálogo marcara el modelo).
+- 582 tests verdes (2 nuevos de detección de visión remota).
+
 ## v0.21.5 (2026-12-06) — Sugerencias de comandos y arrastre más claro
 
 ### ✨ Nuevas Características
