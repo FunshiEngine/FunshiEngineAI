@@ -71,6 +71,22 @@ class AudioResamplerTest {
     }
 
     @Test
+    fun `bajar de 48k filtra el aliasing`() {
+        // Senoide de 19 kHz a 48 kHz: sin filtro se pliega a 3 kHz con casi
+        // toda la amplitud; con el promedio previo queda muy atenuada.
+        val frames = 48_000
+        val seno = ByteArray(frames * 2)
+        for (i in 0 until frames) {
+            val v = (10_000 * kotlin.math.sin(2.0 * Math.PI * 19_000.0 * i / 48_000.0)).toInt()
+            AudioResampler.writeSample(seno, i * 2, v)
+        }
+        val salida = AudioResampler.resample(seno, 48_000, 16_000)
+        assertEquals(16_000 * 2, salida.size)
+        val rms = SilenceDetector.rms(salida)
+        assertTrue(rms < 0.10f, "el alias de 3 kHz debe quedar atenuado: $rms")
+    }
+
+    @Test
     fun `una muestra se lee con signo`() {
         val pcm = byteArrayOf(0xFF.toByte(), 0xFF.toByte()) // -1
         assertEquals(-1, AudioResampler.sampleAt(pcm, 0))

@@ -9,6 +9,7 @@ import voice.api.AudioFormat
 import voice.api.SpeechToTextGateway
 import voice.api.TextToSpeechGateway
 import voice.api.Transcription
+import voice.audio.AudioNormalizer
 import voice.audio.AudioPlayback
 import voice.audio.MicrophoneCapture
 import voice.config.CaptureConfig
@@ -141,6 +142,20 @@ class VoiceSessionTest {
         val session = VoiceSession(capture, stt, FakePlayback(), settings = ajustes())
         session.listen()
         assertEquals(16_000, stt.clip!!.sampleRate)
+    }
+
+    @Test
+    fun `el audio se normaliza antes de transcribir`() = runTest {
+        val stt = FakeStt()
+        val session = VoiceSession(
+            capture = FakeCapture(listOf(pcm(1600, 4000), pcm(1600, 0))),
+            stt = stt,
+            playback = FakePlayback(),
+            settings = ajustes(),
+        )
+        session.listen()
+        val pico = AudioNormalizer.pico(stt.clip!!.pcm)
+        assertTrue(pico in 22_000..24_000, "pico normalizado: $pico")
     }
 
     @Test

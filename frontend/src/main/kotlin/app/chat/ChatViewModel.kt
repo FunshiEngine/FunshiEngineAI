@@ -54,8 +54,10 @@ import rag.voice.VoiceModelManager
 import voice.catalog.VoiceModelEntry
 import voice.local.SherpaManager
 import voice.local.WhisperManager
+import voice.api.TextToSpeechGateway
 import voice.service.VoiceService
 import voice.session.LectorEnVoz
+import voice.session.VoiceSession
 import voice.sherpa.EstadoVoz
 import voice.sherpa.GestorVoces
 
@@ -390,6 +392,12 @@ class ChatViewModel {
 
     /** Lector en curso del modo (para cortar el audio, no sólo la corrutina). */
     internal var vozLector: LectorEnVoz? = null
+
+    /** Sesión preparada al entrar al modo; el micrófono se abre al Comenzar. */
+    internal var vozSesion: VoiceSession? = null
+
+    /** Motor de locución del modo (la muletilla se sintetiza una vez). */
+    internal var vozTts: TextToSpeechGateway? = null
 
     /** Sondeo del nivel real de audio para el avatar (~30 Hz). */
     internal var vozNivelJob: Job? = null

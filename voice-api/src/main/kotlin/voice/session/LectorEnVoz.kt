@@ -1,10 +1,14 @@
 package voice.session
 
+import java.util.concurrent.ConcurrentLinkedQueue
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import voice.api.AudioClip
 import voice.api.TextToSpeechGateway
@@ -16,13 +20,27 @@ import voice.tts.TextoParaVoz
 /**
  * Lee un texto largo **por frases**: sintetiza la siguiente mientras suena la
  * actual, así la primera frase empieza enseguida y no hay silencios largos
- * entre frases. Cancelar la corrutina corta la lectura.
+ * entre frases.
+ *
+ * La síntesis corre en un scope propio: si el motor nativo tarda, cancelar
+ * [leer] no espera a que termine; [detener] corta el audio y abandona lo
+ * pendiente.
  */
 class LectorEnVoz(
     private val tts: TextToSpeechGateway,
     private val playback: AudioPlayback,
     private val opciones: TtsOptions = TtsOptions(),
 ) {
+    /** Scope independiente: la síntesis no retiene la cancelación del llamador. */
+    private val sintesis = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** Síntesis en vuelo, para abandonarlas al detener. */
+    private val pendientes = ConcurrentLinkedQueue<Deferred<AudioClip>>()
+
+    /** `detener()` la pone: el bucle de lectura termina en la próxima vuelta. */
+    @Volatile
+    private var parado = false
+
     /**
      * Lee [markdown] (se limpia antes: sin código ni enlaces).
      * [alEmpezar] se llama con el número de frase que empieza a sonar y su texto.
@@ -31,14 +49,17 @@ class LectorEnVoz(
         markdown: String,
         idioma: String = "es",
         alEmpezar: (Int, Int, String) -> Unit = { _, _, _ -> },
-    ) = coroutineScope {
+    ) {
+        parado = false
         val frases = TextoParaVoz.frases(TextoParaVoz.limpiar(markdown, idioma))
-        if (frases.isEmpty()) return@coroutineScope
-        var siguiente = sintetizar(this, frases[0])
+        if (frases.isEmpty()) return
+        var siguiente = sintetizar(frases[0])
         for (i in frases.indices) {
-            val clip = siguiente.await()
+            coroutineContext.ensureActive()
+            if (parado) return
+            val clip = following(siguiente)
             // La siguiente se prepara mientras suena esta.
-            if (i + 1 < frases.size) siguiente = sintetizar(this, frases[i + 1])
+            if (i + 1 < frases.size) siguiente = sintetizar(frases[i + 1])
             alEmpezar(i, frases.size, frases[i])
             try {
                 playback.play(clip)
@@ -49,11 +70,27 @@ class LectorEnVoz(
         }
     }
 
-    private fun sintetizar(scope: CoroutineScope, frase: String) =
-        scope.async(Dispatchers.IO) { tts.synthesize(frase, opciones) }
+    private fun sintetizar(frase: String): Deferred<AudioClip> {
+        val d = sintesis.async { tts.synthesize(frase, opciones) }
+        pendientes.add(d)
+        d.invokeOnCompletion { pendientes.remove(d) }
+        return d
+    }
 
-    /** Corta lo que esté sonando. */
-    fun detener() = playback.stop()
+    private suspend fun following(d: Deferred<AudioClip>) =
+        try {
+            d.await()
+        } catch (e: CancellationException) {
+            d.cancel()
+            throw e
+        }
+
+    /** Corta lo que esté sonando y abandona la síntesis pendiente. */
+    fun detener() {
+        parado = true
+        pendientes.forEach { it.cancel() }
+        playback.stop()
+    }
 
     /**
      * Reproduce un clip ya sintetizado (p. ej. una muletilla cacheada).

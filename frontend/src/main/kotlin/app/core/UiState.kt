@@ -8,6 +8,9 @@ enum class VozFase {
     /** Se entró a la pantalla pero el bucle todavía no arrancó. */
     INACTIVA,
 
+    /** Micrófono y voz listos: espera que el usuario pulse Comenzar. */
+    LISTO,
+
     /** El micrófono está abierto esperando la frase. */
     ESCUCHANDO,
 

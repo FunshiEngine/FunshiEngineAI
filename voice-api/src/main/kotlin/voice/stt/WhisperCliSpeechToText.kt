@@ -106,6 +106,7 @@ class WhisperCliSpeechToText(
                 add("-m"); add(model.toString())
                 add("-f"); add(wav.toString())
                 if (language.isNotBlank()) { add("-l"); add(language) }
+                add("-t"); add(hilos().toString())
                 add("-nt")
                 add("-otxt")
                 add("-of"); add(outBase)
@@ -213,5 +214,9 @@ class WhisperCliSpeechToText(
     private companion object {
         /** Ejecuciones como máximo (reversión de versión, cambio de variante). */
         const val MAX_INTENTOS = 4
+
+        /** Hilos para whisper-cli: los núcleos disponibles, con tope. */
+        fun hilos(): Int =
+            Runtime.getRuntime().availableProcessors().coerceIn(1, 8)
     }
 }

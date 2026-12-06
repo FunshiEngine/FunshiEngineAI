@@ -1,5 +1,36 @@
 # Registro de Cambios - FunshiEngineAI
 
+## v0.26.0 (2026-12-06) — Modo voz: inicio explícito, interrupción real y captura
+
+### ✨ Nuevas Características
+- **Comenzar explícito**: al entrar a Modo voz se prepara la sesión pero el micrófono no se abre;
+  la pantalla queda en **"Listo para comenzar"** y la conversación arranca con el botón
+  **Comenzar**.
+- **Interrumpir en PENSANDO y HABLANDO**: durante la muletilla o la locución el botón está
+  activo, corta el audio y vuelve a escuchar; en PENSANDO además da por vacía la respuesta
+  esperada para que el bucle no quede bloqueado. Esc usa el mismo criterio.
+
+### 🔧 Cambios
+- **Reproducción interrumpible**: `JdkAudioPlayback.stop()` ahora para, vacía y **cierra** la
+  línea, lo que desbloquea `write`/`drain`; el cierre provocado por la interrupción no se
+  reporta como error.
+- **Síntesis cancelable**: `LectorEnVoz` sintetiza en un scope propio con `Deferred` por frase;
+  cancelar la lectura ya no espera al motor nativo (Kokoro podía tardar segundos).
+- **Captura**: filtro box antes de decimar de 44,1/48 kHz a 16 kHz (menos aliasing),
+  normalización del clip a ~-3 dBFS antes de whisper, piso de ruido adaptativo en
+  `SilenceDetector` (umbral efectivo `max(configurado, piso * 3)`, techo 0,06) y endpointing
+  del modo voz a 1,1 s de silencio / 350 ms de voz mínima.
+- **whisper-cli** corre con los núcleos disponibles (tope 8) para bajar la latencia.
+- **Reintentar** tras un error vuelve a preparar la sesión y deja la fase en Listo.
+- 639 tests verdes (10 nuevos: normalización, piso de ruido, aliasing, normalización en la
+  sesión y cancelación del lector).
+
+### 🔎 Verificado
+- En runtime: entrar a Modo voz muestra "Listo para comenzar" con Comenzar; al pulsarlo pasa a
+  "Te escucho…" y abre el micrófono; Salir vuelve al chat.
+- La interrupción y el desbloqueo de la salida quedan cubiertos por tests (el botón se habilita
+  en PENSANDO/HABLANDO y `detener` retorna en menos de 1 s con un TTS que tarda 5 s).
+
 ## v0.25.0 (2026-12-06) — UML: render, persistencia, historial y contexto
 
 ### ✨ Nuevas Características

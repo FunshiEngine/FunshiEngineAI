@@ -50,6 +50,30 @@ class SilenceDetector(
     var totalMs: Long = 0L
         private set
 
+    private var pisoSuma = 0.0
+    private var pisoTramos = 0
+
+    /** Ruido de fondo estimado (RMS) con los tramos de calibración. */
+    val pisoRuido: Float
+        get() = if (pisoTramos == 0) 0f else (pisoSuma / pisoTramos).toFloat()
+
+    /**
+     * Umbral efectivo: el configurado, salvo que el ruido de fondo esté más
+     * alto (si no, el ruido cuenta como voz y la frase no cierra nunca).
+     */
+    val umbralEfectivo: Float
+        get() = maxOf(threshold, (pisoRuido * FACTOR_PISO).coerceAtMost(TOPE_PISO))
+
+    /**
+     * Suma un tramo tomado en silencio (al abrir el micrófono) para estimar el
+     * piso de ruido. No afecta la detección: sólo ajusta el umbral.
+     */
+    fun calibrar(pcm: ByteArray) {
+        if (pcm.isEmpty()) return
+        pisoSuma += rms(pcm)
+        pisoTramos++
+    }
+
     /** ¿Se detectó voz alguna vez? */
     val speechDetected: Boolean get() = speechMs > 0L
 
@@ -70,7 +94,7 @@ class SilenceDetector(
         if (pcm.isEmpty() || sampleRate <= 0) return Decision.CONTINUE
         val durationMs = (pcm.size / 2).toLong() * 1000L / sampleRate
         totalMs += durationMs
-        if (rms(pcm) >= threshold) {
+        if (rms(pcm) >= umbralEfectivo) {
             speechMs += durationMs
             silenceMs = 0L
         } else {
@@ -95,6 +119,12 @@ class SilenceDetector(
 
         /** Tope por defecto de la grabación (ms). */
         const val DEFAULT_MAX_MS = 30_000L
+
+        /** El piso de ruido se multiplica por esto para el umbral. */
+        const val FACTOR_PISO = 3f
+
+        /** Techo del umbral adaptativo: por encima, una voz normal no pasaría. */
+        const val TOPE_PISO = 0.06f
 
         /**
          * Energía media del tramo, normalizada (0..1).

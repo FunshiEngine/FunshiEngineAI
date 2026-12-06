@@ -36,28 +36,54 @@ object AudioResampler {
     }
 
     /**
-     * Remuestrea un PCM 16 bits mono con interpolación lineal.
+     * Remuestrea un PCM 16 bits mono.
+     *
+     * Al bajar la tasa primero se promedia una ventana de la tasa de origen
+     * (filtro box): sin eso, las frecuencias por encima de la mitad de la tasa
+     * destino se pliegan sobre la voz y la transcripción empeora.
      *
      * @param fromRate tasa de origen (Hz).
      * @param toRate tasa destino (Hz).
      */
     fun resample(pcm: ByteArray, fromRate: Int, toRate: Int): ByteArray {
         if (fromRate == toRate || fromRate <= 0 || toRate <= 0) return pcm
-        val frames = pcm.size / 2
-        if (frames == 0) return ByteArray(0)
-        val outFrames = ((frames.toLong() * toRate) / fromRate).toInt().coerceAtLeast(1)
+        if (pcm.size / 2 == 0) return ByteArray(0)
+        var fuente = pcm
+        var tasaFuente = fromRate
+        if (fromRate > toRate) {
+            val diezmo = Math.round(fromRate.toDouble() / toRate).toInt()
+            if (diezmo > 1) {
+                fuente = promediar(pcm, diezmo)
+                tasaFuente = fromRate / diezmo
+            }
+        }
+        if (fuente.size / 2 == 0) return ByteArray(0)
+        val frames = fuente.size / 2
+        val outFrames = ((frames.toLong() * toRate) / tasaFuente).toInt().coerceAtLeast(1)
         val out = ByteArray(outFrames * 2)
-        val ratio = fromRate.toDouble() / toRate
+        val ratio = tasaFuente.toDouble() / toRate
         for (i in 0 until outFrames) {
             val pos = i * ratio
             val i0 = pos.toInt().coerceIn(0, frames - 1)
             val i1 = (i0 + 1).coerceAtMost(frames - 1)
             val frac = (pos - i0).toFloat()
-            val s0 = sampleAt(pcm, i0 * 2).toFloat()
-            val s1 = sampleAt(pcm, i1 * 2).toFloat()
+            val s0 = sampleAt(fuente, i0 * 2).toFloat()
+            val s1 = sampleAt(fuente, i1 * 2).toFloat()
             val v = (s0 + (s1 - s0) * frac).toInt().coerceIn(-32768, 32767)
             out[i * 2] = (v and 0xFF).toByte()
             out[i * 2 + 1] = ((v shr 8) and 0xFF).toByte()
+        }
+        return out
+    }
+
+    /** Promedia cada [ventana] muestras: filtro box antes de decimar. */
+    private fun promediar(pcm: ByteArray, ventana: Int): ByteArray {
+        val salidaFrames = (pcm.size / 2) / ventana
+        val out = ByteArray(salidaFrames * 2)
+        for (f in 0 until salidaFrames) {
+            var suma = 0L
+            for (j in 0 until ventana) suma += sampleAt(pcm, (f * ventana + j) * 2)
+            writeSample(out, f * 2, (suma / ventana).toInt())
         }
         return out
     }

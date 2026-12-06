@@ -30,6 +30,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.chat.ChatViewModel
+import app.chat.comenzarConversacion
 import app.chat.interrumpirVoz
 import app.chat.reintentarModoVoz
 import app.chat.setAvisoVozLenta
@@ -74,7 +75,8 @@ fun VoiceModePane(vm: ChatViewModel) {
             .focusRequester(foco)
             .focusable()
             .onPreviewKeyEvent { e ->
-                if (e.type == KeyEventType.KeyDown && e.key == Key.Escape && fase == VozFase.HABLANDO) {
+                val hablando = fase == VozFase.PENSANDO || fase == VozFase.HABLANDO
+                if (e.type == KeyEventType.KeyDown && e.key == Key.Escape && hablando) {
                     vm.interrumpirVoz()
                     true
                 } else {
@@ -114,7 +116,14 @@ fun VoiceModePane(vm: ChatViewModel) {
                 )
             }
             Spacer(Modifier.height(20.dp))
-            Controles(vm, fase)
+            Controles(vm, fase) {
+                vm.comenzarConversacion()
+                try {
+                    foco.requestFocus()
+                } catch (_: IllegalStateException) {
+                    // El botón Interrumpir sigue disponible sin foco.
+                }
+            }
         }
     }
 }
@@ -194,6 +203,7 @@ private fun Estado(vm: ChatViewModel, fase: VozFase) {
             VozFase.PENSANDO -> "El modelo está preparando la respuesta."
             VozFase.HABLANDO -> "Hablá o pulsá Interrumpir (Esc) para cortarme."
             VozFase.ERROR -> ""
+            VozFase.LISTO -> "El micrófono se abre cuando pulsás Comenzar."
             VozFase.INACTIVA -> "Preparando micrófono y voz…"
         },
         style = MaterialTheme.typography.bodyMedium,
@@ -244,21 +254,33 @@ private fun LineaSubtitulo(quien: String, texto: String, color: Color) {
 }
 
 @Composable
-private fun Controles(vm: ChatViewModel, fase: VozFase) {
+private fun Controles(vm: ChatViewModel, fase: VozFase, onComenzar: () -> Unit) {
     Row(
         Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Button(
-            onClick = vm::interrumpirVoz,
-            enabled = fase == VozFase.HABLANDO,
-            modifier = Modifier.height(48.dp).widthIn(min = 190.dp),
-            shape = RoundedCornerShape(14.dp),
-        ) {
-            Icon(Icons.Filled.Mic, null, Modifier.size(18.dp))
-            Spacer(Modifier.width(10.dp))
-            Text("Interrumpir   Esc")
+        if (fase == VozFase.LISTO) {
+            Button(
+                onClick = onComenzar,
+                modifier = Modifier.height(48.dp).widthIn(min = 190.dp),
+                shape = RoundedCornerShape(14.dp),
+            ) {
+                Icon(Icons.Filled.Mic, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(10.dp))
+                Text("Comenzar")
+            }
+        } else {
+            Button(
+                onClick = vm::interrumpirVoz,
+                enabled = fase == VozFase.PENSANDO || fase == VozFase.HABLANDO,
+                modifier = Modifier.height(48.dp).widthIn(min = 190.dp),
+                shape = RoundedCornerShape(14.dp),
+            ) {
+                Icon(Icons.Filled.Mic, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(10.dp))
+                Text("Interrumpir   Esc")
+            }
         }
         Spacer(Modifier.width(14.dp))
         OutlinedButton(
@@ -324,6 +346,7 @@ private fun PanelError(vm: ChatViewModel) {
 
 private fun textoFase(fase: VozFase): String = when (fase) {
     VozFase.INACTIVA -> "Preparando…"
+    VozFase.LISTO -> "Listo para comenzar"
     VozFase.ESCUCHANDO -> "Te escucho…"
     VozFase.PENSANDO -> "Pensando…"
     VozFase.HABLANDO -> "Hablando…"

@@ -116,7 +116,7 @@ en el request `tools[]`; la dependencia va en un solo sentido.
 | `voice.api` | Contratos: `AudioFormat`, `AudioClip`, `Transcription`, `SpeechToTextGateway`, `TextToSpeechGateway`, `TtsOptions` |
 | `voice.config` | `VoiceConfig`, `SttConfig`, `TtsConfig`, `CaptureConfig` y sus `validate()` (fail-fast) |
 | `voice.error` | `VoiceException`, `VoiceErrorCode` (errores tipados con código y `retryable`, como los del LLM) |
-| `voice.audio` | `WavCodec` (WAV PCM 16), `AudioResampler` (downmix + remuestreo, puro), `SilenceDetector` (RMS, puro), `Microphone`/`Playback` (captura y reproducción con `javax.sound.sampled`) |
+| `voice.audio` | `WavCodec` (WAV PCM 16), `AudioResampler` (downmix + remuestreo con filtro box, puro), `AudioNormalizer` (pico a ~-3 dBFS, puro), `SilenceDetector` (RMS y piso de ruido, puro), `Microphone`/`Playback` (captura y reproducción con `javax.sound.sampled`) |
 | `voice.net` | Cliente HTTP del JDK (el módulo **no** depende de ktor) |
 | `voice.stt` | `OpenAiSpeechToText` (API compatible con OpenAI), `WhisperCliSpeechToText` (whisper.cpp local) |
 | `voice.tts` | `OpenAiTextToSpeech` (API compatible con OpenAI), `SystemTextToSpeech` (motor del sistema), `SherpaTextToSpeech` (sherpa-onnx local), `TextoParaVoz` (limpieza y troceado en frases) |
@@ -731,14 +731,15 @@ encendido.
 
 ### Modo voz dedicado con gatito (P7)
 
-`Screen.VOICE` es una pantalla propia: al entrar arranca la conversación sola
-(`startVoiceMode`) y al salir se liberan micrófono y altavoz (`stopVoiceMode`). El chat no se
-muestra; la conversación se guarda igual en el chat activo.
+`Screen.VOICE` es una pantalla propia: al entrar se **prepara** la sesión
+(`startVoiceMode`, sin abrir el micrófono) y la conversación arranca recién con el botón
+**Comenzar** (`comenzarConversacion`); al salir se liberan micrófono y altavoz
+(`stopVoiceMode`). El chat no se muestra; la conversación se guarda igual en el chat activo.
 
 | Pieza | Dónde | Qué hace |
 |-------|-------|----------|
-| `startVoiceMode` / `stopVoiceMode` / `interrumpirVoz` | `app.chat.ChatVoice` | Bucle `escuchar → pensar → hablar` sobre `send()`; endpointing de 850 ms sólo en este modo (`ajustesModoVoz`), TTS obligatorio (fail-fast), lectura por frases y corte sin salir. |
-| `VozFase` / `GatitoAnimo` | `app.core.UiState` | Estados de sesión (no persistidos): INACTIVA, ESCUCHANDO, PENSANDO, HABLANDO, ERROR; seis ánimos. |
+| `startVoiceMode` / `comenzarConversacion` / `stopVoiceMode` / `interrumpirVoz` | `app.chat.ChatVoice` | Preparar deja LISTO; Comenzar lanza el bucle `escuchar → pensar → hablar` sobre `send()`; endpointing de 1,1 s sólo en este modo (`ajustesModoVoz`), TTS obligatorio (fail-fast), lectura por frases y corte sin salir. Interrumpir vale en PENSANDO (corta la muletilla y da por vacía la respuesta) y en HABLANDO. |
+| `VozFase` / `GatitoAnimo` | `app.core.UiState` | Estados de sesión (no persistidos): INACTIVA, LISTO, ESCUCHANDO, PENSANDO, HABLANDO, ERROR; seis ánimos. |
 | `GatitoAvatar` | `app.screens` | Canvas puro (sin assets): pixel-art arcade en una grilla de 120 x 120, todo en el color acento del usuario. La silueta son píxeles sólidos aplanados en tramos por fila y ojos, nariz y boca son huecos (`BlendMode.Clear`) que muestran el fondo. Parpadea, mueve una cola pegada al cuerpo que asoma en ambas poses, tiene orejas romas fundidas en la cabeza y boca kawaii en ω en reposo; la boca crece con el nivel real del audio. Al hablar rebota con dos destellos y la cola al ritmo; al pensar se balancea y las burbujas ondulan. Sin marco alrededor: gato, cola y sombra centrados en el lienzo. Geometría y ánimos con tests (`GatitoPixelTest`). |
 | `VozAnimo.kt` | `app.chat` | `animoDe()` por reglas (error, pregunta, disculpa, entusiasmo, pensar) e `animoConHisteresis()` de 2,5 s. Determinista y testeado. |
 | `AudioLevelSource` | `voice-api` | Contrato opcional: `JdkMicrophoneCapture` y `JdkAudioPlayback` exponen el RMS del último bloque; `VoiceSession.nivel()` y `LectorEnVoz.nivel()` lo publican (o -1 si no hay dato). El ViewModel lo sondea a ~30 Hz. |
@@ -751,7 +752,15 @@ reproduce si el LLM no empezó a responder en 1,2 s; la pantalla muestra el tiem
 voz (micrófono abierto con cancelación de eco) queda como fase opcional fuera de P7.
 
 En la UI: destino **Modo voz** en la barra lateral, subtítulos de una línea (toggle, sin
-persistir), **Interrumpir** (botón o Esc) y **Salir**.
+persistir), **Comenzar**, **Interrumpir** (botón o Esc) y **Salir**. La fase LISTO explica que
+el micrófono se abre al pulsar Comenzar.
+
+Captura: el clip se lleva a 16 kHz mono con un filtro box antes de decimar (anti-aliasing) y se
+**normaliza a ~-3 dBFS** antes de transcribir. El detector de silencio estima el piso de ruido
+con los primeros ~300 ms (umbral efectivo = `max(configurado, piso * 3)`, techo 0,06) y
+whisper-cli corre con los núcleos disponibles (tope 8). `JdkAudioPlayback.stop()` cierra la
+línea además de pararla, para desbloquear `write`/`drain`; `LectorEnVoz` sintetiza en un scope
+propio, así cancelar no espera al motor nativo.
 
 ### Dónde se ve
 

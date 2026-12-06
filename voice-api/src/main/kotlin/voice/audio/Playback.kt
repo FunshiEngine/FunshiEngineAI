@@ -35,10 +35,15 @@ class JdkAudioPlayback : AudioPlayback, AudioLevelSource {
     @Volatile
     private var nivelActual = 0f
 
+    /** `stop()` la pone: la reproducción en curso termina sin reportar error. */
+    @Volatile
+    private var detenido = false
+
     override fun nivel(): Float = nivelActual
 
     override suspend fun play(clip: AudioClip) = withContext(Dispatchers.IO) {
         if (clip.isEmpty) return@withContext
+        detenido = false
         val format = JdkFormat(clip.sampleRate.toFloat(), 16, 1, true, false)
         val target = try {
             AudioSystem.getSourceDataLine(format)
@@ -56,17 +61,22 @@ class JdkAudioPlayback : AudioPlayback, AudioLevelSource {
             target.start()
             line = target
             var offset = 0
-            while (offset < clip.pcm.size) {
+            while (offset < clip.pcm.size && !detenido) {
                 coroutineContext.ensureActive()
                 val fin = minOf(offset + bloque, clip.pcm.size)
                 nivelActual = SilenceDetector.rms(clip.pcm.copyOfRange(offset, fin))
                 val written = target.write(clip.pcm, offset, fin - offset)
                 if (written > 0) offset += written
             }
-            target.drain()
+            if (!detenido) target.drain()
         } catch (e: VoiceException) {
             throw e
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
+            // `stop()` cierra la línea mientras `write`/`drain` esperan: eso
+            // no es un fallo, es la interrupción pedida.
+            if (detenido) return@withContext
             throw VoiceException(
                 VoiceErrorCode.REPRODUCCION_FALLIDA,
                 "Falló la reproducción del audio: ${e.message ?: e.javaClass.simpleName}",
@@ -88,13 +98,20 @@ class JdkAudioPlayback : AudioPlayback, AudioLevelSource {
         }
     }
 
+    /**
+     * Corta la reproducción de verdad: parar la línea sólo silencia; cerrarla
+     * desbloquea el `write`/`drain` que está esperando en [play].
+     */
     override fun stop() {
+        detenido = true
         nivelActual = 0f
         val current = line ?: return
         try {
             current.stop()
+            current.flush()
+            current.close()
         } catch (_: Exception) {
-            // Ya estaba parado.
+            // Ya estaba cerrada o la cerró el finally de play().
         }
     }
 }

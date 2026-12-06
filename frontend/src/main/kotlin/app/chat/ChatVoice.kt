@@ -216,12 +216,11 @@ internal fun ChatViewModel.stopVoiceChat() {
  * ------------------------------------------------------------------------- */
 
 /**
- * Arranca el modo voz: `escuchar → pensar → hablar`, solo y en bucle.
+ * Prepara el modo voz **sin abrir el micrófono**: valida los motores, crea el
+ * lector y deja la fase en LISTO.
  *
- * La conversación pasa por el mismo `send()` que el chat de texto (RAG,
- * herramientas, permisos y persistencia incluidos); lo único distinto es que
- * no se muestra como chat y que la locución es obligatoria: sin voz no hay
- * modo voz.
+ * La conversación (y con ella el micrófono) arranca recién con
+ * [comenzarConversacion], cuando el usuario lo pide.
  */
 internal fun ChatViewModel.startVoiceMode() {
     if (vozModoActivo) return
@@ -246,7 +245,7 @@ internal fun ChatViewModel.startVoiceMode() {
     }
     voiceError = ""
     vozModoActivo = true
-    vozFase = VozFase.ESCUCHANDO
+    vozFase = VozFase.LISTO
     vozAnimo = GatitoAnimo.NEUTRA
     // El primer ánimo del turno puede entrar enseguida.
     vozAnimoDesdeMs = 0L
@@ -254,8 +253,25 @@ internal fun ChatViewModel.startVoiceMode() {
     vozSubtituloUsuario = ""
     vozSubtituloGatito = ""
     vozLatenciaMs = null
-    val lector = LectorEnVoz(tts, JdkAudioPlayback())
-    vozLector = lector
+    vozSesion = session
+    vozTts = tts
+    vozLector = LectorEnVoz(tts, JdkAudioPlayback())
+}
+
+/**
+ * Arranca el bucle `escuchar → pensar → hablar` (LISTO → conversación).
+ *
+ * Se llama sólo cuando el usuario pulsa Comenzar; ahí se abre el micrófono.
+ * La conversación pasa por el mismo `send()` que el chat de texto (RAG,
+ * herramientas, permisos y persistencia incluidos); la locución es
+ * obligatoria: sin voz no hay modo voz.
+ */
+internal fun ChatViewModel.comenzarConversacion() {
+    if (!vozModoActivo || voiceJob != null) return
+    val session = vozSesion ?: return
+    val tts = vozTts ?: return
+    val lector = vozLector ?: return
+    vozFase = VozFase.ESCUCHANDO
     vozNivelJob = scope.launch {
         while (isActive && vozModoActivo) {
             val crudo = when (vozFase) {
@@ -366,6 +382,9 @@ internal fun ChatViewModel.stopVoiceMode() {
     vozLecturaJob = null
     vozLector?.detener()
     vozLector = null
+    vozSesion?.stop()
+    vozSesion = null
+    vozTts = null
     voiceJob?.cancel()
     voiceJob = null
     voiceListening = false
@@ -382,14 +401,27 @@ internal fun ChatViewModel.stopVoiceMode() {
 }
 
 /**
- * Interrumpe la locución y vuelve a escuchar **sin salir** del modo.
- * Sólo tiene sentido mientras el gatito habla.
+ * Interrumpe el turno (muletilla o locución) y vuelve a escuchar **sin salir**
+ * del modo. Sirve en PENSANDO y en HABLANDO, que es cuando hay voz sonando.
  */
 internal fun ChatViewModel.interrumpirVoz() {
-    if (vozFase != VozFase.HABLANDO) return
-    vozLector?.detener()
-    vozLecturaJob?.cancel()
-    vozLecturaJob = null
+    when (vozFase) {
+        VozFase.PENSANDO -> {
+            // Corta la muletilla y da por vacía la respuesta esperada: el
+            // bucle vuelve a escuchar en vez de quedarse esperando al modelo.
+            vozLector?.detener()
+            voiceAnswer?.let { pending ->
+                voiceAnswer = null
+                pending.deferred.complete("")
+            }
+        }
+        VozFase.HABLANDO -> {
+            vozLector?.detener()
+            vozLecturaJob?.cancel()
+            vozLecturaJob = null
+        }
+        else -> return
+    }
     voiceSpeaking = false
     vozNivel = 0f
     vozSubtituloGatito = ""
@@ -398,7 +430,7 @@ internal fun ChatViewModel.interrumpirVoz() {
 
 /** Reintenta el bucle tras un error (sin desmontar la pantalla). */
 internal fun ChatViewModel.reintentarModoVoz() {
-    if (vozModoActivo) return
+    if (vozModoActivo) stopVoiceMode()
     voiceError = ""
     startVoiceMode()
 }
@@ -429,10 +461,10 @@ internal fun ajustesModoVoz(base: voice.config.CaptureConfig): voice.config.Capt
     )
 
 /** Silencio que cierra la frase en el modo voz (ms). */
-private const val MODO_SILENCIO_MS = 850L
+private const val MODO_SILENCIO_MS = 1_100L
 
 /** Voz mínima para dar la frase por válida en el modo voz (ms). */
-private const val MODO_VOZ_MINIMA_MS = 300L
+private const val MODO_VOZ_MINIMA_MS = 350L
 
 /** Tope de un turno de voz en el modo voz (ms). */
 private const val MODO_TOPE_MS = 20_000L

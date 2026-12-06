@@ -8,6 +8,7 @@ import voice.api.AudioFormat
 import voice.api.SpeechToTextGateway
 import voice.api.TextToSpeechGateway
 import voice.api.TtsOptions
+import voice.audio.AudioNormalizer
 import voice.audio.AudioPlayback
 import voice.audio.AudioLevelSource
 import voice.audio.AudioResampler
@@ -89,6 +90,13 @@ class VoiceSession(
                 }
                 vacias = 0
                 buffer.write(frame)
+                // Los primeros tramos sin voz estiman el ruido de fondo: con
+                // un piso alto, el umbral fijo no alcanza y la frase no cierra.
+                if (detector.totalMs < CALIBRACION_MS &&
+                    SilenceDetector.rms(frame) < settings.silenceThreshold
+                ) {
+                    detector.calibrar(frame)
+                }
                 val decision = detector.push(frame, format.sampleRate)
                 if (decision == SilenceDetector.Decision.SPEECH_ENDED ||
                     decision == SilenceDetector.Decision.MAX_DURATION
@@ -111,7 +119,11 @@ class VoiceSession(
         // Sin voz detectada no se transcribe nada: se avisa y se vuelve a escuchar.
         if (!detector.speechDetected) return@withContext ListenResult.Silence
 
-        val pcm = AudioResampler.convert(buffer.toByteArray(), format, targetFormat())
+        // El clip se lleva a 16 kHz mono y se normaliza: whisper rinde peor
+        // con audio muy bajo.
+        val pcm = AudioNormalizer.normalizar(
+            AudioResampler.convert(buffer.toByteArray(), format, targetFormat()),
+        )
         if (pcm.isEmpty()) return@withContext ListenResult.Silence
         try {
             val transcription = stt.transcribe(AudioClip(pcm, targetFormat().sampleRate))
@@ -172,5 +184,8 @@ class VoiceSession(
     private companion object {
         /** Lecturas vacías seguidas antes de dar el micrófono por mudo. */
         const val MAX_EMPTY_READS = 100
+
+        /** Ventana inicial que se usa para estimar el ruido de fondo (ms). */
+        const val CALIBRACION_MS = 300L
     }
 }

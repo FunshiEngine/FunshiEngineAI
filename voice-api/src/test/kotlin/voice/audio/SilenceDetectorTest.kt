@@ -64,6 +64,26 @@ class SilenceDetectorTest {
     }
 
     @Test
+    fun `el piso de ruido sube el umbral efectivo`() {
+        val detector = SilenceDetector(threshold = 0.02f)
+        detector.calibrar(pcm(1600, 1000)) // ruido de fondo ~0,03
+        assertTrue(
+            detector.umbralEfectivo > 0.02f,
+            "con ruido de fondo el umbral tiene que subir: ${detector.umbralEfectivo}",
+        )
+        // Una señal que sólo supera el umbral configurado ya no cuenta como voz.
+        detector.push(pcm(1600, 1000))
+        assertFalse(detector.speechDetected)
+    }
+
+    @Test
+    fun `sin calibracion el umbral es el configurado`() {
+        val detector = SilenceDetector(threshold = 0.02f)
+        assertEquals(0f, detector.pisoRuido)
+        assertEquals(0.02f, detector.umbralEfectivo)
+    }
+
+    @Test
     fun `reiniciar deja el detector como nuevo`() {
         val detector = SilenceDetector(threshold = 0.02f, silenceTimeoutMs = 100, minSpeechMs = 50, maxMs = 10_000)
         detector.push(pcm(1600, 8000))
