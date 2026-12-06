@@ -220,6 +220,49 @@ Criterios de aceptación (del plan):
 - [ ] Cualquier respuesta puede leerse en voz alta; la primera frase suena en ~2 s o menos
       (~3.3 s con Kokoro en esta máquina; la carga del modelo se paga una vez por frase).
 
+### 0.8 Modo voz dedicado con gatito (P7)
+
+**Estado:** IMPLEMENTADO F1-F4 (2026-12-06) — 568 tests en verde y verificado en la app:
+entrar a **Modo voz** arranca solo, el gatito se dibuja y reacciona, la advertencia de Kokoro
+aparece y **Salir** vuelve al chat. Pendiente la conversación completa con micrófono real
+(hablar, respuesta hablada, interrumpir) y anotar la latencia end-to-end que muestra la
+pantalla en esta máquina. Diseño completo en `.local/planes/P7-modo-voz.md`.
+
+- [x] `Screen.VOICE`, destino en la barra lateral, `VoiceModePane` y `GatitoAvatar`.
+- [x] Bucle `startVoiceMode`/`stopVoiceMode` sobre `send()`: arranque automático, endpointing de
+      850 ms sólo en este modo (`ajustesModoVoz` con test), tope de 20 s y TTS obligatorio
+      (fail-fast con guía a Ajustes/Modelos). Dictado y chat por voz siguen igual.
+- [x] Subtítulos de una línea (entendido y frase que suena) con toggle; Interrumpir con botón o
+      Esc sin salir; Salir libera micrófono y altavoz. Historial en el chat activo.
+- [x] `AudioLevelSource` en `voice-api`: micrófono y reproducción exponen RMS; `VoiceSession` y
+      `LectorEnVoz` lo publican; el ViewModel lo sondea a ~30 Hz y lo suaviza.
+- [x] Gatito Canvas: respiración, parpadeo, cola, orejas según fase, orejas/boca con el nivel
+      real, ojos/mejillas/boca por ánimo, anillos al escuchar y puntos al pensar.
+- [x] Ánimos por reglas (`animoDe`) con histéresis de 2,5 s y tests de reglas.
+- [x] Latencia percibida: muletilla cacheada si el LLM tarda más de 1,2 s, medición del primer
+      audio por turno en pantalla y aviso de Kokoro (~5 s) con acceso a Piper (~3 s).
+- [ ] Runtime completo hablando por micrófono (respuesta hablada, interrupción, salida) y
+      latencia end-to-end anotada.
+- [ ] F5 opcional: barge-in por voz con cancelación de eco (o proveedor speech-to-speech).
+
+Mediciones de etapa (esta máquina, 2026-12-06, CPU 4 hilos; ver el plan):
+
+| Etapa | Medición |
+|---|---|
+| Silencio de endpointing (modo voz) | 850 ms (decisión de producto) |
+| STT `whisper-cli` + `ggml-tiny`, clip de ~4 s | 480-510 ms |
+| TTS Piper `carlfm` int8, frase de ~4 s | 370 ms |
+| TTS Kokoro int8 (Dora), frase de ~4 s | ~1.9-2.5 s |
+| Presupuesto a primer audio (LLM ~1.5 s a la primera frase) | ~3.3 s con Piper; ~4.7 s con Kokoro |
+
+Criterios de aceptación (del plan):
+
+- [x] Entrar al modo inicia la conversación sin pulsar nada más.
+- [x] No se muestra el chat: sólo gatito, estado y subtítulo de una línea.
+- [x] Boca y orejas siguen el audio real; el ánimo cambia con el contenido y no parpadea.
+- [x] Interrumpir corta la voz; Salir libera micrófono y altavoz.
+- [ ] Verificación de runtime completa con voz del usuario.
+
 ### 0.6 Imágenes en el chat (P4)
 
 **Estado:** IMPLEMENTADO (2026-12-04) — 511 tests en verde y verificado en la app con

@@ -1,5 +1,27 @@
 # Registro de Cambios - FunshiEngineAI
 
+## v0.21.0 (2026-12-06) — P7: modo voz dedicado con gatito
+
+### ✨ Nuevas Características
+- **Modo voz** en la barra lateral: pantalla aparte que **no muestra el chat**. Al entrar
+  arranca solo y alterna escuchar (VAD 850 ms) y hablar sin tocar nada más.
+- **Gatito kawaii dibujado con Canvas** que respira, parpadea y mueve la cola; la **boca y las
+  orejas siguen el nivel real** del micrófono y del altavoz (`AudioLevelSource`), con anillos
+  al escuchar y puntos al pensar. Ánimos por reglas con histéresis de 2,5 s (feliz, curiosa,
+  pensativa, triste, neutra) según la pregunta y la respuesta.
+- **Subtítulos de una línea** (lo entendido y la frase que suena) con toggle, **Interrumpir**
+  con botón o Esc (sin salir del modo) y **Salir** que libera micrófono y altavoz. Lo dicho y
+  lo respondido queda en el chat activo.
+- **Latencia percibida**: si el modelo tarda más de 1,2 s suena una muletilla cacheada; la
+  pantalla mide el primer audio de cada turno y avisa cuando la voz es Kokoro (~5 s) ofreciendo
+  Piper en Modelos → Voces.
+
+### 🔧 Cambios
+- `Screen.VOICE`, `VozFase` y `GatitoAnimo` en `UiState`; bucle `startVoiceMode`/`stopVoiceMode`
+  en `ChatVoice` sobre `send()` con TTS obligatorio (fail-fast con guía a Ajustes y Modelos).
+  El dictado y el chat por voz de V1 quedan igual; el endpointing de 850 ms se aplica sólo a
+  este modo. No cambia `configVersion` ni la configuración guardada.
+
 ## v0.20.0 (2026-12-05) — P5: voces neuronales locales (sherpa-onnx)
 
 ### ✨ Nuevas Características

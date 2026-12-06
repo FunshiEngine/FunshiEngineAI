@@ -137,7 +137,7 @@ El módulo **no depende de ktor**: el HTTP es el `HttpClient` del JDK, igual que
 | `app.core` | Tipos compartidos: `UiState.kt` (`Screen`, `UiMessage`, `UiToolCall`, `UiProgress`), `ChatTree.kt` (`ChatNode`, `ChatRow`, `ChatTree`), `ModelKinds.kt` (`ModelCatalogKind` y qué repos/modelos son de voz) |
 | `app.ui` | Render de contenido: `Markdown.kt` (parser + `MarkdownText`), `CodeBlock.kt` (resaltado, copiar, guardar), `MathRender.kt` (F5: TeX → imagen con JLaTeXMath), `Scrollbar.kt` (scrollbar con el color del tema y control por teclado) |
 | `app.chat` | La pantalla de chat: `ChatViewModel` + áreas, `ChatCommands`, `ChatMessages`, `ChatPane` (cabecera, mensajes centrados, estado vacío), `MessageBubble`, `ToolCallCard`, `ComposerBar`, `ChatScrollbarAdapter`, `LoadingPane`, `ChatTools` (F7), `ChatVoice` + `VoiceBar` (V1), `ChatVoiceModels` (V2) |
-| `app.screens` | `ModelsScreen` (catálogos de texto y de voz), `ApisScreen`, `SettingsPane`, `SettingsComponents`, `ToolsSettings` (F7), `VoiceSettings` (V1) |
+| `app.screens` | `ModelsScreen` (catálogos de texto y de voz), `ApisScreen`, `SettingsPane`, `SettingsComponents`, `ToolsSettings` (F7), `VoiceSettings` (V1), `VoiceModePane` + `GatitoAvatar` (P7) |
 
 ---
 
@@ -708,9 +708,35 @@ hablante dentro de Kokoro, velocidad e hilos). Cada respuesta del asistente mues
 **"Leer en voz alta"**; el chat por voz usa el mismo `LectorEnVoz` cuando `speakAnswers` está
 encendido.
 
+### Modo voz dedicado con gatito (P7)
+
+`Screen.VOICE` es una pantalla propia: al entrar arranca la conversación sola
+(`startVoiceMode`) y al salir se liberan micrófono y altavoz (`stopVoiceMode`). El chat no se
+muestra; la conversación se guarda igual en el chat activo.
+
+| Pieza | Dónde | Qué hace |
+|-------|-------|----------|
+| `startVoiceMode` / `stopVoiceMode` / `interrumpirVoz` | `app.chat.ChatVoice` | Bucle `escuchar → pensar → hablar` sobre `send()`; endpointing de 850 ms sólo en este modo (`ajustesModoVoz`), TTS obligatorio (fail-fast), lectura por frases y corte sin salir. |
+| `VozFase` / `GatitoAnimo` | `app.core.UiState` | Estados de sesión (no persistidos): INACTIVA, ESCUCHANDO, PENSANDO, HABLANDO, ERROR; seis ánimos. |
+| `GatitoAvatar` | `app.screens` | Canvas puro (sin assets): respira, parpadea, mueve la cola; orejas y boca siguen el nivel de audio; ojos y boca por ánimo. |
+| `VozAnimo.kt` | `app.chat` | `animoDe()` por reglas (error, pregunta, disculpa, entusiasmo, pensar) e `animoConHisteresis()` de 2,5 s. Determinista y testeado. |
+| `AudioLevelSource` | `voice-api` | Contrato opcional: `JdkMicrophoneCapture` y `JdkAudioPlayback` exponen el RMS del último bloque; `VoiceSession.nivel()` y `LectorEnVoz.nivel()` lo publican (o -1 si no hay dato). El ViewModel lo sondea a ~30 Hz. |
+
+Latencia percibida: la muletilla "Mmm, dejame ver." se sintetiza una vez al entrar y se
+reproduce si el LLM no empezó a responder en 1,2 s; la pantalla muestra el tiempo hasta el
+**primer audio del turno**. Con la voz Kokoro se avisa (~5 s) y se ofrece cambiar a Piper
+(~3 s). El modo es **semidúplex** a propósito: el micrófono se cierra mientras suena la
+respuesta. El barge-in por voz (micrófono abierto con cancelación de eco) queda como fase
+opcional fuera de P7.
+
+En la UI: destino **Modo voz** en la barra lateral, subtítulos de una línea (toggle, sin
+persistir), **Interrumpir** (botón o Esc) y **Salir**.
+
 ### Dónde se ve
 
 - **Micrófono** en el redactor (`ComposerBar`) y barra de estado de voz (`VoiceBar`).
+- **Modo voz** (`VoiceModePane`): pantalla dedicada con el gatito, subtítulos, Interrumpir y
+  Salir.
 - Comandos `/voz`, `/dictar` y `/voz-off`.
 - **Ajustes → Voz** (`VoiceSettings`): motores, URL, clave, modelo, voz, velocidad,
   formato de captura, umbral de silencio, topes, y el estado del binario y del modelo
