@@ -5,11 +5,11 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.ClosedCaption
-import androidx.compose.material.icons.outlined.Logout
 import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.*
@@ -54,7 +54,11 @@ fun VoiceModePane(vm: ChatViewModel) {
     LaunchedEffect(Unit) {
         vm.startVoiceMode()
         delay(60)
-        runCatching { foco.requestFocus() }
+        try {
+            foco.requestFocus()
+        } catch (_: IllegalStateException) {
+            // Si el foco llega tarde, el botón Interrumpir sigue disponible.
+        }
     }
     DisposableEffect(Unit) {
         onDispose { vm.stopVoiceMode() }
@@ -79,7 +83,7 @@ fun VoiceModePane(vm: ChatViewModel) {
             Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Cabecera(vm, subtitulos) { subtitulos = !subtitulos }
+            Cabecera(subtitulos) { subtitulos = !subtitulos }
             if (vozLenta(vm)) AvisoVozLenta(vm)
             Spacer(Modifier.weight(0.7f))
             if (fase == VozFase.ERROR) {
@@ -104,7 +108,7 @@ fun VoiceModePane(vm: ChatViewModel) {
 }
 
 @Composable
-private fun Cabecera(vm: ChatViewModel, subtitulos: Boolean, alternarSubtitulos: () -> Unit) {
+private fun Cabecera(subtitulos: Boolean, alternarSubtitulos: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Outlined.RecordVoiceOver, null, Modifier.size(20.dp), tint = cs.onSurfaceVariant)
@@ -124,10 +128,6 @@ private fun Cabecera(vm: ChatViewModel, subtitulos: Boolean, alternarSubtitulos:
                 tint = if (subtitulos) cs.primary else cs.onSurfaceVariant,
             )
         }
-        TextButton(onClick = {
-            vm.stopVoiceMode()
-            vm.go(Screen.CHAT)
-        }) { Text("Salir") }
     }
 }
 
@@ -167,7 +167,7 @@ private fun Estado(vm: ChatViewModel, fase: VozFase) {
         fase = fase,
         animo = vm.vozAnimo,
         nivel = vm.vozNivel,
-        modifier = Modifier.size(300.dp),
+        modifier = Modifier.size(360.dp),
     )
     Spacer(Modifier.height(10.dp))
     Text(textoFase(fase), style = MaterialTheme.typography.headlineSmall, color = cs.onSurface)
@@ -253,7 +253,7 @@ private fun Controles(vm: ChatViewModel, fase: VozFase) {
             modifier = Modifier.height(48.dp),
             shape = RoundedCornerShape(14.dp),
         ) {
-            Icon(Icons.Outlined.Logout, null, Modifier.size(18.dp))
+            Icon(Icons.AutoMirrored.Outlined.Logout, null, Modifier.size(18.dp))
             Spacer(Modifier.width(10.dp))
             Text("Salir")
         }
