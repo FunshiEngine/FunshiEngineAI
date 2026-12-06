@@ -346,6 +346,9 @@ class ChatViewModel {
     var vozAnimo by mutableStateOf(GatitoAnimo.NEUTRA)
         internal set
 
+    /** Cuándo cambió el ánimo por última vez (histéresis, ms epoch). */
+    internal var vozAnimoDesdeMs: Long = 0L
+
     /** Nivel de audio 0..1 (micrófono al escuchar, salida al hablar). */
     var vozNivel by mutableStateOf(0f)
         internal set

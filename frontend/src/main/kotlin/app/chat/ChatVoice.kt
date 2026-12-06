@@ -249,6 +249,8 @@ internal fun ChatViewModel.startVoiceMode() {
     vozModoActivo = true
     vozFase = VozFase.ESCUCHANDO
     vozAnimo = GatitoAnimo.NEUTRA
+    // El primer ánimo del turno puede entrar enseguida.
+    vozAnimoDesdeMs = 0L
     vozNivel = 0f
     vozSubtituloUsuario = ""
     vozSubtituloGatito = ""
@@ -274,6 +276,7 @@ internal fun ChatViewModel.startVoiceMode() {
         try {
             while (vozModoActivo && isActive) {
                 vozFase = VozFase.ESCUCHANDO
+                aplicarAnimo(animoDe(VozFase.ESCUCHANDO, "", ""))
                 vozSubtituloGatito = ""
                 vozNivel = 0f
                 voiceListening = true
@@ -291,9 +294,11 @@ internal fun ChatViewModel.startVoiceMode() {
                 vozSubtituloUsuario = text
                 voiceTranscript = text
                 vozFase = VozFase.PENSANDO
+                aplicarAnimo(animoDe(VozFase.PENSANDO, text, ""))
                 val answer = askAndWaitForAnswer(text)
                 if (answer.isBlank()) continue
                 vozFase = VozFase.HABLANDO
+                aplicarAnimo(animoDe(VozFase.HABLANDO, text, answer))
                 voiceSpeaking = true
                 val lectura = launch {
                     lector.leer(textForSpeech(answer)) { _, _, frase ->
@@ -314,6 +319,7 @@ internal fun ChatViewModel.startVoiceMode() {
         } catch (e: Exception) {
             voiceError = friendly(e)
             vozFase = VozFase.ERROR
+            aplicarAnimo(GatitoAnimo.TRISTE, forzar = true)
         } finally {
             vozNivelJob?.cancel()
             vozNivelJob = null
@@ -345,6 +351,7 @@ internal fun ChatViewModel.stopVoiceMode() {
     vozNivel = 0f
     vozSubtituloGatito = ""
     vozFase = VozFase.INACTIVA
+    aplicarAnimo(GatitoAnimo.NEUTRA, forzar = true)
     voiceAnswer?.let { pending ->
         voiceAnswer = null
         pending.deferred.complete("")
@@ -371,6 +378,20 @@ internal fun ChatViewModel.reintentarModoVoz() {
     if (vozModoActivo) return
     voiceError = ""
     startVoiceMode()
+}
+
+/** Aplica un ánimo respetando la histéresis (salvo [forzar]). */
+private fun ChatViewModel.aplicarAnimo(nuevo: GatitoAnimo, forzar: Boolean = false) {
+    val ahora = System.currentTimeMillis()
+    val aplicado = if (forzar) {
+        nuevo
+    } else {
+        animoConHisteresis(vozAnimo, nuevo, vozAnimoDesdeMs, ahora)
+    }
+    if (aplicado != vozAnimo) {
+        vozAnimo = aplicado
+        vozAnimoDesdeMs = ahora
+    }
 }
 
 /** Silencio que cierra la frase en el modo voz (ms). */
