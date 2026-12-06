@@ -24,6 +24,7 @@ import app.chat.setSidebarCollapsed
 import app.core.Screen
 import app.screens.ApisPane
 import app.screens.AssetsPane
+import app.screens.McpPane
 import app.screens.ModelsPane
 import app.screens.SettingsPane
 import app.screens.VoiceModePane
@@ -88,6 +89,7 @@ fun AppShell(vm: ChatViewModel, shell: ShellUi) {
                     when (vm.screen) {
                         Screen.MODELS -> ModelsPane(vm)
                         Screen.APIS -> ApisPane(vm)
+                        Screen.MCP -> McpPane(vm)
                         Screen.SETTINGS -> SettingsPane(vm)
                         Screen.LOADING -> LoadingPane(vm)
                         Screen.CHAT, Screen.VOICE, Screen.UML, Screen.ASSETS -> Unit

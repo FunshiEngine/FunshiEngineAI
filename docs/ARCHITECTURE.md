@@ -154,7 +154,7 @@ ktor ni del backend, y se testea headless.
 | `app.ui` | Render de contenido: `Markdown.kt` (parser + `MarkdownText`), `CodeBlock.kt` (resaltado, copiar, guardar y **Abrir en UML** en bloques mermaid/plantuml), `MathRender.kt` (F5: TeX → imagen con JLaTeXMath), `Scrollbar.kt` (scrollbar con el color del tema y control por teclado) |
 | `app/chat` | La pantalla de chat: `ChatViewModel` + áreas, `ChatCommands`, `ChatMessages`, `ChatPane` (cabecera, mensajes centrados, estado vacío), `ModelSelector` (cambio rápido de modelo), `MessageBubble`, `ToolCallCard`, `ComposerBar`, `ChatScrollbarAdapter`, `LoadingPane`, `ChatTools` (F7), `ChatVoice` + `VoiceBar` (V1), `ChatVoiceModels` (V2), `ChatUml` (P10: abre un bloque en la pantalla UML) |
 | `app.uml` | Pantalla de diagramas (P10): `UmlState` (texto, plantillas, abrir/guardar/descargar, generar/corregir con IA), `UmlScreen` (barra, editor y vista previa), `UmlPreview` (pintor de la `Escena`, zoom y `renderPng` con `renderComposeScene` + Skia) |
-| `app.screens` | `ModelsScreen` (catálogos de texto y de voz), `ApisScreen`, `SettingsPane`, `SettingsComponents`, `ToolsSettings` (F7), `VoiceSettings` (V1), `VoiceModePane` + `GatitoAvatar` (P7), `AssetsScreen` (P10: placeholder) |
+| `app.screens` | `ModelsScreen` (catálogos de texto y de voz), `ApisScreen`, `McpScreen` (P11: conexiones MCP), `SettingsPane`, `SettingsComponents`, `ToolsSettings` (F7), `VoiceSettings` (V1), `VoiceModePane` + `GatitoAvatar` (P7), `AssetsScreen` (P10: placeholder) |
 
 ---
 
@@ -546,8 +546,12 @@ Detalles que importan:
 
 ### Dónde se ve
 
+- **Pantalla MCP** (barra lateral, arriba de Ajustes) — declarar, editar,
+  habilitar y quitar servidores, lanzar la conexión y ver el estado de cada uno
+  y las herramientas descubiertas. Al abrirla reconecta; el botón permite
+  reintentar. Los refrescos corren en `Dispatchers.IO` y se serializan con un
+  mutex, y el estado (`mcpEstados`, `mcpConectando`) es reactivo.
 - `/mcp` — estado de los servidores y cuántas tools MCP hay registradas.
-- **Ajustes → Herramientas** — declarar, editar, habilitar y quitar servidores.
 - La sección `mcp` de `app-config.json`.
 
 ---
@@ -949,7 +953,8 @@ Archivo: `<app-home>/config/app-config.json`
 - La sección `mcp` declara los servidores MCP (id, nombre, transporte, comando/args/env o URL,
   habilitado) y el timeout de las peticiones (`mcp.timeoutMs`). Con transporte **stdio** el
   servidor se lanza como proceso y se le habla MCP; con `http` el estado lo dice: todavía no está
-  implementado (el estado se muestra con `/mcp`).
+  implementado. Se administra en la **pantalla MCP** (barra lateral) y el estado también se ve
+  con `/mcp`.
 - La sección `voice` declara los motores de dictado y locución, el formato de captura y los
   topes de tiempo (`voice.capture.*`, `voice.maxSpeakChars`). Si la URL o la clave de voz
   quedan vacías, `AppConfig.resolvedVoice()` **hereda** las del motor de inferencia activo.
@@ -1050,6 +1055,7 @@ falta un motor externo (whisper.cpp, motor de voz del sistema).
 | `app/uml/UmlPreview.kt` | Pintor Compose de la `Escena` (cajas, textos, aristas con puntas UML, marcos, notas, líneas de vida), colores del tema y `renderPng` (2x, paleta clara) con `renderComposeScene` + Skia |
 | `app/chat/ChatUml.kt` | "Abrir en UML": detecta mermaid/plantuml en un bloque, convierte PlantUML si hace falta y navega con el código cargado |
 | `app/screens/AssetsScreen.kt` | **Assets**: placeholder estático ("en preparación"); no toca config ni persiste nada |
+| `app/screens/McpScreen.kt` | **MCP** (arriba de Ajustes): resumen de conexión, conectar todos, timeout y una tarjeta por servidor con estado, interruptor, declaración editable, herramientas descubiertas y listado de argumentos (uno por línea) |
 | `app/screens/ModelsScreen.kt` | Catálogo de modelos: descargar/activar, agregar repo de HF |
 | `app/screens/ApisScreen.kt` | Motor: LOCAL/REMOTE, colección de APIs, prueba de conexión, docs por API |
 | `app/screens/SettingsPane.kt` | Tema claro/oscuro, color de acento (y la sección de voz) |

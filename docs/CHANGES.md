@@ -1,5 +1,31 @@
 # Registro de Cambios - FunshiEngineAI
 
+## v0.23.0 (2026-12-06) — Pantalla MCP
+
+### ✨ Nuevas Características
+- **Pantalla MCP** en la barra lateral, entre *Motor y proveedores* y *Ajustes*: resumen de
+  conexión (conectados / declarados / herramientas), **Conectar todos** con indicador de
+  progreso y el timeout de las peticiones.
+- **Una tarjeta por servidor**: estado (conectado, error, deshabilitado), interruptor,
+  id/nombre, transporte stdio/http, comando, **argumentos (uno por línea)**, URL, las
+  herramientas descubiertas y Guardar/Quitar. Al abrir la pantalla se reconecta sola.
+- El estado de los servidores es **reactivo** (`mcpEstados`, `mcpConectando`): el handshake
+  corre en `Dispatchers.IO` y los refrescos se serializan con un mutex, así una edición no
+  abre dos juegos de conexiones.
+
+### 🔧 Cambios
+- **Ajustes → Herramientas** deja un puntero a la pantalla MCP: el editor de servidores no se
+  duplica. `/mcp` también apunta ahí.
+- `Screen.MCP` + ruta en `AppShell` + destino en la barra lateral.
+- Sin bumps de `CURRENT_CONFIG_VERSION`: sólo UI y estado en memoria (el parseo de argumentos
+  es puro y tiene tests).
+- 616 tests verdes (3 nuevos de argumentos MCP).
+
+### 🔎 Verificado
+- En runtime: la entrada MCP aparece arriba de Ajustes; agregar un servidor muestra su tarjeta
+  con el problema ("Falta el comando"); guardar con `/bin/false` devuelve el error del handshake
+  en la tarjeta ("Stream closed"), y quitarlo limpia la config.
+
 ## v0.22.0 (2026-12-06) — Pantalla UML y Assets
 
 ### ✨ Nuevas Características

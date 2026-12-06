@@ -19,6 +19,7 @@ import app.core.UiToolCall
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
 import llm.api.OpenAiCompatibleGateway
 import llm.catalog.HfGgufFile
 import llm.catalog.HfRepoHit
@@ -44,6 +45,7 @@ import rag.config.ColorProfile
 import rag.engine.RagEngine
 import rag.mcp.DefaultMcpConnector
 import rag.mcp.McpManager
+import rag.mcp.McpServerStatus
 import rag.retrieval.KnowledgeBase
 import rag.store.ChatStore
 import rag.store.StoredMessage
@@ -105,6 +107,13 @@ class ChatViewModel {
     internal val tools = ToolRegistry()
     /** Servidores MCP (F7/F8): estado y herramientas descubiertas. */
     internal var mcp = McpManager(DefaultMcpConnector(config.mcp.timeoutMs), config.mcp.servers)
+    /** Estado por servidor para la pantalla MCP (reactivo). */
+    var mcpEstados by mutableStateOf(listOf<McpServerStatus>())
+    /** ¿Hay una conexión MCP en curso? */
+    var mcpConectando by mutableStateOf(false)
+    /** Serializa los refrescos: dos reconexiones a la vez abrirían servidores de más. */
+    internal val mcpMutex = Mutex()
+    internal var mcpPendientes = 0
     /**
      * Voz (V1): elige los motores de dictado y locución según la config.
      * La config se lee en cada llamada (lambda), como en `LlmService`.
@@ -476,6 +485,7 @@ class ChatViewModel {
         error = ""
         testResult = ""
         screen = target
+        if (target == Screen.MCP) refreshMcpTools()
         if (target == Screen.MODELS || target == Screen.APIS || target == Screen.SETTINGS) refreshLists()
     }
 

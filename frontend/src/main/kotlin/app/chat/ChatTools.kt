@@ -1,6 +1,11 @@
 package app.chat
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.withLock
 import rag.agent.Tool
 import rag.agent.ToolOrigin
 import rag.agent.tools.CreateFileTool
@@ -51,13 +56,37 @@ internal fun ChatViewModel.rebuildLocalTools() {
  *
  * El transporte implementado es **stdio** (F8): el servidor se lanza como
  * proceso hijo y se le habla JSON-RPC. Un servidor que falla no impide que
- * los demás funcionen: su error queda en el estado (`/mcp`).
+ * los demás funcionen: su error queda en el estado (pantalla MCP y `/mcp`).
+ *
+ * El handshake corre en [Dispatchers.IO] y los refrescos se serializan: cada
+ * edición de la config dispara uno y no pueden solaparse.
  */
-internal suspend fun ChatViewModel.refreshMcpTools() {
-    mcp.close()
-    mcp = McpManager(DefaultMcpConnector(config.mcp.timeoutMs), config.mcp.servers)
-    val encontradas = mcp.refresh()
-    tools.replaceOrigin(ToolOrigin.MCP, encontradas)
+internal fun ChatViewModel.refreshMcpTools() {
+    mcpPendientes++
+    mcpConectando = true
+    scope.launch {
+        try {
+            mcpMutex.withLock {
+                val manager = McpManager(DefaultMcpConnector(config.mcp.timeoutMs), config.mcp.servers)
+                val anterior = mcp
+                mcp = manager
+                try {
+                    val encontradas = withContext(Dispatchers.IO) { manager.refresh() }
+                    tools.replaceOrigin(ToolOrigin.MCP, encontradas)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    tools.replaceOrigin(ToolOrigin.MCP, emptyList())
+                } finally {
+                    mcpEstados = manager.statuses()
+                    runCatching { withContext(NonCancellable) { anterior.close() } }
+                }
+            }
+        } finally {
+            mcpPendientes--
+            mcpConectando = mcpPendientes > 0
+        }
+    }
 }
 
 /** Estado de los servidores MCP, en texto (para el comando `/mcp`). */
@@ -65,7 +94,7 @@ internal fun ChatViewModel.mcpStatusText(): String {
     val declarados = config.mcp.servers
     if (declarados.isEmpty()) {
         return "No hay servidores MCP declarados.\n\n" +
-            "Se declaran en **Ajustes → Herramientas** (sección `mcp` de la config). " +
+            "Se declaran en la pantalla **MCP** (barra lateral). " +
             "Las herramientas MCP piden permiso aparte (`/permitir-mcp`)."
     }
     val estados = mcp.statuses()
@@ -84,6 +113,13 @@ internal fun ChatViewModel.mcpStatusText(): String {
         "\n\nHerramientas MCP registradas: $total. " +
         "Para usarlas hay que conceder el permiso MCP en el chat (`/permitir-mcp`)."
 }
+
+/** Argumentos de un servidor MCP editados como texto: uno por línea. */
+internal fun parseMcpArgs(texto: String): List<String> =
+    texto.lines().map { it.trim() }.filter { it.isNotEmpty() }
+
+/** Texto editable de los argumentos (inverso de [parseMcpArgs]). */
+internal fun mcpArgsText(args: List<String>): String = args.joinToString("\n")
 
 /* ---------------------------------------------------------------------------
  * Ajustes de las herramientas (pantalla Ajustes → Herramientas).

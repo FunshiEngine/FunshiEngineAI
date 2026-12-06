@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CreateNewFolder
+import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.RecordVoiceOver
@@ -196,6 +197,7 @@ private val NAVEGACION = listOf(
     Destino(Screen.ASSETS, "Assets", Icons.Outlined.Widgets),
     Destino(Screen.MODELS, "Modelos", Icons.Outlined.Inventory2),
     Destino(Screen.APIS, "Motor y proveedores", Icons.Outlined.Key),
+    Destino(Screen.MCP, "MCP", Icons.Outlined.Hub),
     Destino(Screen.SETTINGS, "Ajustes", Icons.Outlined.Settings),
 )
 
