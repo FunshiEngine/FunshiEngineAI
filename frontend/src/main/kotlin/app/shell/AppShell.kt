@@ -25,6 +25,7 @@ import app.core.Screen
 import app.screens.ApisPane
 import app.screens.ModelsPane
 import app.screens.SettingsPane
+import app.screens.VoiceModePane
 
 /** Estado de la ventana que no es del ViewModel: el foco del buscador. */
 class ShellUi {
@@ -76,13 +77,14 @@ fun AppShell(vm: ChatViewModel, shell: ShellUi) {
             }
             when (vm.screen) {
                 Screen.CHAT -> ChatPane(vm)
+                Screen.VOICE -> VoiceModePane(vm)
                 else -> Box(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp)) {
                     when (vm.screen) {
                         Screen.MODELS -> ModelsPane(vm)
                         Screen.APIS -> ApisPane(vm)
                         Screen.SETTINGS -> SettingsPane(vm)
                         Screen.LOADING -> LoadingPane(vm)
-                        Screen.CHAT -> Unit
+                        Screen.CHAT, Screen.VOICE -> Unit
                     }
                 }
             }

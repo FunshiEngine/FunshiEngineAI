@@ -6,8 +6,10 @@ import androidx.compose.runtime.setValue
 import app.core.ChatNode
 import app.core.ChatRow
 import app.core.ChatTree
+import app.core.GatitoAnimo
 import app.core.ModelCatalogKind
 import app.core.Screen
+import app.core.VozFase
 import app.core.UiAttachment
 import app.core.UiCitation
 import app.core.UiDocsFile
@@ -326,6 +328,41 @@ class ChatViewModel {
 
     /** Corrutina del dictado o del chat por voz. */
     internal var voiceJob: Job? = null
+
+    // ---- modo voz (P7) ----
+    //
+    // Todo vive sólo en memoria: el modo no tiene preferencias persistidas
+    // (config v11 queda para cuando haga falta).
+
+    /** El modo voz dedicado está abierto y con el bucle en marcha. */
+    var vozModoActivo by mutableStateOf(false)
+        internal set
+
+    /** Fase visible (escuchando, pensando, hablando, error). */
+    var vozFase by mutableStateOf(VozFase.INACTIVA)
+        internal set
+
+    /** Ánimo del gatito (reglas locales sobre el texto). */
+    var vozAnimo by mutableStateOf(GatitoAnimo.NEUTRA)
+        internal set
+
+    /** Nivel de audio 0..1 (micrófono al escuchar, salida al hablar). */
+    var vozNivel by mutableStateOf(0f)
+        internal set
+
+    /** Lo que se entendió del usuario (subtítulo de una línea). */
+    var vozSubtituloUsuario by mutableStateOf("")
+        internal set
+
+    /** Frase que está sonando (subtítulo de una línea). */
+    var vozSubtituloGatito by mutableStateOf("")
+        internal set
+
+    /** Lectura del turno actual: se cancela sola al interrumpir. */
+    internal var vozLecturaJob: Job? = null
+
+    /** Lector en curso del modo (para cortar el audio, no sólo la corrutina). */
+    internal var vozLector: LectorEnVoz? = null
 
     /**
      * Respuesta que el chat por voz está esperando.

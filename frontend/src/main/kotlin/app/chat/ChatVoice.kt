@@ -6,11 +6,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
+import app.core.GatitoAnimo
+import app.core.VozFase
 import voice.audio.JdkAudioPlayback
 import voice.audio.JdkMicrophoneCapture
 import voice.config.SttProvider
 import voice.config.TtsProvider
 import voice.error.VoiceException
+import voice.session.LectorEnVoz
 import voice.session.VoiceSession
 
 /**
@@ -37,7 +40,10 @@ import voice.session.VoiceSession
  * motor de dictado o si la configuración está incompleta: mejor un mensaje
  * claro que un micrófono que no transcribe nada.
  */
-internal fun ChatViewModel.buildVoiceSession(): VoiceSession? {
+internal fun ChatViewModel.buildVoiceSession(
+    requiereLocucion: Boolean = false,
+    ajustes: voice.config.CaptureConfig? = null,
+): VoiceSession? {
     val cfg = config.resolvedVoice(llmService.credentials)
     if (!cfg.enabled) {
         voiceError = "La voz está apagada. Activala en Ajustes → Voz."
@@ -60,15 +66,23 @@ internal fun ChatViewModel.buildVoiceSession(): VoiceSession? {
     }
     val tts = try {
         voiceService.textToSpeech()
-    } catch (_: VoiceException) {
+    } catch (e: VoiceException) {
+        if (requiereLocucion) {
+            voiceError = e.message
+            return null
+        }
         null // Sin locución el chat por voz igual funciona (responde por texto).
+    }
+    if (requiereLocucion && tts == null) {
+        voiceError = "El modo voz necesita locución: elegí una voz en Modelos → Voces o un motor en Ajustes → Voz."
+        return null
     }
     return VoiceSession(
         capture = JdkMicrophoneCapture(),
         stt = stt,
         playback = JdkAudioPlayback(),
         tts = tts,
-        settings = cfg.capture,
+        settings = ajustes ?: cfg.capture,
     )
 }
 
@@ -85,6 +99,10 @@ internal fun ChatViewModel.toggleDictation() {
     }
     if (voiceActive) {
         voiceError = "El chat por voz está activo: termínalo antes de dictar."
+        return
+    }
+    if (vozModoActivo) {
+        voiceError = "El modo voz está activo: salí de él antes de dictar."
         return
     }
     val session = buildVoiceSession() ?: return
@@ -128,7 +146,7 @@ internal fun ChatViewModel.stopDictation() {
  * modelo (el clásico problema de la realimentación).
  */
 internal fun ChatViewModel.startVoiceChat() {
-    if (voiceActive) return
+    if (voiceActive || vozModoActivo) return
     val session = buildVoiceSession() ?: return
     voiceError = ""
     voiceActive = true
@@ -189,6 +207,160 @@ internal fun ChatViewModel.stopVoiceChat() {
         pending.deferred.complete("")
     }
 }
+
+/* ---------------------------------------------------------------------------
+ * Modo voz (P7): pantalla dedicada, sin chat visible.
+ * ------------------------------------------------------------------------- */
+
+/**
+ * Arranca el modo voz: `escuchar → pensar → hablar`, solo y en bucle.
+ *
+ * La conversación pasa por el mismo `send()` que el chat de texto (RAG,
+ * herramientas, permisos y persistencia incluidos); lo único distinto es que
+ * no se muestra como chat y que la locución es obligatoria: sin voz no hay
+ * modo voz.
+ */
+internal fun ChatViewModel.startVoiceMode() {
+    if (vozModoActivo) return
+    if (voiceActive) stopVoiceChat()
+    // Endpointing corto sólo en este modo: al callarse, se responde enseguida.
+    val ajustes = config.voice.capture.copy(
+        silenceTimeoutMs = MODO_SILENCIO_MS,
+        minRecordingMs = MODO_VOZ_MINIMA_MS,
+        maxRecordingMs = MODO_TOPE_MS,
+    )
+    val session = buildVoiceSession(requiereLocucion = true, ajustes = ajustes)
+    if (session == null) {
+        vozFase = VozFase.ERROR
+        return
+    }
+    val tts = try {
+        voiceService.textToSpeech()
+    } catch (_: VoiceException) {
+        null
+    }
+    if (tts == null) {
+        voiceError = "El modo voz necesita locución: elegí una voz en Modelos → Voces."
+        vozFase = VozFase.ERROR
+        session.stop()
+        return
+    }
+    voiceError = ""
+    vozModoActivo = true
+    vozFase = VozFase.ESCUCHANDO
+    vozAnimo = GatitoAnimo.NEUTRA
+    vozNivel = 0f
+    vozSubtituloUsuario = ""
+    vozSubtituloGatito = ""
+    val lector = LectorEnVoz(tts, JdkAudioPlayback())
+    vozLector = lector
+    voiceJob = scope.launch {
+        try {
+            while (vozModoActivo && isActive) {
+                vozFase = VozFase.ESCUCHANDO
+                vozSubtituloGatito = ""
+                vozNivel = 0f
+                voiceListening = true
+                val listened = session.listen()
+                voiceListening = false
+                val text = when (listened) {
+                    is VoiceSession.ListenResult.Text -> listened.text
+                    is VoiceSession.ListenResult.Silence -> continue
+                    is VoiceSession.ListenResult.Failed -> {
+                        voiceError = listened.error.message
+                        vozFase = VozFase.ERROR
+                        break
+                    }
+                }
+                vozSubtituloUsuario = text
+                voiceTranscript = text
+                vozFase = VozFase.PENSANDO
+                val answer = askAndWaitForAnswer(text)
+                if (answer.isBlank()) continue
+                vozFase = VozFase.HABLANDO
+                voiceSpeaking = true
+                val lectura = launch {
+                    lector.leer(textForSpeech(answer)) { _, _, frase ->
+                        vozSubtituloGatito = frase
+                    }
+                }
+                vozLecturaJob = lectura
+                try {
+                    lectura.join()
+                } finally {
+                    if (vozLecturaJob === lectura) vozLecturaJob = null
+                    voiceSpeaking = false
+                }
+                vozSubtituloGatito = ""
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            voiceError = friendly(e)
+            vozFase = VozFase.ERROR
+        } finally {
+            voiceListening = false
+            voiceSpeaking = false
+            vozNivel = 0f
+            vozSubtituloGatito = ""
+            if (vozLector === lector) vozLector = null
+            lector.detener()
+            session.stop()
+            if (vozFase != VozFase.ERROR) vozFase = VozFase.INACTIVA
+        }
+    }
+}
+
+/** Cierra el modo voz y libera micrófono y altavoz. */
+internal fun ChatViewModel.stopVoiceMode() {
+    vozModoActivo = false
+    vozLecturaJob?.cancel()
+    vozLecturaJob = null
+    vozLector?.detener()
+    vozLector = null
+    voiceJob?.cancel()
+    voiceJob = null
+    voiceListening = false
+    voiceSpeaking = false
+    vozNivel = 0f
+    vozSubtituloGatito = ""
+    vozFase = VozFase.INACTIVA
+    voiceAnswer?.let { pending ->
+        voiceAnswer = null
+        pending.deferred.complete("")
+    }
+}
+
+/**
+ * Interrumpe la locución y vuelve a escuchar **sin salir** del modo.
+ * Sólo tiene sentido mientras el gatito habla.
+ */
+internal fun ChatViewModel.interrumpirVoz() {
+    if (vozFase != VozFase.HABLANDO) return
+    vozLector?.detener()
+    vozLecturaJob?.cancel()
+    vozLecturaJob = null
+    voiceSpeaking = false
+    vozNivel = 0f
+    vozSubtituloGatito = ""
+    vozFase = VozFase.ESCUCHANDO
+}
+
+/** Reintenta el bucle tras un error (sin desmontar la pantalla). */
+internal fun ChatViewModel.reintentarModoVoz() {
+    if (vozModoActivo) return
+    voiceError = ""
+    startVoiceMode()
+}
+
+/** Silencio que cierra la frase en el modo voz (ms). */
+private const val MODO_SILENCIO_MS = 850L
+
+/** Voz mínima para dar la frase por válida en el modo voz (ms). */
+private const val MODO_VOZ_MINIMA_MS = 300L
+
+/** Tope de un turno de voz en el modo voz (ms). */
+private const val MODO_TOPE_MS = 20_000L
 
 /**
  * Respuesta que el chat por voz está esperando.

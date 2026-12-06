@@ -24,9 +24,13 @@ class LectorEnVoz(
 ) {
     /**
      * Lee [markdown] (se limpia antes: sin código ni enlaces).
-     * [alEmpezar] se llama con el número de frase que empieza a sonar.
+     * [alEmpezar] se llama con el número de frase que empieza a sonar y su texto.
      */
-    suspend fun leer(markdown: String, idioma: String = "es", alEmpezar: (Int, Int) -> Unit = { _, _ -> }) = coroutineScope {
+    suspend fun leer(
+        markdown: String,
+        idioma: String = "es",
+        alEmpezar: (Int, Int, String) -> Unit = { _, _, _ -> },
+    ) = coroutineScope {
         val frases = TextoParaVoz.frases(TextoParaVoz.limpiar(markdown, idioma))
         if (frases.isEmpty()) return@coroutineScope
         var siguiente = sintetizar(this, frases[0])
@@ -34,7 +38,7 @@ class LectorEnVoz(
             val clip = siguiente.await()
             // La siguiente se prepara mientras suena esta.
             if (i + 1 < frases.size) siguiente = sintetizar(this, frases[i + 1])
-            alEmpezar(i, frases.size)
+            alEmpezar(i, frases.size, frases[i])
             try {
                 playback.play(clip)
             } catch (e: CancellationException) {

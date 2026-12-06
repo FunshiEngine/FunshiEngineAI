@@ -21,6 +21,7 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.*
@@ -195,6 +196,7 @@ private fun ColumnScope.Colapsada(vm: ChatViewModel, shell: ShellUi) {
 private data class Destino(val screen: Screen, val titulo: String, val icono: ImageVector)
 
 private val NAVEGACION = listOf(
+    Destino(Screen.VOICE, "Modo voz", Icons.Outlined.RecordVoiceOver),
     Destino(Screen.MODELS, "Modelos", Icons.Outlined.Inventory2),
     Destino(Screen.APIS, "Motor y proveedores", Icons.Outlined.Key),
     Destino(Screen.SETTINGS, "Ajustes", Icons.Outlined.Settings),
