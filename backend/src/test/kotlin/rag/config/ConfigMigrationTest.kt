@@ -39,20 +39,25 @@ class ConfigMigrationTest {
     )
 
     @Test
-    fun `la version actual es la 11`() {
-        assertEquals(11, LlmConfig.CURRENT_CONFIG_VERSION)
+    fun `la version actual es la 12`() {
+        assertEquals(12, LlmConfig.CURRENT_CONFIG_VERSION)
     }
 
     @Test
     fun `una config v3 se migra a la actual`() {
         val migrada = configV3().migrated()
-        assertEquals(11, migrada.llm.configVersion)
+        assertEquals(12, migrada.llm.configVersion)
     }
 
     @Test
     fun `una config v4 se migra a la 8`() {
         val migrada = configV4().migrated()
         assertEquals(LlmConfig.CURRENT_CONFIG_VERSION, migrada.llm.configVersion)
+    }
+
+    @Test
+    fun `el aviso de voz lenta entra visible al migrar`() {
+        assertEquals(false, configV4().migrated().voice.tts.avisoKokoroOculto)
     }
 
     @Test

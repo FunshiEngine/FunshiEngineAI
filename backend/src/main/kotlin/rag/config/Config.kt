@@ -224,6 +224,8 @@ Reglas:
      * archivos: por eso [migrate] los mueve antes de guardar la config.
      * v10 → v11: `ui.commandUsage` (contador de comandos del redactor) entra
      * vacío: las sugerencias arrancan en orden alfabético hasta que se usen.
+     * v11 → v12: `voice.tts.avisoKokoroOculto` entra en `false` (el aviso de
+     * voz lenta se sigue mostrando hasta que el usuario lo silencie).
      * v7 → v8: las claves de API salen de la config (`llm.apiKey`, cada
      * `llm.apiPresets[].apiKey`, `voice.stt.apiKey`, `voice.tts.apiKey`) a
      * `config/credentials.json`, una por proveedor ([clavesAMigrar]).
@@ -306,6 +308,8 @@ Reglas:
         // v11: `ui.commandUsage` es nuevo y entra vacío (default del campo):
         // no hay nada que mover ni reseedear, las sugerencias arrancan
         // alfabéticas hasta que el usuario use comandos.
+        // v12: `voice.tts.avisoKokoroOculto` también entra con su default
+        // (`false` = mostrar el aviso); no hay datos que migrar.
         l = l.copy(configVersion = LlmConfig.CURRENT_CONFIG_VERSION)
         return copy(llm = l, voice = v, rag = r)
     }

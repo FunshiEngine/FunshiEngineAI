@@ -662,6 +662,16 @@ internal fun ChatViewModel.setTtsTimeoutSeconds(seconds: Long) {
     ).save()
 }
 
+/**
+ * Aviso de voz lenta (Kokoro) en Modo voz: [mostrar] = true vuelve a mostrarlo.
+ * Persiste "no volver a mostrar" para que no reaparezca al reentrar.
+ */
+internal fun ChatViewModel.setAvisoVozLenta(mostrar: Boolean) {
+    config = config.copy(
+        voice = config.voice.copy(tts = config.voice.tts.copy(avisoKokoroOculto = !mostrar)),
+    ).save()
+}
+
 /** Tasa de muestreo de la captura. */
 internal fun ChatViewModel.setCaptureSampleRate(rate: Int) {
     config = config.copy(

@@ -106,6 +106,8 @@ data class TtsConfig(
     val sherpaPath: String = "",
     /** Velocidad de las voces de sherpa-onnx (1 = normal). */
     val sherpaVelocidad: Float = 1.0f,
+    /** El usuario pidió no volver a ver el aviso de que Kokoro tarda en arrancar. */
+    val avisoKokoroOculto: Boolean = false,
 )
 
 /** Configuración de la captura de audio. */

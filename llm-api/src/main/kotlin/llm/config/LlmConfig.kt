@@ -255,8 +255,10 @@ data class LlmConfig(
          *    FunshiEngine como fuente por defecto.
          * v11: `ui.commandUsage` (contador de comandos para ordenar las
          *    sugerencias del redactor) entra vacío.
+         * v12: `voice.tts.avisoKokoroOculto`: el aviso de voz lenta se puede
+         *    silenciar para siempre (entra en `false`, o sea, se muestra).
          */
-        const val CURRENT_CONFIG_VERSION = 11
+        const val CURRENT_CONFIG_VERSION = 12
 
         /**
          * Catálogo inicial: el Phi-4-mini (el por defecto) + dos

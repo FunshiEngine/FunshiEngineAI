@@ -1,5 +1,24 @@
 # Registro de Cambios - FunshiEngineAI
 
+## v0.24.0 (2026-12-06) — Aviso de voz lenta persistente
+
+### ✨ Nuevas Características
+- **"No volver a mostrar"** en el aviso de Kokoro/Piper del Modo voz: la elección se guarda en
+  la config (`voice.tts.avisoKokoroOculto`) y el aviso deja de aparecer entre arranques.
+- **Ajustes → Voz** agrega el interruptor "Aviso de voces lentas" para reactivarlo sin editar
+  el JSON.
+
+### 🔧 Cambios
+- La X del aviso sigue ocultándolo sólo hasta salir de la pantalla; la elección permanente es
+  explícita.
+- `CURRENT_CONFIG_VERSION` 11 → 12: campo persistido nuevo; la migración v11 → v12 sólo deja
+  el default (`false` = aviso visible), sin mover datos.
+- 617 tests verdes (1 nuevo: la migración deja el aviso visible).
+
+### 🔎 Verificado
+- En runtime: entrar a Modo voz muestra el aviso; "No volver a mostrar" lo quita, salir y
+  volver a entrar ya no lo muestra, y `app-config.json` queda con `avisoKokoroOculto: true`.
+
 ## v0.23.0 (2026-12-06) — Pantalla MCP
 
 ### ✨ Nuevas Características

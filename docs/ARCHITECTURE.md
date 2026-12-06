@@ -869,7 +869,7 @@ Archivo: `<app-home>/config/app-config.json`
 ```json
 {
   "llm": {
-    "configVersion": 11,
+    "configVersion": 12,
     "mode": "LOCAL",
     "hfRepo": "unsloth/Phi-4-mini-instruct-GGUF",
     "hfFile": "Phi-4-mini-instruct-Q4_K_M.gguf",
@@ -911,7 +911,7 @@ Archivo: `<app-home>/config/app-config.json`
 - Carga: `AppConfig.loadOrCreate()` (crea defaults + system prompt + carpeta docs si es la
   primera vez).
 - Persistencia: `config.save()` atómica (JSON pretty-print).
-- **Migración por `configVersion`**: la versión actual es **11**. v1→v2: se eliminan las APIs
+- **Migración por `configVersion`**: la versión actual es **12**. v1→v2: se eliminan las APIs
   localhost prefijadas. v2→v3: `chatTimeoutMs = 0` (sin límite de
   tiempo por respuesta). v3→v4: se agregan las secciones `tools`, `outputs`, `latex` y `mcp`,
   **con los mismos valores que usaban las constantes del código**: una instalación migrada se
@@ -934,6 +934,8 @@ Archivo: `<app-home>/config/app-config.json`
   las plantillas de código ya no se cortan.
 - v10→v11: `ui.commandUsage` (conteo de comandos para ordenar las sugerencias del redactor)
   entra vacío; nada más cambia.
+- v11→v12: `voice.tts.avisoKokoroOculto` entra en `false` (el aviso de voz lenta se sigue
+  mostrando hasta que el usuario elija "No volver a mostrar"; Ajustes → Voz lo reactiva).
 - **Visión (P4)**: `ChatMessage.images` (data URLs) hace que el gateway mande `content` como
   array `[image_url…, text]`. En el frontend (`ChatImages.kt`) las imágenes se guardan en
   `chats/<chat>/img/<hash>.jpg` y viajan como rutas hasta `sendInternal`, que elige quién las ve

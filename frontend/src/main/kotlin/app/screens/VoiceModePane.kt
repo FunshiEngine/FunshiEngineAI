@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import app.chat.ChatViewModel
 import app.chat.interrumpirVoz
 import app.chat.reintentarModoVoz
+import app.chat.setAvisoVozLenta
 import app.chat.startVoiceMode
 import app.chat.stopVoiceMode
 import app.core.ModelCatalogKind
@@ -51,7 +52,7 @@ import voice.config.TtsProvider
 fun VoiceModePane(vm: ChatViewModel) {
     val cs = MaterialTheme.colorScheme
     var subtitulos by remember { mutableStateOf(true) }
-    var avisoVozLenta by remember { mutableStateOf(true) }
+    var avisoVozLenta by remember { mutableStateOf(!vm.config.voice.tts.avisoKokoroOculto) }
     val foco = remember { FocusRequester() }
     LaunchedEffect(Unit) {
         vm.startVoiceMode()
@@ -87,7 +88,14 @@ fun VoiceModePane(vm: ChatViewModel) {
         ) {
             Cabecera(subtitulos) { subtitulos = !subtitulos }
             if (vozLenta(vm) && avisoVozLenta && vm.vozLatenciaMs == null) {
-                AvisoVozLenta(vm) { avisoVozLenta = false }
+                AvisoVozLenta(
+                    vm = vm,
+                    onCerrar = { avisoVozLenta = false },
+                    onOcultarSiempre = {
+                        vm.setAvisoVozLenta(false)
+                        avisoVozLenta = false
+                    },
+                )
             }
             Spacer(Modifier.weight(0.7f))
             if (fase == VozFase.ERROR) {
@@ -141,7 +149,7 @@ private fun vozLenta(vm: ChatViewModel): Boolean =
         vm.config.voice.tts.sherpaVoz.startsWith("kokoro")
 
 @Composable
-private fun AvisoVozLenta(vm: ChatViewModel, onCerrar: () -> Unit) {
+private fun AvisoVozLenta(vm: ChatViewModel, onCerrar: () -> Unit, onOcultarSiempre: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     Surface(
         Modifier.padding(top = 12.dp).widthIn(max = 720.dp),
@@ -159,6 +167,7 @@ private fun AvisoVozLenta(vm: ChatViewModel, onCerrar: () -> Unit) {
                 vm.stopVoiceMode()
                 vm.abrirCatalogo(ModelCatalogKind.SHERPA)
             }) { Text("Cambiar voz") }
+            TextButton(onClick = onOcultarSiempre) { Text("No volver a mostrar") }
             IconButton(onClick = onCerrar, modifier = Modifier.size(28.dp)) {
                 Icon(Icons.Filled.Close, "Ocultar aviso", Modifier.size(16.dp), tint = cs.onSurfaceVariant)
             }

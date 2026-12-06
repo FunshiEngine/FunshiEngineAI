@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.chat.ChatViewModel
 import app.chat.refreshVocesSherpa
+import app.chat.setAvisoVozLenta
 import app.chat.setCaptureSampleRate
 import app.chat.setMaxRecordingMs
 import app.chat.setMaxSpeakChars
@@ -520,6 +521,25 @@ private fun SherpaTtsSettings(vm: ChatViewModel) {
         value = cfg.tts.timeoutMs / 1000,
         onValue = { vm.setTtsTimeoutSeconds(it) },
     )
+    Spacer(Modifier.height(8.dp))
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Aviso de voces lentas", style = MaterialTheme.typography.bodyMedium)
+            Text(
+                "Recordatorio de que Kokoro tarda ~5 s en arrancar, en Modo voz.",
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Switch(
+            checked = !cfg.tts.avisoKokoroOculto,
+            onCheckedChange = { vm.setAvisoVozLenta(it) },
+        )
+    }
 }
 
 /** Selector de una opción de una lista larga (voz, hablante) con menú. */
