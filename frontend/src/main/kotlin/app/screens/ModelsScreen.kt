@@ -47,19 +47,21 @@ import voice.catalog.VoiceModelEntry
  *  (%, barra, MB) → 3) catálogo con peso y estado → 4) alta manual.
  * Todo con scrollbar vertical propio.
  *
- * Hay **dos catálogos** y no se mezclan:
+ * Hay **tres catálogos** y no se mezclan:
  *
  *  - **Texto**: los `.gguf` de LLM (Phi, Qwen, Llama…). "Usar" cambia el
  *    modelo del motor de inferencia.
  *  - **Voz**: los `.bin` de whisper.cpp para el dictado local. "Usar" cambia
  *    el modelo del dictado y **nunca** el del motor de inferencia.
+ *  - **Voces neuronales**: las de sherpa-onnx, para leer en voz alta. Es un
+ *    catálogo fijo (no hay buscador): [SherpaVocesPane].
  */
 @Composable
 fun ModelsPane(vm: ChatViewModel) {
     val scroll = rememberScrollState()
 
-    /** Qué catálogo se está mirando (texto o voz). */
-    var kind by remember { mutableStateOf(ModelCatalogKind.TEXT) }
+    /** Qué catálogo se está mirando (texto, dictado o locución). */
+    val kind = vm.modelsKind
 
     var query by remember { mutableStateOf("") }
     var searching by remember { mutableStateOf(false) }
@@ -118,295 +120,306 @@ fun ModelsPane(vm: ChatViewModel) {
             // ---------- 0. QUÉ CATÁLOGO ----------
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 KindChip("Modelos de texto (LLM)", kind == ModelCatalogKind.TEXT) {
-                    kind = ModelCatalogKind.TEXT
+                    vm.abrirCatalogo(ModelCatalogKind.TEXT)
                 }
                 KindChip("Modelos de voz (Whisper)", kind == ModelCatalogKind.VOICE) {
-                    kind = ModelCatalogKind.VOICE
+                    vm.abrirCatalogo(ModelCatalogKind.VOICE)
+                }
+                KindChip("Voces para leer (sherpa)", kind == ModelCatalogKind.SHERPA) {
+                    vm.abrirCatalogo(ModelCatalogKind.SHERPA)
                 }
             }
             Text(
-                if (isVoice) {
-                    "Los modelos de voz son para el DICTADO local (whisper.cpp): " +
-                        "transcriben tu voz a texto. No son modelos de chat."
-                } else {
-                    "Los modelos de texto son los que usa el motor de inferencia para " +
-                        "responder. Los de voz están en la otra pestaña."
+                when (kind) {
+                    ModelCatalogKind.SHERPA ->
+                        "Las voces neuronales LEEN en voz alta (locución local, sin internet). " +
+                            "Se eligen en Ajustes → Voz; el dictado (micro→texto) está en la otra pestaña."
+                    ModelCatalogKind.VOICE ->
+                        "Los modelos de voz son para el DICTADO local (whisper.cpp): " +
+                            "transcriben tu voz a texto. No son modelos de chat."
+                    ModelCatalogKind.TEXT ->
+                        "Los modelos de texto son los que usa el motor de inferencia para " +
+                            "responder. Los de voz están en las otras pestañas."
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
-            // ---------- 1. BUSCADOR (parte superior) ----------
-            ElevatedCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(12.dp)) {
-                    Text(
-                        if (isVoice) "Buscar modelos de voz en Hugging Face"
-                        else "Buscar modelos en Hugging Face",
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    Text(
-                        if (isVoice) {
-                            "Buscá \"whisper\" y elegí el archivo ggml-*.bin (son los que " +
-                                "carga whisper.cpp)."
-                        } else {
-                            "Buscá por nombre, tocá un resultado y elegí el archivo .gguf con su peso."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = query,
-                        onValueChange = { query = it },
-                        label = {
-                            Text(
-                                if (isVoice) "Buscar (ej. whisper, whisper.cpp, ggml)"
-                                else "Buscar (ej. phi-4, qwen3, llama-3.2, mistral)"
-                            )
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = {
-                                searching = true
-                                if (isVoice) {
-                                    vm.searchVoiceModels(query) { results = it; searching = false }
-                                } else {
-                                    vm.searchModels(query) { results = it; searching = false }
-                                }
-                            },
-                            enabled = query.isNotBlank() && !searching && listing.isEmpty(),
-                        ) { Text(if (searching) "Buscando…" else "Buscar") }
-                        OutlinedButton(
-                            onClick = { pickRepo(repo) },
-                            enabled = repo.isNotBlank() && repo !in listing,
-                        ) {
-                            Text(
-                                when {
-                                    repo in listing -> "Listando…"
-                                    isVoice -> "Listar modelos del repo"
-                                    else -> "Listar .gguf del repo"
-                                }
-                            )
-                        }
-                    }
-                    if (isVoice) {
-                        Spacer(Modifier.height(6.dp))
+            if (kind == ModelCatalogKind.SHERPA) {
+                SherpaVocesPane(vm)
+            } else {
+                // ---------- 1. BUSCADOR (parte superior) ----------
+                ElevatedCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp)) {
                         Text(
-                            "Repo oficial de whisper.cpp: ${app.chat.VOICE_MODEL_SUGGESTIONS.first()}",
-                            fontSize = 11.sp,
+                            if (isVoice) "Buscar modelos de voz en Hugging Face"
+                            else "Buscar modelos en Hugging Face",
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        Text(
+                            if (isVoice) {
+                                "Buscá \"whisper\" y elegí el archivo ggml-*.bin (son los que " +
+                                    "carga whisper.cpp)."
+                            } else {
+                                "Buscá por nombre, tocá un resultado y elegí el archivo .gguf con su peso."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        OutlinedButton(
-                            onClick = {
-                                repo = app.chat.VOICE_MODEL_SUGGESTIONS.first()
-                                file = ""
-                                pickRepo(repo)
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedTextField(
+                            value = query,
+                            onValueChange = { query = it },
+                            label = {
+                                Text(
+                                    if (isVoice) "Buscar (ej. whisper, whisper.cpp, ggml)"
+                                    else "Buscar (ej. phi-4, qwen3, llama-3.2, mistral)"
+                                )
                             },
-                            enabled = listing.isEmpty(),
-                        ) { Text("Ver los modelos oficiales") }
-                    }
-
-                    if (results.isNotEmpty()) {
-                        Spacer(Modifier.height(10.dp))
-                        Text("Resultados (${results.size})", style = MaterialTheme.typography.labelMedium)
-                        // Cada resultado es un acordeón: varios expandidos a la vez,
-                        // con sus archivos DENTRO del propio resultado.
-                        results.forEach { hit ->
-                            val expanded = hit.id in expandedRepos
-                            Column(Modifier.animateContentSize()) {
-                                Row(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .clickable { pickRepo(hit.id) }
-                                        .padding(vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text(hit.id, fontSize = 13.sp, maxLines = 1)
-                                        if (hit.downloads > 0) {
-                                            Text(
-                                                "${hit.downloads} descargas",
-                                                fontSize = 11.sp,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
-                                        }
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = {
+                                    searching = true
+                                    if (isVoice) {
+                                        vm.searchVoiceModels(query) { results = it; searching = false }
+                                    } else {
+                                        vm.searchModels(query) { results = it; searching = false }
                                     }
-                                    // Etiqueta: así se ve de un vistazo si un repo es
-                                    // de voz (para no usarlo como modelo de chat).
-                                    if (looksLikeVoiceRepo(hit.id)) {
-                                        KindBadge("Voz")
+                                },
+                                enabled = query.isNotBlank() && !searching && listing.isEmpty(),
+                            ) { Text(if (searching) "Buscando…" else "Buscar") }
+                            OutlinedButton(
+                                onClick = { pickRepo(repo) },
+                                enabled = repo.isNotBlank() && repo !in listing,
+                            ) {
+                                Text(
+                                    when {
+                                        repo in listing -> "Listando…"
+                                        isVoice -> "Listar modelos del repo"
+                                        else -> "Listar .gguf del repo"
                                     }
-                                    TextButton(onClick = { pickRepo(hit.id) }) {
-                                        Text(if (expanded) "Ocultar archivos" else "Ver archivos")
-                                    }
-                                }
-                                AnimatedVisibility(expanded) {
-                                    RepoFilesList(
-                                        files = files[hit.id].orEmpty(),
-                                        loading = hit.id in listing,
-                                        selectedFile = if (repo == hit.id) file else null,
-                                        emptyText = if (isVoice) {
-                                            "Sin modelos de voz (ggml-*.bin) en este repo."
-                                        } else {
-                                            "Sin archivos .gguf en este repo."
-                                        },
-                                        onSelect = { f ->
-                                            repo = hit.id
-                                            file = f.name
-                                            if (label.isBlank()) label = f.display
-                                        },
-                                    )
-                                }
+                                )
                             }
                         }
-                    }
-
-                    // Resumen de la selección: NO duplica la lista de archivos
-                    // (esa vive en el acordeón de cada resultado).
-                    if (repo.isNotBlank()) {
-                        Spacer(Modifier.height(8.dp))
-                        Text("Repo elegido: $repo", fontSize = 12.sp, maxLines = 1)
-                        if (file.isNotBlank()) {
-                            Text(
-                                "Archivo: $file",
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                            )
-                        }
-                    }
-                }
-            }
-
-            // ---------- 2. MODELO ACTIVO + PROGRESO ----------
-            OutlinedCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(12.dp)) {
-                    if (isVoice) {
-                        Text(
-                            "Modelo de voz en uso: ${vm.config.voice.stt.whisperModelPath.ifBlank { "(ninguno)" }}",
-                            style = MaterialTheme.typography.titleSmall,
-                        )
-                    } else {
-                        Text(
-                            "Modelo activo: ${vm.activeModelLabel}",
-                            style = MaterialTheme.typography.titleSmall,
-                        )
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    val p = if (isVoice) vm.voiceProgress else vm.progress
-                    if (p != null) {
-                        Text(p.label, fontSize = 12.sp)
-                        Spacer(Modifier.height(6.dp))
-                        if (p.percent != null) {
-                            LinearProgressIndicator(
-                                progress = { p.percent.coerceIn(0, 100) / 100f },
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        } else {
-                            LinearProgressIndicator(Modifier.fillMaxWidth())
-                        }
-                        Spacer(Modifier.height(4.dp))
-                        Text(progressText(p), fontSize = 12.sp)
-                        if (vm.busy) {
+                        if (isVoice) {
                             Spacer(Modifier.height(6.dp))
+                            Text(
+                                "Repo oficial de whisper.cpp: ${app.chat.VOICE_MODEL_SUGGESTIONS.first()}",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                             OutlinedButton(
                                 onClick = {
-                                    if (isVoice) vm.cancelVoiceDownload() else vm.cancelDownload()
-                                }
-                            ) { Text("Cancelar descarga") }
+                                    repo = app.chat.VOICE_MODEL_SUGGESTIONS.first()
+                                    file = ""
+                                    pickRepo(repo)
+                                },
+                                enabled = listing.isEmpty(),
+                            ) { Text("Ver los modelos oficiales") }
                         }
-                    } else {
-                        Text(
-                            vm.status,
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+
+                        if (results.isNotEmpty()) {
+                            Spacer(Modifier.height(10.dp))
+                            Text("Resultados (${results.size})", style = MaterialTheme.typography.labelMedium)
+                            // Cada resultado es un acordeón: varios expandidos a la vez,
+                            // con sus archivos DENTRO del propio resultado.
+                            results.forEach { hit ->
+                                val expanded = hit.id in expandedRepos
+                                Column(Modifier.animateContentSize()) {
+                                    Row(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .clickable { pickRepo(hit.id) }
+                                            .padding(vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text(hit.id, fontSize = 13.sp, maxLines = 1)
+                                            if (hit.downloads > 0) {
+                                                Text(
+                                                    "${hit.downloads} descargas",
+                                                    fontSize = 11.sp,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                        }
+                                        // Etiqueta: así se ve de un vistazo si un repo es
+                                        // de voz (para no usarlo como modelo de chat).
+                                        if (looksLikeVoiceRepo(hit.id)) {
+                                            KindBadge("Voz")
+                                        }
+                                        TextButton(onClick = { pickRepo(hit.id) }) {
+                                            Text(if (expanded) "Ocultar archivos" else "Ver archivos")
+                                        }
+                                    }
+                                    AnimatedVisibility(expanded) {
+                                        RepoFilesList(
+                                            files = files[hit.id].orEmpty(),
+                                            loading = hit.id in listing,
+                                            selectedFile = if (repo == hit.id) file else null,
+                                            emptyText = if (isVoice) {
+                                                "Sin modelos de voz (ggml-*.bin) en este repo."
+                                            } else {
+                                                "Sin archivos .gguf en este repo."
+                                            },
+                                            onSelect = { f ->
+                                                repo = hit.id
+                                                file = f.name
+                                                if (label.isBlank()) label = f.display
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Resumen de la selección: NO duplica la lista de archivos
+                        // (esa vive en el acordeón de cada resultado).
+                        if (repo.isNotBlank()) {
+                            Spacer(Modifier.height(8.dp))
+                            Text("Repo elegido: $repo", fontSize = 12.sp, maxLines = 1)
+                            if (file.isNotBlank()) {
+                                Text(
+                                    "Archivo: $file",
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
                     }
                 }
-            }
 
-            // ---------- 3. CATÁLOGO ----------
-            if (isVoice) {
-                Text(
-                    "Catálogo de voz (dictado local)",
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                vm.voiceModelEntries.forEach { entry -> VoiceModelCard(vm, entry) }
-            } else {
-                Text("Catálogo", style = MaterialTheme.typography.titleMedium)
-                vm.modelEntries.forEach { entry -> ModelCard(vm, entry) }
-            }
+                // ---------- 2. MODELO ACTIVO + PROGRESO ----------
+                OutlinedCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp)) {
+                        if (isVoice) {
+                            Text(
+                                "Modelo de voz en uso: ${vm.config.voice.stt.whisperModelPath.ifBlank { "(ninguno)" }}",
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                        } else {
+                            Text(
+                                "Modelo activo: ${vm.activeModelLabel}",
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        val p = if (isVoice) vm.voiceProgress else vm.progress
+                        if (p != null) {
+                            Text(p.label, fontSize = 12.sp)
+                            Spacer(Modifier.height(6.dp))
+                            if (p.percent != null) {
+                                LinearProgressIndicator(
+                                    progress = { p.percent.coerceIn(0, 100) / 100f },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            } else {
+                                LinearProgressIndicator(Modifier.fillMaxWidth())
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            Text(progressText(p), fontSize = 12.sp)
+                            if (vm.busy) {
+                                Spacer(Modifier.height(6.dp))
+                                OutlinedButton(
+                                    onClick = {
+                                        if (isVoice) vm.cancelVoiceDownload() else vm.cancelDownload()
+                                    }
+                                ) { Text("Cancelar descarga") }
+                            }
+                        } else {
+                            Text(
+                                vm.status,
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
 
-            // ---------- 4. ALTA MANUAL / DESDE EL BUSCADOR ----------
-            OutlinedCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(12.dp)) {
+                // ---------- 3. CATÁLOGO ----------
+                if (isVoice) {
                     Text(
-                        if (isVoice) "Agregar modelo de voz al catálogo"
-                        else "Agregar modelo al catálogo",
+                        "Catálogo de voz (dictado local)",
                         style = MaterialTheme.typography.titleMedium,
                     )
-                    Text(
-                        if (isVoice) {
-                            "Elegí un ggml-*.bin del buscador de arriba (se completa solo) " +
-                                "o pegá repo y archivo a mano."
-                        } else {
-                            "Elegí un archivo del buscador de arriba (se completa solo) " +
-                                "o pegá repo y archivo a mano."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = repo,
-                        onValueChange = { repo = it },
-                        label = {
-                            Text(
-                                if (isVoice) "Repo (ej. ggerganov/whisper.cpp)"
-                                else "Repo (ej. unsloth/Phi-4-mini-instruct-GGUF)"
-                            )
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = file,
-                        onValueChange = { file = it },
-                        label = {
-                            Text(
-                                if (isVoice) "Archivo (ej. ggml-base.bin)"
-                                else "Archivo (ej. Phi-4-mini-instruct-Q4_K_M.gguf)"
-                            )
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = label,
-                        onValueChange = { label = it },
-                        label = { Text("Etiqueta (opcional)") },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Button(
-                        onClick = {
+                    vm.voiceModelEntries.forEach { entry -> VoiceModelCard(vm, entry) }
+                } else {
+                    Text("Catálogo", style = MaterialTheme.typography.titleMedium)
+                    vm.modelEntries.forEach { entry -> ModelCard(vm, entry) }
+                }
+
+                // ---------- 4. ALTA MANUAL / DESDE EL BUSCADOR ----------
+                OutlinedCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text(
+                            if (isVoice) "Agregar modelo de voz al catálogo"
+                            else "Agregar modelo al catálogo",
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        Text(
                             if (isVoice) {
-                                vm.addVoiceModel(repo, file, label)
+                                "Elegí un ggml-*.bin del buscador de arriba (se completa solo) " +
+                                    "o pegá repo y archivo a mano."
                             } else {
-                                vm.addModel(repo, file, label)
-                            }
-                            file = ""
-                            label = ""
-                        },
-                        enabled = repo.isNotBlank() && file.isNotBlank(),
-                    ) { Text("Agregar al catálogo") }
+                                "Elegí un archivo del buscador de arriba (se completa solo) " +
+                                    "o pegá repo y archivo a mano."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedTextField(
+                            value = repo,
+                            onValueChange = { repo = it },
+                            label = {
+                                Text(
+                                    if (isVoice) "Repo (ej. ggerganov/whisper.cpp)"
+                                    else "Repo (ej. unsloth/Phi-4-mini-instruct-GGUF)"
+                                )
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedTextField(
+                            value = file,
+                            onValueChange = { file = it },
+                            label = {
+                                Text(
+                                    if (isVoice) "Archivo (ej. ggml-base.bin)"
+                                    else "Archivo (ej. Phi-4-mini-instruct-Q4_K_M.gguf)"
+                                )
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedTextField(
+                            value = label,
+                            onValueChange = { label = it },
+                            label = { Text("Etiqueta (opcional)") },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Button(
+                            onClick = {
+                                if (isVoice) {
+                                    vm.addVoiceModel(repo, file, label)
+                                } else {
+                                    vm.addModel(repo, file, label)
+                                }
+                                file = ""
+                                label = ""
+                            },
+                            enabled = repo.isNotBlank() && file.isNotBlank(),
+                        ) { Text("Agregar al catálogo") }
+                    }
                 }
             }
 
@@ -420,7 +433,7 @@ fun ModelsPane(vm: ChatViewModel) {
     }
 }
 
-/** Botón del segmentado "texto / voz". */
+/** Botón del segmentado "texto / dictado / voces". */
 @Composable
 private fun KindChip(label: String, selected: Boolean, onClick: () -> Unit) {
     if (selected) {

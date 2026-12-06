@@ -31,6 +31,9 @@ private val json = Json { ignoreUnknownKeys = true }
 /** Parsea la respuesta de `GET /repos/{repo}/releases`. */
 fun parsearReleases(texto: String): List<ReleaseGithub> = json.decodeFromString(texto)
 
+/** Parsea la respuesta de `GET /repos/{repo}/releases/tags/{tag}`. */
+fun parsearRelease(texto: String): ReleaseGithub = json.decodeFromString(texto)
+
 /**
  * Qué binario se gestiona y cómo se llaman sus assets. Hay uno por proyecto
  * (llama.cpp, whisper.cpp, sherpa-onnx); la política de versiones es común.
@@ -199,5 +202,43 @@ object DescriptorWhisper : DescriptorRelease {
             else -> return null
         }
         return listOfNotNull(release.asset(patron)).ifEmpty { null }
+    }
+}
+
+/**
+ * sherpa-onnx: `k2-fsa/sherpa-onnx`, releases `v1.X.Y` (P5: locución con
+ * Kokoro y voces Piper). Se usa la variante `shared` de CPU, con las
+ * librerías (`onnxruntime`, `sherpa-onnx-c-api`) en `lib/`.
+ *
+ * **Sólo la línea 1.x**: la 2.0 quitó espeak-ng (que viene integrado y usa el
+ * `espeak-ng-data` de cada voz) y sólo fonetiza con léxicos, que no existen
+ * para el español. Con la 2.x, Kokoro y Piper no hablan español
+ * ("No lexicon available"). Las 1.13.x siguen llegando como actualización.
+ */
+object DescriptorSherpa : DescriptorRelease {
+    override val id = "sherpa"
+    override val repo = "k2-fsa/sherpa-onnx"
+    override val ejecutable = "sherpa-onnx-offline-tts"
+
+    override fun tagValido(tag: String) = Regex("""v1\.\d+\.\d+""").matches(tag)
+
+    override fun candidatas(perfil: PerfilHardware, plataforma: Plataforma): List<String> = when {
+        plataforma.so == So.OTRO || plataforma.arch == Arch.OTRA -> emptyList()
+        else -> listOf("cpu")
+    }
+
+    override fun assets(release: ReleaseGithub, variante: String, plataforma: Plataforma, perfil: PerfilHardware): List<AssetGithub>? {
+        if (variante != "cpu") return null
+        val t = Regex.escape(release.tag)
+        val nombre = when (plataforma.so to plataforma.arch) {
+            So.LINUX to Arch.X64 -> "linux-x64-shared"
+            So.LINUX to Arch.ARM64 -> "linux-aarch64-shared-cpu"
+            So.WINDOWS to Arch.X64 -> "win-x64-shared-MD-Release"
+            So.WINDOWS to Arch.ARM64 -> "win-arm64-shared-MD-Release"
+            So.MACOS to Arch.ARM64 -> "osx-arm64-shared"
+            So.MACOS to Arch.X64 -> "osx-x64-shared"
+            else -> return null
+        }
+        return listOfNotNull(release.asset(Regex("sherpa-onnx-$t-$nombre\\.tar\\.bz2"))).ifEmpty { null }
     }
 }

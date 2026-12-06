@@ -87,6 +87,7 @@ Política (la misma para llama.cpp y whisper.cpp):
 | `llm.local` | `LlamaSetup` (gestor del `llama-server` oficial y su progreso), `LocalServerManager` (proceso, puerto, health, reintento con otra versión) |
 | `llm.catalog` | `ModelManager`, `HuggingFaceDownloader`, entradas de catálogo (`ModelEntry`, `HfGgufFile`…) |
 | `llm.service` | `LlmService`: fachada que une gateway + modelo local y decide LOCAL/REMOTE; `remoteGateway` arma cualquier gateway remoto con la clave del proveedor |
+| `rag.idioma` | `Idioma`: idioma de un documento (sufijo `.en.md`…) y de una pregunta (alfabeto + palabras funcionales); idioma fijo de la conversación |
 | `rag.perfil` | `Perfil` + `PerfilConfig`: capa de identidad (Silvy) desde `config/perfil.md`; `RagEngine` la antepone al prompt de cada modo |
 | `llm.vision` | `ImagePrep`: JPEG de lado ≤ 1600 px recomprimido hasta el tope del proveedor, girar 90°, data URL |
 | `llm.provider` | `Providers` (catálogo, proveedor por URL, id de clave), `ConfigRefs` (`{env:}`/`{file:}`), `CredentialStore` (`config/credentials.json`, 600, una clave por proveedor, enmascarado) |
@@ -116,11 +117,12 @@ en el request `tools[]`; la dependencia va en un solo sentido.
 | `voice.audio` | `WavCodec` (WAV PCM 16), `AudioResampler` (downmix + remuestreo, puro), `SilenceDetector` (RMS, puro), `Microphone`/`Playback` (captura y reproducción con `javax.sound.sampled`) |
 | `voice.net` | Cliente HTTP del JDK (el módulo **no** depende de ktor) |
 | `voice.stt` | `OpenAiSpeechToText` (API compatible con OpenAI), `WhisperCliSpeechToText` (whisper.cpp local) |
-| `voice.tts` | `OpenAiTextToSpeech` (API compatible con OpenAI), `SystemTextToSpeech` (motor del sistema) |
+| `voice.tts` | `OpenAiTextToSpeech` (API compatible con OpenAI), `SystemTextToSpeech` (motor del sistema), `SherpaTextToSpeech` (sherpa-onnx local), `TextoParaVoz` (limpieza y troceado en frases) |
 | `voice.catalog` | `VoiceModelPreset` (catálogo de modelos de voz), `VoiceModelEntry`, `VoiceModels` (qué archivos son modelos de voz y catálogo por defecto) |
-| `voice.local` | `WhisperManager`: detecta el binario `whisper-cli` o lo instala (clona + compila), gemelo de `llm.local.LlamaManager` |
+| `voice.sherpa` | `CatalogoVoces` (Kokoro + Piper en español, puro) y `GestorVoces` (descarga/extracción/borrado de voces) |
+| `voice.local` | `WhisperManager` y `SherpaManager`: binarios oficiales `whisper-cli` y `sherpa-onnx-offline-tts` (propio, oficial de `binarios` o del PATH) |
 | `voice.service` | `VoiceService`: fachada que elige los motores según la config (equivalente a `llm.service.LlmService`) |
-| `voice.session` | `VoiceSession`: el ciclo escuchar → transcribir → hablar |
+| `voice.session` | `VoiceSession`: el ciclo escuchar → transcribir → hablar; `LectorEnVoz`: lectura por frases |
 
 El módulo **no depende de ktor**: el HTTP es el `HttpClient` del JDK, igual que en
 `rag/retrieval/Sources.kt`.
@@ -682,6 +684,30 @@ Si no está, se **descarga** desde Ajustes → Voz ("Descargar whisper.cpp"). Si
 falla al transcribir, el gestor decide (versión anterior, otra variante o una más vieja) y
 la transcripción se reintenta en el acto (`WhisperCliSpeechToText`).
 
+### Voces neuronales locales con sherpa-onnx (P5)
+
+La locución local dejó de depender de `espeak-ng` (el motor del sistema en Linux): ahora hay
+**voces neuronales** que corren en el equipo, sin internet.
+
+| Pieza | Dónde | Qué hace |
+|-------|-------|----------|
+| `voice.sherpa.CatalogoVoces` | `voice-api` | Catálogo fijo: Kokoro multilingüe (54 voces, tres en español) y 7 voces Piper en español, con hablantes (`--sid`), calidad y tamaño. Puro: sin red ni disco. |
+| `voice.sherpa.GestorVoces` | `voice-api` | Descarga reanudable y verificada (SHA-256 de la release `tts-models`) y extrae a `<app-home>/models/voces/<id>/`; la extracción va a una carpeta temporal y se mueve al terminar (una extracción a medias nunca queda como "descargada"). |
+| `voice.tts.SherpaTextToSpeech` | `voice-api` | Un proceso `sherpa-onnx-offline-tts` por síntesis. Kokoro usa `--kokoro-*` y `--sid`; Piper/VITS usa `--vits-*` y `--vits-length-scale`. Reintenta con la versión de respaldo si el binario oficial falla. |
+| `voice.local.SherpaManager` | `voice-api` | Binario propio (`voice.tts.sherpaPath`) u oficial (`binarios.DescriptorSherpa`, releases **1.x**). Las 2.x quitaron espeak-ng y no traen voces en español: no se usan. |
+| `voice.tts.TextoParaVoz` | `voice-api` | Limpia el markdown (bloques de código → "(código)") y parte en frases. |
+| `voice.session.LectorEnVoz` | `voice-api` | Lee por frases: sintetiza la siguiente mientras suena la actual (la primera empieza enseguida). |
+
+Por qué **proceso y no JNI**: comparte la instalación y la política de versiones de P1, y un
+crash nativo no tumba la app. El costo es que cada llamada carga el modelo; si la latencia
+molesta, un JNI detrás de la misma interfaz `TextToSpeechGateway` es la fase siguiente.
+
+En la UI: **Modelos → Voces para leer** (descargar, **Probar** con una frase, Usar, Quitar y
+el estado del binario) y **Ajustes → Voz → Locución → Local (voces neuronales)** (voz,
+hablante dentro de Kokoro, velocidad e hilos). Cada respuesta del asistente muestra el botón
+**"Leer en voz alta"**; el chat por voz usa el mismo `LectorEnVoz` cuando `speakAnswers` está
+encendido.
+
 ### Dónde se ve
 
 - **Micrófono** en el redactor (`ComposerBar`) y barra de estado de voz (`VoiceBar`).
@@ -691,6 +717,9 @@ la transcripción se reintenta en el acto (`WhisperCliSpeechToText`).
   del dictado local.
 - **Modelos → Modelos de voz (Whisper)**: buscar, listar, descargar y activar los
   modelos de voz.
+- **Modelos → Voces para leer**: descargar y probar voces de sherpa-onnx y elegir la de la
+  locución.
+- El botón **"Leer en voz alta"** de cada respuesta del asistente.
 - La sección `voice` de `app-config.json`.
 
 ---
@@ -790,7 +819,7 @@ Archivo: `<app-home>/config/app-config.json`
 ```json
 {
   "llm": {
-    "configVersion": 7,
+    "configVersion": 10,
     "mode": "LOCAL",
     "hfRepo": "unsloth/Phi-4-mini-instruct-GGUF",
     "hfFile": "Phi-4-mini-instruct-Q4_K_M.gguf",
@@ -814,11 +843,17 @@ Archivo: `<app-home>/config/app-config.json`
   "voice": {
     "enabled": false,
     "stt": { "provider": "NONE", "baseUrl": "", "model": "whisper-1", "language": "es" },
-    "tts": { "provider": "NONE", "baseUrl": "", "model": "tts-1", "voice": "alloy" },
+    "tts": {
+      "provider": "NONE",              // NONE | OPENAI | SYSTEM | SHERPA
+      "baseUrl": "", "model": "tts-1", "voice": "alloy", "speed": 1.0,
+      "sherpaVoz": "kokoro-int8-multi-lang-v1_0", "sherpaHablante": -1,
+      "sherpaHilos": 0, "sherpaPath": "", "sherpaVelocidad": 1.0
+    },
     "capture": { "sampleRate": 16000, "silenceThreshold": 0.02, "silenceTimeoutMs": 1500 },
     "speakAnswers": true,
     "models": [],                      // catálogo de modelos de voz (los .bin de whisper.cpp)
-    "modelsDir": "models/voz"          // dónde se guardan los descargados
+    "modelsDir": "models/voz",         // dónde se guardan los descargados
+    "vocesDir": "models/voces"         // dónde se guardan las voces de sherpa-onnx
   }
 }
 ```
@@ -826,7 +861,7 @@ Archivo: `<app-home>/config/app-config.json`
 - Carga: `AppConfig.loadOrCreate()` (crea defaults + system prompt + carpeta docs si es la
   primera vez).
 - Persistencia: `config.save()` atómica (JSON pretty-print).
-- **Migración por `configVersion`**: la versión actual es **9**. v1→v2: se eliminan las APIs
+- **Migración por `configVersion`**: la versión actual es **10**. v1→v2: se eliminan las APIs
   localhost prefijadas. v2→v3: `chatTimeoutMs = 0` (sin límite de
   tiempo por respuesta). v3→v4: se agregan las secciones `tools`, `outputs`, `latex` y `mcp`,
   **con los mismos valores que usaban las constantes del código**: una instalación migrada se
@@ -844,6 +879,9 @@ Archivo: `<app-home>/config/app-config.json`
   La UI sólo recibe `masked()` (una referencia se muestra tal cual: no es secreta).
 - v8→v9 (P4): se agregan al `modelCatalog` guardado los presets con visión (Qwen3-VL) cuyo id
   no exista. Campos nuevos: `hfMmproj` (proyector del modelo activo) y `visionApiId`.
+- v9→v10: si no hay fuentes de GitHub quedan las de FunshiEngine (OpenGL, CLI y Assets, con
+  sus traducciones) y, si los fragmentos eran los de fábrica (1200/150), pasan a 1600/200:
+  las plantillas de código ya no se cortan.
 - **Visión (P4)**: `ChatMessage.images` (data URLs) hace que el gateway mande `content` como
   array `[image_url…, text]`. En el frontend (`ChatImages.kt`) las imágenes se guardan en
   `chats/<chat>/img/<hash>.jpg` y viajan como rutas hasta `sendInternal`, que elige quién las ve
@@ -859,7 +897,10 @@ Archivo: `<app-home>/config/app-config.json`
   topes de tiempo (`voice.capture.*`, `voice.maxSpeakChars`). Si la URL o la clave de voz
   quedan vacías, `AppConfig.resolvedVoice()` **hereda** las del motor de inferencia activo.
   Además declara el **catálogo de modelos de voz** (`voice.models`) y su carpeta
-  (`voice.modelsDir`). Se edita en **Ajustes → Voz**.
+  (`voice.modelsDir`). Con `provider: SHERPA` la locución es local: `voice.tts.sherpaVoz`
+  (id del catálogo), `sherpaHablante` (`--sid`, -1 = el de español), `sherpaHilos` (0 =
+  automático), `sherpaPath` (binario propio) y `sherpaVelocidad`; las voces van a
+  `voice.vocesDir`. Se edita en **Ajustes → Voz**.
 
 El árbol de chats vive aparte, en `<app-home>/config/chats.json` (esquema recursivo
 `StoredNode`: carpetas con hijos y chats con mensajes; las tarjetas de herramientas se guardan en

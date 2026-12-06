@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.*
@@ -48,6 +49,8 @@ internal fun MessageBubble(
     onDelete: () -> Unit,
     onCopy: () -> Unit,
     onRegenerate: (() -> Unit)? = null,
+    /** Lee la respuesta en voz alta (sólo en mensajes del asistente). */
+    onSpeak: (() -> Unit)? = null,
     /** El último mensaje deja sus acciones siempre visibles. */
     esUltimo: Boolean = false,
 ) {
@@ -135,6 +138,7 @@ internal fun MessageBubble(
         ) {
             if (visibles) {
                 Accion(Icons.Outlined.ContentCopy, "Copiar", onCopy)
+                if (onSpeak != null) Accion(Icons.AutoMirrored.Outlined.VolumeUp, "Leer en voz alta", onSpeak)
                 if (isUser && editable) Accion(Icons.Outlined.Edit, "Editar y reenviar", onEdit)
                 if (onRegenerate != null) Accion(Icons.Outlined.Refresh, "Regenerar respuesta", onRegenerate)
                 if (editable) Accion(Icons.Outlined.DeleteOutline, "Borrar", onDelete, peligro = true)

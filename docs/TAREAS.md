@@ -183,6 +183,43 @@ Pendiente (fuera de V1, ideas):
 
 ---
 
+### 0.7 Voces sintéticas locales (P5)
+
+**Estado:** IMPLEMENTADO (2026-12-05) — código, tests (557 en verde) y compilación de la app.
+Verificado a nivel de sistema en esta máquina (**sin `espeak-ng`**): sherpa-onnx **v1.13.8**
+(`linux-x64-shared`) + Piper `es_ES-carlfm-x_low-int8` (0.37 s para 3.1 s de audio, RTF 0.12)
++ Kokoro int8 con Dora en español (`--sid=28`, 2.5 s para 3.5 s de audio, RTF 0.71), ambos WAV
+PCM 16 mono. Pendiente la verificación **dentro de la app** (descarga desde la UI y escucha) y
+el criterio de "primera frase ~2 s": con Kokoro y la carga del modelo tardó ~3.3 s en esta
+máquina (Piper sí está por debajo). Diseño completo en `.local/planes/P5-voces-sinteticas.md`.
+
+- [x] `DescriptorSherpa` (release 1.x, variante `cpu`), `SherpaManager` y `SherpaTextToSpeech`
+      (Kokoro y VITS/Piper): un proceso `sherpa-onnx-offline-tts` por síntesis, con `--sid`,
+      hilos y velocidad; errores tipados y respaldo de versión como en P1.
+- [x] Catálogo `voice.sherpa.CatalogoVoces` (Kokoro int8/completa + 7 voces Piper en español,
+      con sus hablantes y tamaños) y `GestorVoces` (descarga reanudable y verificada a
+      `models/voces/<id>`, extracción atómica, borrado).
+- [x] Limpieza del texto y **lectura por frases** (`TextoParaVoz`, `LectorEnVoz`), con la
+      siguiente frase sintetizada mientras suena la actual.
+- [x] UI: **Modelos → Voces para leer** (descargar, probar, usar, quitar, estado del binario),
+      **Ajustes → Voz → Locución → Local (voces neuronales)** (voz, hablante, velocidad, hilos)
+      y botón **"Leer en voz alta"** en cada respuesta del asistente.
+- [ ] Tool `speak` (el modelo pide hablar): sigue como pendiente de V1; la voz la enciende el
+      usuario.
+- [ ] Runtime con descarga real de Kokoro y una voz Piper, y chat por voz completo
+      (dictado whisper + respuesta sherpa).
+- [ ] JNI (si cargar el modelo por proceso demora demasiado): detrás de la misma interfaz
+      `TextToSpeechGateway`.
+
+Criterios de aceptación (del plan):
+
+- [x] En Linux sin `espeak-ng`, la locución local funciona tras descargar sherpa-onnx y una voz
+      (verificado con el binario y dos voces desde la línea de comandos; falta dentro de la app).
+- [ ] Probar una voz antes de usarla; elegir voz dentro de Kokoro (implementado; falta probarlo
+      en la UI).
+- [ ] Cualquier respuesta puede leerse en voz alta; la primera frase suena en ~2 s o menos
+      (~3.3 s con Kokoro en esta máquina; la carga del modelo se paga una vez por frase).
+
 ### 0.6 Imágenes en el chat (P4)
 
 **Estado:** IMPLEMENTADO (2026-12-04) — 511 tests en verde y verificado en la app con

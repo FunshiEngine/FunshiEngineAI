@@ -2,6 +2,7 @@ package app.screens
 
 import llm.provider.Providers
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,6 +13,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -30,6 +33,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.chat.ChatViewModel
+import app.chat.refreshVocesSherpa
 import app.chat.setCaptureSampleRate
 import app.chat.setMaxRecordingMs
 import app.chat.setMaxSpeakChars
@@ -45,6 +49,10 @@ import app.chat.setSttTimeoutSeconds
 import app.chat.setTtsBaseUrl
 import app.chat.setTtsModel
 import app.chat.setTtsProvider
+import app.chat.setTtsSherpaHablante
+import app.chat.setTtsSherpaHilos
+import app.chat.setTtsSherpaVelocidad
+import app.chat.setTtsSherpaVoz
 import app.chat.setTtsSpeed
 import app.chat.setTtsTimeoutSeconds
 import app.chat.setTtsVoice
@@ -57,8 +65,10 @@ import app.chat.setWhisperVariante
 import app.chat.whisperModelReady
 import app.chat.setWhisperCliPath
 import app.chat.setWhisperModelPath
+import app.core.ModelCatalogKind
 import voice.config.SttProvider
 import voice.config.TtsProvider
+import voice.sherpa.CatalogoVoces
 
 /**
  * Ajustes de voz (V1).
@@ -195,7 +205,7 @@ fun VoiceSettings(vm: ChatViewModel) {
                         onValue = { vm.setWhisperModelPath(it) },
                     )
                     Spacer(Modifier.height(8.dp))
-                    OutlinedButton(onClick = { vm.go(app.core.Screen.MODELS) }) {
+                    OutlinedButton(onClick = { vm.abrirCatalogo(ModelCatalogKind.VOICE) }) {
                         Text("Elegir un modelo descargado", fontSize = 12.sp)
                     }
                     Spacer(Modifier.height(8.dp))
@@ -222,6 +232,7 @@ fun VoiceSettings(vm: ChatViewModel) {
                     TtsProvider.NONE to "Ninguno",
                     TtsProvider.OPENAI to "API (OpenAI-compatible)",
                     TtsProvider.SYSTEM to "El del sistema (sin internet)",
+                    TtsProvider.SHERPA to "Local (voces neuronales)",
                 ),
                 onSelect = { vm.setTtsProvider(it.name) },
             )
@@ -279,6 +290,7 @@ fun VoiceSettings(vm: ChatViewModel) {
                         onValue = { vm.setTtsTimeoutSeconds(it) },
                     )
                 }
+                TtsProvider.SHERPA -> SherpaTtsSettings(vm)
             }
 
             Spacer(Modifier.height(16.dp))
@@ -415,6 +427,130 @@ private fun WhisperStatus(vm: ChatViewModel) {
                 color = if (modeloOk) MaterialTheme.colorScheme.onSurfaceVariant
                 else MaterialTheme.colorScheme.onErrorContainer,
             )
+        }
+    }
+}
+
+/**
+ * Locución con **voces neuronales locales** (sherpa-onnx, P5): voz, hablante,
+ * velocidad e hilos. Las voces se descargan en Modelos → Voces.
+ */
+@Composable
+private fun SherpaTtsSettings(vm: ChatViewModel) {
+    val cfg = vm.config.voice
+    LaunchedEffect(Unit) {
+        vm.refreshVocesSherpa()
+        vm.refreshBinarios()
+    }
+    Spacer(Modifier.height(8.dp))
+    Text(
+        "Voces neuronales en el equipo: más naturales que las del sistema y sin internet. " +
+            "La app baja el binario oficial de sherpa-onnx al primer uso; las voces se descargan " +
+            "en Modelos → Voces.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Spacer(Modifier.height(8.dp))
+
+    // La voz configurada se muestra aunque falte descargarla (así se ve qué bajar).
+    val disponibles = vm.estadosVozSherpa.filter {
+        it.descargada || it.enUso || it.voz.id == cfg.tts.sherpaVoz
+    }
+    if (disponibles.isEmpty()) {
+        Text(
+            if (vm.estadosVozSherpa.isEmpty()) "Leyendo el catálogo de voces…"
+            else "No hay ninguna voz descargada todavía.",
+            fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    } else {
+        ChoiceDropdown(
+            label = "Voz",
+            selected = cfg.tts.sherpaVoz,
+            options = disponibles.map { it.voz.id to it.voz.etiqueta },
+            onSelect = { vm.setTtsSherpaVoz(it) },
+        )
+        val voz = CatalogoVoces.porId(cfg.tts.sherpaVoz)
+        val faltaVoz = voz != null && vm.estadosVozSherpa.any { it.voz.id == voz.id && !it.descargada }
+        if (faltaVoz) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "La voz elegida no está descargada: descargala en Modelos → Voces.",
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+        if (voz != null && voz.hablantes.size > 1) {
+            Spacer(Modifier.height(8.dp))
+            val elegido = cfg.tts.sherpaHablante
+                .takeIf { sid -> voz.hablantes.any { it.sid == sid } }
+                ?: CatalogoVoces.hablantePorDefecto(voz)
+            ChoiceDropdown(
+                label = "Hablante (los de español primero)",
+                selected = elegido.toString(),
+                options = voz.hablantes.map {
+                    it.sid.toString() to "${it.nombre} · ${it.idioma} · ${it.genero}"
+                },
+                onSelect = { vm.setTtsSherpaHablante(it.toInt()) },
+            )
+        }
+    }
+    Spacer(Modifier.height(8.dp))
+    OutlinedButton(onClick = { vm.abrirCatalogo(ModelCatalogKind.SHERPA) }) {
+        Text("Descargar o probar voces", fontSize = 12.sp)
+    }
+    Spacer(Modifier.height(8.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        VoiceNumberField(
+            label = "Velocidad (0.5 - 2.0)",
+            value = (cfg.tts.sherpaVelocidad * 100).toLong(),
+            onValue = { vm.setTtsSherpaVelocidad(it / 100f) },
+            modifier = Modifier.weight(1f),
+        )
+        VoiceNumberField(
+            label = "Hilos (0 = automático)",
+            value = cfg.tts.sherpaHilos.toLong(),
+            onValue = { vm.setTtsSherpaHilos(it.toInt()) },
+            modifier = Modifier.weight(1f),
+        )
+    }
+    Spacer(Modifier.height(8.dp))
+    VoiceNumberField(
+        label = "Timeout de la locución (segundos)",
+        value = cfg.tts.timeoutMs / 1000,
+        onValue = { vm.setTtsTimeoutSeconds(it) },
+    )
+}
+
+/** Selector de una opción de una lista larga (voz, hablante) con menú. */
+@Composable
+private fun ChoiceDropdown(
+    label: String,
+    selected: String,
+    options: List<Pair<String, String>>,
+    onSelect: (String) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth()) {
+        Text(label, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Box {
+            OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    options.firstOrNull { it.first == selected }?.second ?: "Elegir…",
+                    fontSize = 12.sp,
+                )
+            }
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                options.forEach { (id, texto) ->
+                    DropdownMenuItem(
+                        text = { Text(texto) },
+                        onClick = {
+                            onSelect(id)
+                            open = false
+                        },
+                    )
+                }
+            }
         }
     }
 }

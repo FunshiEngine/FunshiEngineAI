@@ -16,8 +16,9 @@ información** — si no hay una referencia que lo respalde, lo dice.
   apuntar a cualquier API compatible (Ollama, LM Studio, vLLM, OpenAI…).
 - **`voice-api/`** — Fachada de voz: captura el micrófono, detecta el fin de la frase y
   transcribe (dictado) o sintetiza la respuesta (locución). Motores remotos compatibles con
-  OpenAI o **locales** (whisper.cpp, motor de voz del sistema). Sin SDK de voz y sin ktor.
-  También el catálogo de modelos de voz y el instalador/detector de `whisper-cli`.
+  OpenAI o **locales** (whisper.cpp, motor de voz del sistema, voces neuronales de
+  sherpa-onnx). Sin SDK de voz y sin ktor. También los catálogos de modelos de voz y de voces,
+  y los instaladores de `whisper-cli` y `sherpa-onnx-offline-tts`.
 - **`estructuras/`** — Estructuras de datos reutilizables (árboles, colas, pilas).
 
 Cada módulo está dividido en paquetes por área (`llm.api`, `rag.agent`, `app.chat`…) — el mapa
@@ -89,6 +90,13 @@ referencia de API. |
   con barra de progreso y reanudación, y "Usar para el dictado" los deja activos. El binario
   `whisper-cli` se detecta o se instala desde Ajustes → Voz. Los modelos de voz van en un
   catálogo **aparte** del de los LLM: nunca se confunden ni activan el motor equivocado.
+- **Voces neuronales locales** (sherpa-onnx): en **Modelos → Voces para leer** se descargan
+  voces de **Kokoro** (multilingüe, 54 voces con tres en español) o voces **Piper en español**
+  livianas; **Probar** lee una frase y "Usar" elige la voz de la locución. Suenan en el equipo
+  sin internet y sin `espeak-ng`; el binario oficial `sherpa-onnx-offline-tts` se gestiona como
+  los de P1 (se actualiza solo y vuelve atrás si una versión falla). Cada respuesta del
+  asistente tiene un botón **"Leer en voz alta"** que la lee por frases: la siguiente se
+  sintetiza mientras suena la actual.
 
 ## Regla central: no inventar sin referencia
 
@@ -120,7 +128,7 @@ Todo se configura en `app-home/config/app-config.json` (se crea solo en el prime
 ```jsonc
 {
   "llm": {
-    "configVersion": 8,
+    "configVersion": 10,
     "mode": "LOCAL",                  // LOCAL (llama-server) | REMOTE (API compatible OpenAI)
     "remoteBaseUrl": "http://localhost:11434/v1",
     // Las claves NO van acá: viven en config/credentials.json (ver "Claves de API").
@@ -146,7 +154,7 @@ Todo se configura en `app-home/config/app-config.json` (se crea solo en el prime
     "githubSources": [ { "owner": "…", "repo": "…", "ref": "", "paths": ["docs/"] } ],
     "internalDocsDirs": ["internal-docs"],
     "systemPromptFile": "config/system_prompt.md",
-    "chunkSize": 1200,
+    "chunkSize": 1600,
     "topK": 5
   },
   "tools": {
@@ -182,12 +190,17 @@ Todo se configura en `app-home/config/app-config.json` (se crea solo en el prime
       "timeoutMs": 60000
     },
     "tts": {
-      "provider": "NONE",            // NONE | OPENAI | SYSTEM
+      "provider": "NONE",            // NONE | OPENAI | SYSTEM | SHERPA (voces neuronales locales)
       "baseUrl": "",                 // vacío = hereda la del motor de inferencia activo
       "model": "tts-1",
       "voice": "alloy",
       "speed": 1.0,
-      "timeoutMs": 60000
+      "timeoutMs": 60000,
+      "sherpaVoz": "kokoro-int8-multi-lang-v1_0",  // id del catálogo de voces
+      "sherpaHablante": -1,          // --sid dentro de Kokoro; -1 = el de español por defecto
+      "sherpaHilos": 0,              // 0 = automático
+      "sherpaPath": "",              // vacío = el binario oficial que descarga la app
+      "sherpaVelocidad": 1.0
     },
     "capture": {
       "sampleRate": 16000,           // 16 kHz es lo que pide whisper
@@ -199,7 +212,8 @@ Todo se configura en `app-home/config/app-config.json` (se crea solo en el prime
     "speakAnswers": true,            // leer en voz alta la respuesta del chat por voz
     "maxSpeakChars": 1200,           // tope de caracteres hablados
     "models": [ … ],                 // catálogo de modelos de voz (los .bin de whisper.cpp)
-    "modelsDir": "models/voz"        // dónde se guardan los modelos de voz descargados
+    "modelsDir": "models/voz",       // dónde se guardan los modelos de voz descargados
+    "vocesDir": "models/voces"       // dónde se guardan las voces de sherpa-onnx
   }
 }
 ```
@@ -224,7 +238,7 @@ Proveedores** y se guardan aparte, en `app-home/config/credentials.json` (permis
 
 Las secciones `tools`, `outputs`, `latex` y `mcp` se editan también desde **Ajustes →
 Herramientas** (la app las guarda al instante). La sección `voice` se edita desde **Ajustes →
-Voz**. Una config vieja se migra sola a la v7 (la actual) sin cambiar de comportamiento.
+Voz**. Una config vieja se migra sola a la v10 (la actual) sin cambiar de comportamiento.
 
 Los chats (carpetas, mensajes, tarjetas de herramientas y adjuntos) se guardan aparte, en
 `app-home/config/chats.json`. Los archivos que crea o descarga el modelo van a
@@ -240,9 +254,10 @@ descarga solo. No hace falta instalar Gradle (se usa `./gradlew`). Tampoco llama
 `llama-server` oficial de sus releases en la variante de tu equipo (CPU, Vulkan, CUDA o ROCm) y lo
 mantiene actualizado (sin red, sirve uno del PATH o el de `llm.llamaServerPath`). Opcional: **TeX Live o MiKTeX** en el PATH, sólo para la tool
 `latex_compile` (la matemática del chat funciona sin él). Opcional para la voz: **whisper.cpp**
-(la app baja el `whisper-cli` oficial; el modelo GGML se elige en Modelos) para el dictado local, y un motor de voz del sistema
-(`powershell`/`say`/`espeak-ng`) para la locución local; si falta alguno, la app lo dice con
-una guía de instalación.
+(la app baja el `whisper-cli` oficial; el modelo GGML se elige en Modelos) para el dictado local, y
+para la locución local **sherpa-onnx** (la app baja el binario y las voces; no necesita
+`espeak-ng`) o un motor de voz del sistema (`powershell`/`say`/`espeak-ng`); si falta alguno, la
+app lo dice con una guía de instalación.
 
 ## Pantallas
 
@@ -253,7 +268,9 @@ La barra lateral (colapsable) tiene cuatro secciones:
   herramientas, adjuntos descargables, el estado de permisos del chat y la **barra de voz**
   (dictado y chat por voz).
 - **Modelos**: catálogo con Descargar (barra + Cancelar), Usar (reinicia el motor con ese
-  modelo), agregar repo/archivo de HF (con "Listar .gguf").
+  modelo), agregar repo/archivo de HF (con "Listar .gguf"). El segmentado tiene **Texto**,
+  **Modelos de voz** (dictado) y **Voces para leer** (locución con sherpa-onnx: descargar,
+  probar y usar).
 - **Motor**: segmentado LOCAL/REMOTE, colección de APIs compatibles con OpenAI
   (Ollama/LM Studio de ejemplo) con "Probar conexión", documentación propia por API y
   "Volver a modelo local".
@@ -311,10 +328,16 @@ En desarrollo todo (config, modelos, docs internas) vive en `<raíz>/app-home`.
       columna centrada y `chats.json` con guardado atómico y respaldo.
 - [x] **P4 — imágenes en el chat**: adjuntar (botón, arrastrar, Ctrl+V), modelos locales con
       visión (Qwen3-VL + `mmproj`) o una API multimodal, y API de visión alternativa.
+- [x] **P5 — voces neuronales locales**: sherpa-onnx con Kokoro (3 voces en español) y Piper,
+      catálogo con descarga y prueba, locución por frases y botón "Leer en voz alta" en cada
+      respuesta; funciona en Linux sin `espeak-ng`.
 - [x] **Perfil Silvy**: el asistente se presenta como Silvy, asistente de desarrollo de
       FunshiEngine, en todos los modos (`config/perfil.md`, Ajustes → Perfil del asistente).
+- [x] **Documentación multilingüe al día**: `doc/` de FunshiEngineOpenGL, CLI y Assets
+      desde GitHub en sus 6 idiomas; se usa la versión del idioma de la pregunta y la
+      respuesta no salta de idioma. Búsqueda que entiende C++, plantillas y seguimientos.
 - [x] **Arquitectura modular**: un paquete por área en los tres módulos.
-- [x] **Tests**: 517 tests deterministas con JUnit 5 (`./gradlew test`), reglas en
+- [x] **Tests**: 557 tests deterministas con JUnit 5 (`./gradlew test`), reglas en
       `docs/TESTING.md`.
 - [x] **Verificador determinista de citas**: cada `[n]` de la respuesta se comprueba contra su
       fuente; la respuesta muestra si está respaldada.

@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import llm.config.LlmMode
+import voice.config.TtsProvider
 
 /**
  * Binarios oficiales (P1): `llama-server` y `whisper-cli` se descargan de las
@@ -48,15 +49,19 @@ private fun GestorBinario.aUi(): UiBinario {
     )
 }
 
-/** Relee el estado de los dos binarios (detecta el hardware la primera vez: va en IO). */
+/** Relee el estado de los binarios (detecta el hardware la primera vez: va en IO). */
 internal fun ChatViewModel.refreshBinarios() {
     scope.launch {
-        val (l, w) = withContext(Dispatchers.IO) {
-            runCatching { llmService.gestorMotor.aUi() }.getOrNull() to
-                runCatching { whisper.gestor.aUi() }.getOrNull()
+        val (l, w, s) = withContext(Dispatchers.IO) {
+            Triple(
+                runCatching { llmService.gestorMotor.aUi() }.getOrNull(),
+                runCatching { whisper.gestor.aUi() }.getOrNull(),
+                runCatching { sherpa.gestor.aUi() }.getOrNull(),
+            )
         }
         binarioLlama = l
         binarioWhisper = w
+        binarioSherpa = s
     }
 }
 
@@ -78,7 +83,10 @@ internal fun ChatViewModel.buscarActualizacionesEnSegundoPlano() {
     if (!config.llm.autoActualizarBinarios) return
     scope.launch(Dispatchers.IO) {
         runCatching { llmService.buscarActualizacionMotor() }
-        if (config.voice.enabled) runCatching { whisper.buscarActualizacion() }
+        if (config.voice.enabled) {
+            runCatching { whisper.buscarActualizacion() }
+            if (config.voice.tts.provider == TtsProvider.SHERPA) runCatching { sherpa.buscarActualizacion() }
+        }
         withContext(Dispatchers.Main) { refreshBinarios() }
     }
 }
@@ -93,7 +101,7 @@ internal fun ChatViewModel.buscarActualizacionWhisper() = buscarAhora("whisper.c
     if (config.voice.stt.whisperCliPath.isNotBlank()) null else whisper.gestor.buscarActualizacion()
 }
 
-private fun ChatViewModel.buscarAhora(
+internal fun ChatViewModel.buscarAhora(
     nombre: String,
     mensaje: (String) -> Unit,
     accion: suspend () -> Actualizacion?,

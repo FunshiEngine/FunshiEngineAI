@@ -364,7 +364,14 @@ internal fun ChatViewModel.setSttTimeoutSeconds(seconds: Long) {
 /** Motor de locución. */
 internal fun ChatViewModel.setTtsProvider(provider: String) {
     val p = TtsProvider.fromName(provider) ?: return
-    config = config.copy(voice = config.voice.copy(tts = config.voice.tts.copy(provider = p))).save()
+    // Al elegir sherpa-onnx sin voz previa, queda la de por defecto (Kokoro):
+    // la lista de voces se completa en Modelos → Voces.
+    val voz = if (p == TtsProvider.SHERPA && config.voice.tts.sherpaVoz.isBlank()) {
+        voice.sherpa.CatalogoVoces.POR_DEFECTO
+    } else {
+        config.voice.tts.sherpaVoz
+    }
+    config = config.copy(voice = config.voice.copy(tts = config.voice.tts.copy(provider = p, sherpaVoz = voz))).save()
 }
 
 /** URL base del servicio de locución. */

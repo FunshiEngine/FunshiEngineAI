@@ -1,13 +1,13 @@
 package app.core
 
 /**
- * Qué modelos maneja un catálogo: los de **texto** (LLM, `.gguf`) o los de
- * **voz** (los `.bin` de whisper.cpp, para el dictado local).
+ * Qué modelos maneja un catálogo: los de **texto** (LLM, `.gguf`), los de
+ * **voz** (los `.bin` de whisper.cpp, para el dictado local) o las **voces
+ * neuronales** de sherpa-onnx (para leer en voz alta).
  *
- * Los dos catálogos son independientes: activar un modelo de voz no puede
- * cambiar el motor de inferencia (ni al revés).
+ * Los catálogos son independientes: activar uno no cambia los otros.
  */
-enum class ModelCatalogKind { TEXT, VOICE }
+enum class ModelCatalogKind { TEXT, VOICE, SHERPA }
 
 /**
  * ¿Este repo de Hugging Face parece de **voz** (dictado) y no de texto?

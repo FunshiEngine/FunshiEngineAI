@@ -35,6 +35,9 @@ enum class TtsProvider {
 
     /** El motor del sistema (`powershell`, `say`, `espeak-ng`). */
     SYSTEM,
+
+    /** Voces neuronales locales con sherpa-onnx: Kokoro o Piper (P5). */
+    SHERPA,
     ;
 
     companion object {
@@ -93,6 +96,16 @@ data class TtsConfig(
     val speed: Float = 1.0f,
     /** Timeout de la síntesis (ms). */
     val timeoutMs: Long = 60_000,
+    /** Voz de sherpa-onnx en uso (id del catálogo `voice.sherpa.CatalogoVoces`). */
+    val sherpaVoz: String = "",
+    /** Hablante dentro de la voz (`--sid`); -1 = el de por defecto (español). */
+    val sherpaHablante: Int = -1,
+    /** Hilos de sherpa-onnx; 0 = automático. */
+    val sherpaHilos: Int = 0,
+    /** Binario propio de `sherpa-onnx-offline-tts`; vacío = el oficial (se descarga). */
+    val sherpaPath: String = "",
+    /** Velocidad de las voces de sherpa-onnx (1 = normal). */
+    val sherpaVelocidad: Float = 1.0f,
 )
 
 /** Configuración de la captura de audio. */
@@ -146,6 +159,8 @@ data class VoiceConfig(
      * descargados. Separada de `llm.modelsDir` para que no se mezclen.
      */
     val modelsDir: String = "models/voz",
+    /** Carpeta (relativa al `app-home`) de las voces de sherpa-onnx (P5). */
+    val vocesDir: String = "models/voces",
 ) {
 
     /**
@@ -204,6 +219,14 @@ data class VoiceConfig(
                 }
             }
             TtsProvider.SYSTEM -> Unit
+            TtsProvider.SHERPA -> {
+                if (voice.sherpa.CatalogoVoces.porId(tts.sherpaVoz) == null) {
+                    errors += "Voces neuronales: elegí una voz en Modelos → Voces."
+                }
+                if (tts.sherpaVelocidad !in 0.5f..2.0f) {
+                    errors += "Voces neuronales: la velocidad tiene que estar entre 0.5 y 2."
+                }
+            }
         }
         return errors
     }

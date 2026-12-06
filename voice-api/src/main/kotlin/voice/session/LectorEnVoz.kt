@@ -1,0 +1,58 @@
+package voice.session
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
+import voice.api.AudioClip
+import voice.api.TextToSpeechGateway
+import voice.api.TtsOptions
+import voice.audio.AudioPlayback
+import voice.tts.TextoParaVoz
+
+/**
+ * Lee un texto largo **por frases**: sintetiza la siguiente mientras suena la
+ * actual, así la primera frase empieza enseguida y no hay silencios largos
+ * entre frases. Cancelar la corrutina corta la lectura.
+ */
+class LectorEnVoz(
+    private val tts: TextToSpeechGateway,
+    private val playback: AudioPlayback,
+    private val opciones: TtsOptions = TtsOptions(),
+) {
+    /**
+     * Lee [markdown] (se limpia antes: sin código ni enlaces).
+     * [alEmpezar] se llama con el número de frase que empieza a sonar.
+     */
+    suspend fun leer(markdown: String, idioma: String = "es", alEmpezar: (Int, Int) -> Unit = { _, _ -> }) = coroutineScope {
+        val frases = TextoParaVoz.frases(TextoParaVoz.limpiar(markdown, idioma))
+        if (frases.isEmpty()) return@coroutineScope
+        var siguiente = sintetizar(this, frases[0])
+        for (i in frases.indices) {
+            val clip = siguiente.await()
+            // La siguiente se prepara mientras suena esta.
+            if (i + 1 < frases.size) siguiente = sintetizar(this, frases[i + 1])
+            alEmpezar(i, frases.size)
+            try {
+                playback.play(clip)
+            } catch (e: CancellationException) {
+                playback.stop()
+                throw e
+            }
+        }
+    }
+
+    private fun sintetizar(scope: CoroutineScope, frase: String) =
+        scope.async(Dispatchers.IO) { tts.synthesize(frase, opciones) }
+
+    /** Corta lo que esté sonando. */
+    fun detener() = playback.stop()
+
+    companion object {
+        /** Lee una sola frase (para "Probar" una voz). */
+        suspend fun probar(tts: TextToSpeechGateway, playback: AudioPlayback, frase: String): AudioClip =
+            withContext(Dispatchers.IO) { tts.synthesize(frase, TtsOptions()).also { playback.play(it) } }
+    }
+}

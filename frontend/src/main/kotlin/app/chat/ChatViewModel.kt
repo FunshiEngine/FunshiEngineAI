@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import app.core.ChatNode
 import app.core.ChatRow
 import app.core.ChatTree
+import app.core.ModelCatalogKind
 import app.core.Screen
 import app.core.UiAttachment
 import app.core.UiCitation
@@ -47,8 +48,12 @@ import rag.store.StoredMessage
 import rag.store.StoredToolCall
 import rag.voice.VoiceModelManager
 import voice.catalog.VoiceModelEntry
+import voice.local.SherpaManager
 import voice.local.WhisperManager
 import voice.service.VoiceService
+import voice.session.LectorEnVoz
+import voice.sherpa.EstadoVoz
+import voice.sherpa.GestorVoces
 
 /**
  * Estado y flujo del chat: qué se ve en pantalla y qué se le pide al modelo.
@@ -64,6 +69,12 @@ import voice.service.VoiceService
  */
 class ChatViewModel {
     internal val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    /** Lectura en voz alta pedida desde un mensaje (se cancela al pedir otra). */
+    internal var lecturaVozJob: Job? = null
+    /** Prueba de una voz del catálogo (Modelos → Voces). */
+    internal var pruebaVozJob: Job? = null
+    /** Lector en curso: permite cortar el audio además de la corrutina. */
+    internal var lectorVozActual: LectorEnVoz? = null
     /**
      * Config de la app.
      *
@@ -105,7 +116,18 @@ class ChatViewModel {
         AppPaths.home,
         autoActualizar = { config.llm.autoActualizarBinarios },
     )
-    internal val voiceService = VoiceService({ config.resolvedVoice(llmService.credentials) }, whisper)
+    /**
+     * sherpa-onnx oficial (P5): voces neuronales locales (Kokoro/Piper), sin
+     * depender de espeak-ng. Se descarga y actualiza como whisper y llama.
+     */
+    internal val sherpa = SherpaManager(
+        { config.voice },
+        AppPaths.home,
+        autoActualizar = { config.llm.autoActualizarBinarios },
+    )
+    /** Voces neuronales descargadas en `<app-home>/models/voces`. */
+    internal val vocesSherpa = GestorVoces({ AppPaths.home.resolve(config.voice.vocesDir) })
+    internal val voiceService = VoiceService({ config.resolvedVoice(llmService.credentials) }, whisper, sherpa)
     /**
      * Modelos de **voz** (V2): catálogo, descarga y activación de los
      * `.bin` de whisper.cpp.
@@ -169,11 +191,35 @@ class ChatViewModel {
     /** Estado del `whisper-cli` oficial. */
     var binarioWhisper by mutableStateOf<UiBinario?>(null)
         internal set
+    /** Estado del `sherpa-onnx-offline-tts` oficial (P5). */
+    var binarioSherpa by mutableStateOf<UiBinario?>(null)
+        internal set
     /** Resultado de la última búsqueda de versiones o cambio de variante de llama.cpp. */
     var mensajeLlama by mutableStateOf("")
         internal set
     /** Lo mismo para whisper.cpp (cada tarjeta muestra sólo lo suyo). */
     var mensajeWhisper by mutableStateOf("")
+        internal set
+    /** Lo mismo para sherpa-onnx (P5). */
+    var mensajeSherpa by mutableStateOf("")
+        internal set
+    /** Voces neuronales del catálogo y su estado en disco (P5). */
+    var estadosVozSherpa by mutableStateOf(listOf<EstadoVoz>())
+        internal set
+    /** Voz que se está descargando (null = ninguna). */
+    var vozSherpaDescargando by mutableStateOf<String?>(null)
+        internal set
+    /** Porcentaje de la descarga en curso (null = indeterminado). */
+    var vozSherpaProgreso by mutableStateOf<Int?>(null)
+        internal set
+    /** Voz que se está escuchando en "Probar" (null = ninguna). */
+    var vozSherpaProbando by mutableStateOf<String?>(null)
+        internal set
+    /** Catálogo de Modelos que se muestra: texto, dictado o voces (P5). */
+    var modelsKind by mutableStateOf(ModelCatalogKind.TEXT)
+        internal set
+    /** ¿Suena una lectura pedida desde el botón de un mensaje? */
+    var leyendoRespuesta by mutableStateOf(false)
         internal set
     /** true mientras se buscan versiones a pedido del usuario. */
     var buscandoBinario by mutableStateOf(false)
@@ -373,6 +419,12 @@ class ChatViewModel {
         testResult = ""
         screen = target
         if (target == Screen.MODELS || target == Screen.APIS || target == Screen.SETTINGS) refreshLists()
+    }
+
+    /** Abre Modelos en el catálogo indicado (texto, dictado o voces). */
+    fun abrirCatalogo(kind: ModelCatalogKind) {
+        modelsKind = kind
+        go(Screen.MODELS)
     }
 
     fun dismissError() {

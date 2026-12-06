@@ -1,5 +1,59 @@
 # Registro de Cambios - FunshiEngineAI
 
+## v0.20.0 (2026-12-05) — P5: voces neuronales locales (sherpa-onnx)
+
+### ✨ Nuevas Características
+- **Locución local con voces neuronales**: sherpa-onnx con **Kokoro multilingüe** (54 voces,
+  tres en español: Dora, Alex y Santa) y voces **Piper en español** livianas. Suenan en el
+  equipo, sin internet y **sin `espeak-ng`** (que no está en esta máquina y hacía fallar la
+  locución local en Linux).
+- **Modelos → Voces para leer**: catálogo de voces con tamaño y calidad, **Descargar** (barra
+  de progreso, reanudación y verificación SHA-256), **Probar** (lee una frase sin cambiar la
+  configuración) y **Usar**. Voz por defecto: Kokoro int8 con una voz en español.
+- **Ajustes → Voz → Locución → Local (voces neuronales)**: voz, hablante dentro de Kokoro (los
+  de español primero), velocidad e hilos.
+- **Botón "Leer en voz alta" en cada respuesta del asistente**: lee por **frases** (la
+  siguiente se sintetiza mientras suena la actual, así la primera empieza enseguida) y se corta
+  al pedir otra lectura. El texto se limpia antes: sin markdown, sin bloques de código.
+- El binario oficial `sherpa-onnx-offline-tts` se gestiona como `llama-server` y `whisper-cli`
+  (P1): variante `cpu`, releases **1.x** (las 2.x quitaron espeak-ng y no traen voces en
+  español), actualización pendiente al siguiente uso, respaldo y versiones rotas.
+
+### 🔧 Cambios
+- `TtsProvider.SHERPA` y campos nuevos en `voice.tts`: `sherpaVoz`, `sherpaHablante` (`--sid`),
+  `sherpaHilos`, `sherpaPath` (binario propio) y `sherpaVelocidad`. Las voces se guardan en
+  `voice.vocesDir` (`models/voces`). No cambia `configVersion`: los valores por defecto ya
+  funcionan.
+- La lectura en voz alta del chat por voz usa el mismo lector por frases: ambos caminos
+  (`speakAnswers` y el botón por mensaje) comparten `LectorEnVoz`.
+
+## v0.19.1 (2026-12-04) — Respuestas fieles a la documentación, en varios idiomas
+
+### 🐛 Correcciones
+- **"Como hago un script en cpp" inventaba la API** (`#include "FunshiEngineGL.h"`,
+  `class … : public Script`). Causas en la búsqueda: "C++" se perdía al tokenizar, no
+  había raíz común (`script/scripting`), las subsecciones no llevaban el título de su
+  sección y las plantillas de código se cortaban a la mitad. Ahora la pregunta trae la
+  plantilla real (`IScriptBehaviour`, `REFLECT_*`, `FUNSHI_CREAR_COMPORTAMIENTO`).
+- El prompt de Docs prohíbe inventar includes, clases, macros o métodos que no estén en
+  el contexto, y responde los seguimientos con el contexto nuevo.
+- La documentación indexada estaba vieja (una copia del manual de octubre).
+
+### ✨ Nuevas Características
+- **Documentación de FunshiEngine desde GitHub** por defecto: `doc/` y README de
+  FunshiEngineOpenGL, FunshiEngineCLI y FunshiEngineAssets (se actualiza al reindexar;
+  sin red usa la caché).
+- **Multilingüe**: idioma por sufijo (`.en`, `.pt`, `.de`, `.ru`, `.ja`…), búsqueda en
+  cualquier alfabeto, una sola versión de cada documento (la del idioma de la pregunta o
+  el original) e idioma de respuesta fijo para la conversación. El estado del índice
+  muestra los idiomas cargados.
+- Búsqueda: bloques de código enteros, ruta de títulos con más peso, `C++` ≠ `.cpp`,
+  raíz simple, sinónimos de dominio y la pregunta anterior con menos peso.
+
+### 🔧 Cambios
+- Config **v10**: agrega las fuentes de FunshiEngine si no había ninguna y pasa los
+  fragmentos de 1200/150 a 1600/200 (si eran los de fábrica).
+
 ## v0.19.0 (2026-12-04) — Perfil del asistente: Silvy
 
 ### ✨ Nuevas Características

@@ -155,6 +155,12 @@ fun ChatPane(vm: ChatViewModel) {
                                 ) {
                                     { vm.regenerate(index) }
                                 } else null,
+                                // Leer la respuesta con el motor de locución.
+                                onSpeak = if (
+                                    m.role == "assistant" && m.text.isNotBlank() && m.text != "…"
+                                ) {
+                                    { vm.leerEnVozAlta(m.text) }
+                                } else null,
                                 esUltimo = index == vm.messages.lastIndex,
                             )
                         }
@@ -319,7 +325,7 @@ private fun BoxScope.EstadoVacio(vm: ChatViewModel, focus: FocusRequester) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
-            vm.nombreAsistente()?.let { "Hola, soy $it. ¿En qué te ayudo?" } ?: "¿En qué te ayudo?",
+            "Hola, soy ${vm.nombreAsistente()}. ¿En qué te ayudo?",
             style = MaterialTheme.typography.headlineSmall,
             color = cs.onSurface,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
