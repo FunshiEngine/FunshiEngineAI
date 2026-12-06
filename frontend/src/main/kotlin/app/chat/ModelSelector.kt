@@ -23,8 +23,8 @@ import app.shell.Atajo
 import llm.config.LlmMode
 
 /**
- * Botón de modelo de la cabecera del chat: muestra el modelo en uso y permite
- * cambiar a otro ya montado sin salir de la conversación.
+ * Selector de modelo de la franja inferior del redactor: muestra el modelo en
+ * uso y permite cambiar a otro ya montado sin salir de la conversación.
  *
  * Sólo lista modelos locales **descargados** y APIs guardadas. Si no hay
  * ninguno, el botón lleva directo a Modelos para descargar o configurar.

@@ -3,16 +3,17 @@
 ## v0.21.6 (2026-12-06) — Cambio rápido de modelo y redactor más limpio
 
 ### ✨ Nuevas Características
-- **Botón de modelo en la cabecera del chat**: muestra el modelo en uso y abre un menú con los
-  **modelos locales ya descargados** y las **APIs guardadas**; un clic cambia de motor sin salir
-  del chat (el modelo activo queda marcado y los multimodales llevan la insignia **visión**).
+- **Botón de modelo en la franja inferior del redactor**: muestra el modelo en uso y abre un menú
+  con los **modelos locales ya descargados** y las **APIs guardadas**; un clic cambia de motor sin
+  salir del chat (el modelo activo queda marcado y los multimodales llevan la insignia **visión**).
 - Sin modelos montados, el botón avisa y lleva directo a **Modelos** para descargar o configurar.
   El pie del menú ofrece siempre "Descargar o configurar modelos…".
 - **Imágenes según lo que el modelo puede leer**: con un modelo sin visión, el clip se muestra
   desactivado y el redactor indica **"Imágenes desactivadas"**. Tocar, pegar (Ctrl+V), soltar o
   enviar una imagen explica el motivo y ofrece las salidas (Qwen3-VL local o una API multimodal).
-- **Franja inferior punteada** en el redactor: adjuntar y dictado viven debajo de una línea
-  punteada, separados del texto y del botón enviar, para descomprimir el cuadro de escritura.
+- **Franja inferior punteada** en el redactor: adjuntar, dictado y el selector de modelo viven
+  debajo de una línea punteada, separados del texto y del botón enviar, para descomprimir el
+  cuadro de escritura.
 
 ### 🔧 Cambios
 - En modo remoto la visión ya no se da por sentada: se deduce del nombre del modelo

@@ -991,13 +991,13 @@ falta un motor externo (whisper.cpp, motor de voz del sistema).
 | `app/shell/AppShell.kt` | Layout raíz: barra lateral + pantalla activa + banners de error y progreso |
 | `app/shell/Sidebar.kt` | Barra lateral única (264/60 dp): nuevo chat, buscador, chats, navegación; el pie con el modelo ya no se muestra expandida (sólo el punto de estado al colapsar) |
 | `app/shell/ChatTreeList.kt` | Árbol de chats/carpetas (drag & drop, click derecho o "…", búsqueda plana); la fila activa se resalta sólo en la pantalla del chat. Durante el arrastre: fantasma con ícono, destino pintado (dentro/después/inválido), línea de inserción, ayuda al pie y auto-expansión de carpetas cerradas |
-| `app/chat/ChatPane.kt` | UI del chat: cabecera (título, `ModeloButton`, modo General/Docs, menú ⋮), mensajes (columna de 860 dp centrada), redactor y línea de estado |
-| `app/chat/ModelSelector.kt` | Botón de modelo de la cabecera: etiqueta del motor activo y menú con modelos locales descargados + APIs guardadas (activo, insignia de visión); sin opciones lleva a Modelos |
+| `app/chat/ChatPane.kt` | UI del chat: cabecera (título, modo General/Docs, menú ⋮), mensajes (columna de 860 dp centrada), redactor y línea de estado |
+| `app/chat/ModelSelector.kt` | Selector de modelo de la franja inferior del redactor: etiqueta del motor activo y menú con modelos locales descargados + APIs guardadas (activo, insignia de visión); sin opciones lleva a Modelos |
 | `app/chat/MessageBubble.kt` | Mensaje: burbuja del usuario, respuesta de la IA a todo el ancho, acciones al pasar el mouse |
 | `app/chat/ToolCallCard.kt` | Tarjeta de herramienta: nombre, argumentos, estado y resultado |
 | `app/chat/AttachmentCard.kt` | Tarjeta de adjunto: nombre, tamaño, tipo y acciones Abrir / Guardar… |
 | `app/chat/PermissionDialog.kt` | Diálogo de permiso de herramienta (Permitir siempre / Una vez / Cancelar) |
-| `app/chat/ComposerBar.kt` | Redactor, cola de mensajes, enviar/detener y sugerencias de comandos con teclado (↑↓, Tab, Esc); adjuntar y dictado viven en una franja inferior separada por una línea punteada |
+| `app/chat/ComposerBar.kt` | Redactor, cola de mensajes, enviar/detener y sugerencias de comandos con teclado (↑↓, Tab, Esc); adjuntar, dictado y el selector de modelo viven en una franja inferior separada por una línea punteada |
 | `app/chat/ChatVoice.kt` | Estado y operaciones de voz: dictado, chat por voz y mutadores de la config de voz |
 | `app/chat/VoiceBar.kt` | Barra de estado de voz y botón de dictado |
 | `app/chat/ChatScrollbarAdapter.kt` | Scrollbar de altura estable (no salta con respuestas largas) |

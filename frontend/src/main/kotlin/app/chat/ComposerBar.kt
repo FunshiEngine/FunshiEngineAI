@@ -201,6 +201,8 @@ internal fun ComposerBar(
                             )
                         }
                     }
+                    Spacer(Modifier.width(6.dp))
+                    ModeloButton(vm)
                 }
             }
             // Cola de mensajes escritos mientras la IA respondía:
