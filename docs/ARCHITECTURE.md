@@ -725,9 +725,9 @@ muestra; la conversación se guarda igual en el chat activo.
 Latencia percibida: la muletilla "Mmm, dejame ver." se sintetiza una vez al entrar y se
 reproduce si el LLM no empezó a responder en 1,2 s; la pantalla muestra el tiempo hasta el
 **primer audio del turno**. Con la voz Kokoro se avisa (~5 s) y se ofrece cambiar a Piper
-(~3 s); el aviso se puede cerrar con la ×. El modo es **semidúplex** a propósito: el micrófono
-se cierra mientras suena la respuesta. El barge-in por voz (micrófono abierto con cancelación
-de eco) queda como fase opcional fuera de P7.
+(~3 s); el aviso se cierra con la × o desaparece al medirse el primer audio. El modo es
+**semidúplex** a propósito: el micrófono se cierra mientras suena la respuesta. El barge-in por
+voz (micrófono abierto con cancelación de eco) queda como fase opcional fuera de P7.
 
 En la UI: destino **Modo voz** en la barra lateral, subtítulos de una línea (toggle, sin
 persistir), **Interrumpir** (botón o Esc) y **Salir**.

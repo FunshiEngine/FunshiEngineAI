@@ -17,8 +17,9 @@
 ## v0.21.2 (2026-12-06) — Retoques del modo voz
 
 ### 🔧 Cambios
-- El aviso de latencia ("Kokoro tarda ~5 s...") ahora se puede **cerrar con la ×** y no queda
-  fijo en pantalla durante toda la conversación; el botón **Cambiar voz** sigue disponible.
+- El aviso de latencia ("Kokoro tarda ~5 s...") ya no queda fijo en pantalla: se **cierra con
+  la ×** o **desaparece solo** al medirse el primer audio del turno. El botón **Cambiar voz**
+  sigue disponible mientras se muestra.
 - La cabecera del chat ya no muestra el botón **Chat por voz**: el **Modo voz** dedicado es la
   vía para conversar hablando. El comando `/voz` del chat de texto sigue existiendo.
 

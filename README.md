@@ -103,7 +103,7 @@ referencia de API. |
   real del micrófono y del altavoz y cambia de ánimo según lo que se dice, con **subtítulos de
   una línea**, **Interrumpir** (botón o Esc) y **Salir** que libera el micrófono. Lo dicho y lo
   respondido queda en el chat activo. Conviene una voz Piper (primera frase en ~3 s); con
-  Kokoro la pantalla avisa (el aviso se puede cerrar) y ofrece cambiarla.
+  Kokoro la pantalla avisa (se cierra con la × o tras el primer audio) y ofrece cambiarla.
 
 ## Regla central: no inventar sin referencia
 

@@ -86,7 +86,9 @@ fun VoiceModePane(vm: ChatViewModel) {
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Cabecera(subtitulos) { subtitulos = !subtitulos }
-            if (avisoVozLenta && vozLenta(vm)) AvisoVozLenta(vm) { avisoVozLenta = false }
+            if (vozLenta(vm) && avisoVozLenta && vm.vozLatenciaMs == null) {
+                AvisoVozLenta(vm) { avisoVozLenta = false }
+            }
             Spacer(Modifier.weight(0.7f))
             if (fase == VozFase.ERROR) {
                 PanelError(vm)
