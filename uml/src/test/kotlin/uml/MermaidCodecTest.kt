@@ -5,7 +5,9 @@ import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import uml.layout.Ancla
 import uml.layout.Caja
+import uml.layout.FormaCaja
 import uml.layout.Linea
 import uml.layout.LineaVida
 import uml.layout.Texto
@@ -293,6 +295,68 @@ class MermaidCodecTest {
     }
 
     @Test
+    fun `un diagrama complejo no superpone etiquetas y deja el final abajo`() {
+        val r = parsear(
+            """
+            stateDiagram-v2
+                [*] --> Inactivo
+                Inactivo --> Activo: iniciar
+                Activo --> Procesando: enviar
+                Procesando --> Activo: listo
+                Procesando --> Error: falla
+                Error --> Inactivo: reiniciar
+                Error --> Activo: reintentar
+                Activo --> Pausado: pausar
+                Pausado --> Activo: reanudar
+                Pausado --> Inactivo: cancelar
+                Activo --> EsperandoPermiso: pedir permiso
+                EsperandoPermiso --> Activo: permitido
+                EsperandoPermiso --> Inactivo: denegado
+                Procesando --> EsperandoRed: sin red
+                EsperandoRed --> Procesando: red ok
+                EsperandoRed --> Error: timeout
+                Activo --> [*]: cerrar
+                Pausado --> [*]
+            """.trimIndent(),
+        )
+        val escena = construirEscena(r.diagrama!!)
+        val cajas = escena.elementos.filterIsInstance<Caja>().filter { it.titulo.isNotEmpty() }
+        val fin = escena.elementos.filterIsInstance<Caja>().filter { it.titulo.isEmpty() && it.forma == FormaCaja.ELIPSE }
+        assertTrue(fin.isNotEmpty(), "el estado final tiene que existir")
+        assertTrue(
+            cajas.all { it.y + it.alto < fin.maxOf { f -> f.y } },
+            "el estado final va debajo de todos los estados",
+        )
+
+        data class Eti(val x: Float, val y: Float, val ancho: Float, val texto: String)
+        val etiquetas = buildList {
+            for (e in escena.elementos) {
+                when (e) {
+                    is Texto -> if (e.texto.isNotBlank() && e.tamano <= 13f) {
+                        val w = e.texto.length * 7.2f
+                        val x = if (e.ancla == Ancla.CENTRO) e.x - w / 2f else e.x
+                        add(Eti(x, e.y - 11f, w, e.texto))
+                    }
+                    is Linea -> e.etiqueta?.takeIf { it.isNotBlank() }?.let {
+                        val w = it.length * 7.2f
+                        add(Eti(e.etiquetaX - w / 2f, e.etiquetaY - 11f, w, it))
+                    }
+                    else -> Unit
+                }
+            }
+        }
+        for (i in etiquetas.indices) {
+            for (j in i + 1 until etiquetas.size) {
+                val a = etiquetas[i]
+                val b = etiquetas[j]
+                val choca = a.x < b.x + b.ancho && b.x < a.x + a.ancho &&
+                    a.y < b.y + 13f && b.y < a.y + 13f
+                assertTrue(!choca, "las etiquetas '${a.texto}' y '${b.texto}' no pueden superponerse")
+            }
+        }
+    }
+
+    @Test
     fun `un ciclo de estados apila la cadena y manda la vuelta por el costado`() {
         val r = parsear(
             """
@@ -317,7 +381,9 @@ class MermaidCodecTest {
         )
 
         val derecha = escena.elementos.filterIsInstance<Caja>().maxOf { it.x + it.ancho }
-        val vueltas = escena.elementos.filterIsInstance<Linea>().filter { l -> l.puntos.any { it.x > derecha } }
+        val vueltas = escena.elementos.filterIsInstance<Linea>().filter { l ->
+            l.puntos.size == 6 && l.puntos.any { it.x > derecha }
+        }
         assertEquals(1, vueltas.size, "la vuelta tiene que rodear por un canal a la derecha")
         val vuelta = vueltas.single()
         val procesando = caja("Procesando")

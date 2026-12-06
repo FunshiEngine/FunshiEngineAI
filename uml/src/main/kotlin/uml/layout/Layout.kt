@@ -15,8 +15,8 @@ import kotlin.math.min
  */
 
 private const val MARGEN = 36f
-private const val HUECO_X = 76f
-private const val HUECO_Y = 46f
+private const val HUECO_X = 96f
+private const val HUECO_Y = 64f
 private const val ALTO_LINEA = 18f
 private const val CARACTER = 7.2f
 private const val PADDING = 12f
@@ -65,6 +65,38 @@ private data class Rect(val x: Float, val y: Float, val ancho: Float, val alto: 
     val abajo: Float get() = y + alto
     val cx: Float get() = x + ancho / 2f
     val cy: Float get() = y + alto / 2f
+}
+
+/**
+ * Reserva de etiquetas: cuando dos textos caen sobre la misma franja (varias
+ * transiciones entre las mismas dos filas, canales de vuelta contiguos) los
+ * corre en vertical para que no se pisen.
+ */
+private class ZonaEtiquetas {
+    private val puestas = mutableListOf<Rect>()
+
+    fun ubicar(cx: Float, base: Float, texto: String): Pair<Float, Float> {
+        val ancho = anchoTexto(texto)
+        fun caja(y: Float) = Rect(cx - ancho / 2f - 2f, y - 12f, ancho + 4f, 16f)
+        fun choca(y: Float): Boolean {
+            val c = caja(y)
+            return puestas.any { r -> c.x < r.derecha && r.x < c.derecha && c.y < r.abajo && r.y < c.abajo }
+        }
+        var y = base
+        var intento = 0
+        while (intento < 12 && choca(y)) {
+            y = base + ((intento / 2) + 1) * 17f * if (intento % 2 == 0) 1f else -1f
+            intento++
+        }
+        puestas += caja(y)
+        return cx to y
+    }
+}
+
+/** Separación entre canales de vuelta: alcanza para que la etiqueta de cada uno no invada el siguiente. */
+private fun pasoCarril(etiquetas: List<String?>): Float {
+    val ancho = etiquetas.mapNotNull { it?.takeIf { t -> t.isNotBlank() } }.maxOfOrNull { anchoTexto(it) } ?: 0f
+    return max(24f, ancho + 18f)
 }
 
 private fun limites(elementos: List<ElementoEscena>): Pair<Float, Float> {
@@ -140,18 +172,20 @@ private fun escenaClases(d: ClassDiagram): Escena {
         )
     }
 
+    val zonas = ZonaEtiquetas()
     for (rel in d.relaciones) {
         val a = rects[rel.origen] ?: continue
         val b = rects[rel.destino] ?: continue
         val (puntos, punta, tenue) = ruta(a, b, rel)
         val (mx, my) = puntoEtiqueta(puntos, rel.etiqueta)
+        val (ex, ey) = rel.etiqueta?.takeIf { it.isNotBlank() }?.let { zonas.ubicar(mx, my, it) } ?: (mx to my)
         elementos += Linea(
             puntos = puntos,
             punteada = tenue,
             punta = punta,
             etiqueta = rel.etiqueta,
-            etiquetaX = mx,
-            etiquetaY = my,
+            etiquetaX = ex,
+            etiquetaY = ey,
         )
         rel.multOrigen?.let { elementos += Texto(puntos.first().x + 8f, puntos.first().y + 12f, it, 11f) }
         rel.multDestino?.let { elementos += Texto(puntos.last().x + 8f, puntos.last().y - 8f, it, 11f) }
@@ -177,10 +211,15 @@ private fun escenaEstados(d: StateDiagram): Escena {
             }
         }
     }
-    val nivel = niveles(
+    val nivelBase = niveles(
         ids = d.estados.map { it.id },
         padres = d.transiciones.map { it.de to it.a },
     )
+    // El estado final siempre debajo de todo: si comparte fila con estados
+    // intermedios, sus flechas atraviesan el centro del diagrama.
+    val nivel = nivelBase.toMutableMap()
+    val filaFinal = (nivelBase.values.maxOrNull() ?: 0) + 1
+    d.estados.filter { it.tipo == EstadoTipo.FIN }.forEach { nivel[it.id] = filaFinal }
     val rects = ubicar(d.estados.map { it.id }, tamanos, nivel)
     val elementos = mutableListOf<ElementoEscena>()
 
@@ -220,6 +259,12 @@ private fun escenaEstados(d: StateDiagram): Escena {
     }
 
     val baseRetorno = (rects.values.maxOfOrNull { it.derecha } ?: MARGEN) + 30f
+    val paso = pasoCarril(
+        d.transiciones
+            .filter { (nivel[it.a] ?: 0) < (nivel[it.de] ?: 0) }
+            .map { it.etiqueta },
+    )
+    val zonas = ZonaEtiquetas()
     var carril = 0
     for (t in d.transiciones) {
         val a = rects[t.de] ?: continue
@@ -230,11 +275,12 @@ private fun escenaEstados(d: StateDiagram): Escena {
             nb < na -> {
                 // Vuelta (o ciclo): por un canal a la derecha, sin pisar el
                 // avance que va y vuelve entre los mismos centros.
-                val canal = baseRetorno + carril * 24f
+                val canal = baseRetorno + carril * paso
                 carril++
                 elementos += Linea(rutaRetorno(a, b, canal), punta = Punta.FLECHA)
                 t.etiqueta?.takeIf { it.isNotBlank() }?.let {
-                    elementos += Texto(canal + 8f, (a.cy + b.cy) / 2f, it, 11.5f, ColorEscena.TENUE)
+                    val (ex, ey) = zonas.ubicar(canal + 8f + anchoTexto(it) / 2f, (a.cy + b.cy) / 2f, it)
+                    elementos += Texto(ex, ey, it, 11.5f, ColorEscena.TENUE, ancla = Ancla.CENTRO, fondo = ColorEscena.CAJA)
                 }
             }
             nb - na > 1 -> {
@@ -245,15 +291,18 @@ private fun escenaEstados(d: StateDiagram): Escena {
                 val puntos = rutaLarga(a, b, canal)
                 elementos += Linea(puntos, punta = Punta.FLECHA)
                 t.etiqueta?.takeIf { it.isNotBlank() }?.let {
-                    elementos += Texto(canal + 8f, a.abajo + 38f, it, 11.5f, ColorEscena.TENUE)
+                    val (ex, ey) = zonas.ubicar(canal + 8f + anchoTexto(it) / 2f, a.abajo + 38f, it)
+                    elementos += Texto(ex, ey, it, 11.5f, ColorEscena.TENUE, ancla = Ancla.CENTRO, fondo = ColorEscena.CAJA)
                 }
             }
             else -> {
                 val (puntos, punta, tenue) = rutaRect(a, b, Punta.FLECHA, false)
-                val (mx, my) = puntoEtiqueta(puntos, t.etiqueta)
+                val etiqueta = t.etiqueta
+                val (mx, my) = puntoEtiqueta(puntos, etiqueta)
+                val (ex, ey) = etiqueta?.takeIf { it.isNotBlank() }?.let { zonas.ubicar(mx, my, it) } ?: (mx to my)
                 elementos += Linea(
                     puntos, punteada = tenue, punta = punta,
-                    etiqueta = t.etiqueta, etiquetaX = mx, etiquetaY = my,
+                    etiqueta = etiqueta, etiquetaX = ex, etiquetaY = ey,
                 )
             }
         }
@@ -308,6 +357,12 @@ private fun escenaFlujo(d: FlowDiagram): Escena {
     }
 
     val baseRetorno = (rects.values.maxOfOrNull { it.derecha } ?: MARGEN) + 30f
+    val paso = pasoCarril(
+        d.aristas
+            .filter { (nivel[it.a] ?: 0) < (nivel[it.de] ?: 0) }
+            .map { it.etiqueta },
+    )
+    val zonas = ZonaEtiquetas()
     var carril = 0
     for (a in d.aristas) {
         val de = rects[a.de] ?: continue
@@ -317,11 +372,12 @@ private fun escenaFlujo(d: FlowDiagram): Escena {
         val punta = if (a.flecha) Punta.FLECHA else Punta.NINGUNA
         when {
             nh < nd -> {
-                val canal = baseRetorno + carril * 24f
+                val canal = baseRetorno + carril * paso
                 carril++
                 elementos += Linea(rutaRetorno(de, hacia, canal), punteada = a.punteada, punta = punta)
                 a.etiqueta?.takeIf { it.isNotBlank() }?.let {
-                    elementos += Texto(canal + 8f, (de.cy + hacia.cy) / 2f, it, 11.5f, ColorEscena.TENUE)
+                    val (ex, ey) = zonas.ubicar(canal + 8f + anchoTexto(it) / 2f, (de.cy + hacia.cy) / 2f, it)
+                    elementos += Texto(ex, ey, it, 11.5f, ColorEscena.TENUE, ancla = Ancla.CENTRO, fondo = ColorEscena.CAJA)
                 }
             }
             nh - nd > 1 -> {
@@ -332,13 +388,15 @@ private fun escenaFlujo(d: FlowDiagram): Escena {
                 val puntos = rutaLarga(de, hacia, canal)
                 elementos += Linea(puntos, punteada = a.punteada, punta = punta)
                 a.etiqueta?.takeIf { it.isNotBlank() }?.let {
-                    elementos += Texto(canal + 8f, de.abajo + 38f, it, 11.5f, ColorEscena.TENUE)
+                    val (ex, ey) = zonas.ubicar(canal + 8f + anchoTexto(it) / 2f, de.abajo + 38f, it)
+                    elementos += Texto(ex, ey, it, 11.5f, ColorEscena.TENUE, ancla = Ancla.CENTRO, fondo = ColorEscena.CAJA)
                 }
             }
             else -> {
                 val (puntos, p, tenue) = rutaRect(de, hacia, punta, a.punteada)
                 val (mx, my) = puntoEtiqueta(puntos, a.etiqueta)
-                elementos += Linea(puntos, punteada = tenue, punta = p, etiqueta = a.etiqueta, etiquetaX = mx, etiquetaY = my)
+                val (ex, ey) = a.etiqueta?.takeIf { it.isNotBlank() }?.let { zonas.ubicar(mx, my, it) } ?: (mx to my)
+                elementos += Linea(puntos, punteada = tenue, punta = p, etiqueta = a.etiqueta, etiquetaX = ex, etiquetaY = ey)
             }
         }
     }

@@ -272,7 +272,16 @@ private fun DrawScope.dibujarTexto(t: Texto, colores: ColoresEscena, medidor: Te
         Ancla.CENTRO -> t.x - ancho / 2f
         Ancla.DERECHA -> t.x - ancho
     }
-    drawText(layout, topLeft = Offset(x, t.y - layout.getLineBaseline(0)))
+    val top = t.y - layout.getLineBaseline(0)
+    t.fondo?.let { token ->
+        drawRoundRect(
+            colores.de(token),
+            Offset(x - 4f, top - 2f),
+            Size(ancho + 8f, layout.size.height + 4f),
+            CornerRadius(4f),
+        )
+    }
+    drawText(layout, topLeft = Offset(x, top))
 }
 
 private fun DrawScope.dibujarLinea(l: Linea, colores: ColoresEscena, medidor: TextMeasurer) {
@@ -298,13 +307,15 @@ private fun DrawScope.dibujarLinea(l: Linea, colores: ColoresEscena, medidor: Te
     if (etiqueta != null) {
         val estilo = TextStyle(color = colores.tenue, fontSize = 11.5f.toSp(), fontFamily = FontFamily.SansSerif)
         val layout = medidor.measure(AnnotatedString(etiqueta), estilo, maxLines = 1, softWrap = false)
-        drawText(
-            layout,
-            topLeft = Offset(
-                l.etiquetaX - layout.size.width / 2f,
-                l.etiquetaY - layout.getLineBaseline(0),
-            ),
+        val x = l.etiquetaX - layout.size.width / 2f
+        val top = l.etiquetaY - layout.getLineBaseline(0)
+        drawRoundRect(
+            colores.de(ColorEscena.CAJA),
+            Offset(x - 4f, top - 2f),
+            Size(layout.size.width + 8f, layout.size.height + 4f),
+            CornerRadius(4f),
         )
+        drawText(layout, topLeft = Offset(x, top))
     }
 }
 

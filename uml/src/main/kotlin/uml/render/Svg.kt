@@ -152,6 +152,18 @@ object SvgExporter {
             Ancla.DERECHA -> "end"
         }
         val peso = if (t.negrita) """ font-weight="600"""" else ""
+        t.fondo?.let { token ->
+            val ancho = t.texto.length * t.tamano * 0.62f + 8f
+            val x = when (t.ancla) {
+                Ancla.IZQUIERDA -> t.x - 4f
+                Ancla.CENTRO -> t.x - ancho / 2f
+                Ancla.DERECHA -> t.x - ancho + 4f
+            }
+            sb.append(
+                """<rect x="${x.fmt()}" y="${(t.y - t.tamano - 1f).fmt()}" width="${ancho.fmt()}" """ +
+                    """height="${(t.tamano + 6f).fmt()}" rx="4" fill="${paleta.getValue(token)}"/>""",
+            ).append('\n')
+        }
         sb.append(
             """<text x="${t.x.fmt()}" y="${t.y.fmt()}" font-family="$FUENTE" font-size="${t.tamano.fmt()}" """ +
                 """fill="${paleta.getValue(t.color)}" text-anchor="$ancla"$peso>${esc(t.texto)}</text>""",
@@ -173,6 +185,11 @@ object SvgExporter {
                 """stroke-width="1.4"$guion$marca/>""",
         ).append('\n')
         if (l.etiqueta != null) {
+            val ancho = l.etiqueta.length * 11.5f * 0.62f + 8f
+            sb.append(
+                """<rect x="${(l.etiquetaX - ancho / 2f).fmt()}" y="${(l.etiquetaY - 12.5f).fmt()}" """ +
+                    """width="${ancho.fmt()}" height="17.5" rx="4" fill="${paleta.getValue(ColorEscena.CAJA)}"/>""",
+            ).append('\n')
             sb.append(
                 """<text x="${l.etiquetaX.fmt()}" y="${l.etiquetaY.fmt()}" font-family="$FUENTE" font-size="11.5" """ +
                     """fill="${paleta.getValue(ColorEscena.TENUE)}" text-anchor="middle">${esc(l.etiqueta)}</text>""",

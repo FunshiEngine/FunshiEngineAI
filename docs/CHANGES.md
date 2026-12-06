@@ -1,5 +1,26 @@
 # Registro de Cambios - FunshiEngineAI
 
+## v0.26.1 (2026-12-06) — UML: diagramas complejos legibles
+
+### 🔧 Cambios
+- **Estado final abajo**: `[*]` se ubica siempre en una fila por debajo de todos los estados;
+  antes podía compartir fila con estados intermedios y sus flechas cruzaban el centro.
+- **Canales de vuelta separados por etiqueta**: la distancia entre canales ahora depende del
+  texto más ancho (`pasoCarril`), así "cancelar", "denegado" y "permitido" no se superponen.
+- **Etiquetas sin colisiones**: `ZonaEtiquetas` desplaza en vertical las etiquetas que caen
+  sobre la misma franja (varias transiciones entre dos filas) y se reserva también para clases
+  y flujo.
+- **Fondo de etiqueta**: las etiquetas de aristas llevan un chip del color de la caja
+  (`Texto.fondo` y `Linea.etiqueta`) en la vista previa y en el SVG; las aristas que pasan por
+  detrás ya no cortan el texto.
+- Más aire entre filas y columnas (64 px y 96 px).
+- 640 tests verdes (nuevo: diagrama de 8 estados y 18 transiciones sin etiquetas superpuestas,
+  con el final debajo de todo).
+
+### 🔎 Verificado
+- En runtime, el diagrama de 8 estados / 18 transiciones se lee completo: etiquetas legibles con
+  su fondo, final al pie y sin textos encimados.
+
 ## v0.26.0 (2026-12-06) — Modo voz: inicio explícito, interrupción real y captura
 
 ### ✨ Nuevas Características

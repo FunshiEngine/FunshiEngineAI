@@ -1121,7 +1121,11 @@ El camino es siempre el mismo: **texto → parseo → modelo → layout → `Esc
    `app-home/uml/historial/` (últimas 12) y el diálogo **Historial** permite restaurarla.
 
 Las etiquetas de las aristas se ubican sobre el tramo medio; si ese tramo es vertical se corren
-a la derecha para que la flecha no las atraviese.
+a la derecha para que la flecha no las atraviese. `ZonaEtiquetas` desplaza en vertical las que
+caen sobre la misma franja (varias transiciones entre las mismas filas), los canales de vuelta
+se separan según el ancho de su etiqueta y el estado final `[*]` se fuerza a la última fila.
+Las etiquetas llevan un fondo del color de la caja (`Texto.fondo`, chip en `Linea.etiqueta`) en
+la vista previa y en el SVG: las aristas que cruzan por detrás ya no cortan el texto.
 
 Lo que queda para P6 (lienzo con arrastre, inspector, undo/redo, PDF, draw.io, escáner de
 código, chat lateral) no cambia este pipeline: se agrega encima de la `Escena`.

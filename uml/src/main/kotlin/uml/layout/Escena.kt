@@ -64,6 +64,8 @@ data class Texto(
     val color: ColorEscena = ColorEscena.TEXTO,
     val negrita: Boolean = false,
     val ancla: Ancla = Ancla.IZQUIERDA,
+    /** Si no es null, se pinta un fondo de ese color para que las aristas no corten el texto. */
+    val fondo: ColorEscena? = null,
 ) : ElementoEscena
 
 data class Linea(
