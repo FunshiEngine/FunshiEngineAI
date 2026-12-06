@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import app.core.GatitoAnimo
 import app.core.VozFase
@@ -67,72 +68,76 @@ fun GatitoAvatar(
         animationSpec = infiniteRepeatable(tween(1600), RepeatMode.Reverse),
         label = "cola",
     )
+    // Rebote corto al hablar: le da vida sin mover la sombra del piso.
+    val habla by transicion.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(460), RepeatMode.Reverse),
+        label = "habla",
+    )
     val nivelSeguro = nivel.coerceIn(0f, 1f)
     val hablando = fase == VozFase.HABLANDO
-    val escuchando = fase == VozFase.ESCUCHANDO || fase == VozFase.INACTIVA
     val ojos = celdasOjos(animo, ojosCerrados)
     val boca = celdasBoca(animo, hablando, nivelSeguro)
 
     Canvas(modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) {
-        val lado = min(size.width, size.height) * 0.92f
+        val lado = min(size.width, size.height) * 0.89f
         val celda = lado / LADO_GRILLA
-        val x0 = (size.width - lado) / 2f
-        val y0 = (size.height - lado) / 2f
-
-        if (escuchando) {
-            val respiro = 0.5f + 0.5f * sin(pulso * 2f * PI.toFloat())
-            val extra = celda * (1.25f + 1.50f * respiro) +
-                (if (fase == VozFase.ESCUCHANDO) celda * 2.50f * nivelSeguro else 0f)
-            val grosor = celda * 2.75f
-            val brazo = celda * 13f
-            val izquierda = x0 + celda * 5.5f - extra
-            val derecha = x0 + celda * 114.5f + extra - grosor
-            val arriba = y0 + celda * 3.5f - extra
-            val abajo = y0 + celda * 108.5f + extra - grosor
-            val color = acento.copy(alpha = if (fase == VozFase.INACTIVA) 0.18f else 0.35f + 0.35f * nivelSeguro)
-            drawRect(color, Offset(izquierda, arriba), Size(brazo, grosor))
-            drawRect(color, Offset(izquierda, arriba), Size(grosor, brazo))
-            drawRect(color, Offset(derecha + grosor - brazo, arriba), Size(brazo, grosor))
-            drawRect(color, Offset(derecha, arriba), Size(grosor, brazo))
-            drawRect(color, Offset(izquierda, abajo), Size(brazo, grosor))
-            drawRect(color, Offset(izquierda, abajo + grosor - brazo), Size(grosor, brazo))
-            drawRect(color, Offset(derecha + grosor - brazo, abajo), Size(brazo, grosor))
-            drawRect(color, Offset(derecha, abajo + grosor - brazo), Size(grosor, brazo))
-        }
+        // El gato ocupa más a la derecha (cola), así que se corre para que el
+        // conjunto cabeza + cola + sombra quede centrado en el lienzo.
+        val x0 = (size.width - lado) / 2f - celda * 8.45f
+        val y0 = (size.height - lado) / 2f - celda * 8f
 
         pintarTramos(SOMBRA_CERCA, x0, y0, celda, acento.copy(alpha = 0.16f))
         pintarTramos(SOMBRA_LEJOS, x0, y0, celda, acento.copy(alpha = 0.08f))
 
-        val (izquierda, derecha) = when {
-            fase == VozFase.ERROR || animo == GatitoAnimo.TRISTE -> 3 to 3
-            animo == GatitoAnimo.PENSATIVA -> 3 to 0
-            animo == GatitoAnimo.CURIOSA -> 0 to if (pulso > 0.55f) -3 else 0
-            fase == VozFase.ESCUCHANDO -> -3 to -3
-            else -> 0 to 0
+        val salto = when {
+            hablando -> celda * (0.9f + 1.7f * nivelSeguro) * sin(habla * PI.toFloat())
+            fase == VozFase.PENSANDO -> celda * 0.9f * (0.5f + 0.5f * sin(pulso * 2f * PI.toFloat()))
+            else -> 0f
         }
-        pintarTramos(OREJA_IZQUIERDA, x0, y0, celda, acento, izquierda)
-        pintarTramos(OREJA_DERECHA, x0, y0, celda, acento, derecha)
+        translate(top = -salto) {
+            val (izquierda, derecha) = when {
+                fase == VozFase.ERROR || animo == GatitoAnimo.TRISTE -> 3 to 3
+                animo == GatitoAnimo.PENSATIVA -> 3 to 0
+                animo == GatitoAnimo.CURIOSA -> 0 to if (pulso > 0.55f) -3 else 0
+                fase == VozFase.ESCUCHANDO -> -3 to -3
+                else -> 0 to 0
+            }
+            pintarTramos(OREJA_IZQUIERDA, x0, y0, celda, acento, izquierda)
+            pintarTramos(OREJA_DERECHA, x0, y0, celda, acento, derecha)
 
-        pintarTramos(CABEZA, x0, y0, celda, acento)
-        pintarTramos(if (cola > 0.5f) COLA_ALTA else COLA_BAJA, x0, y0, celda, acento)
+            pintarTramos(CABEZA, x0, y0, celda, acento)
+            // Al hablar la cola se mueve al ritmo del rebote, no del vaivén lento.
+            val colaAlta = if (hablando) habla > 0.5f else cola > 0.5f
+            pintarTramos(if (colaAlta) COLA_ALTA else COLA_BAJA, x0, y0, celda, acento)
 
-        tallarTramos(aTramos(ojos), x0, y0, celda)
-        tallarTramos(NARIZ, x0, y0, celda)
-        tallarTramos(aTramos(boca), x0, y0, celda)
+            tallarTramos(aTramos(ojos), x0, y0, celda)
+            tallarTramos(NARIZ, x0, y0, celda)
+            tallarTramos(aTramos(boca), x0, y0, celda)
 
-        if (animo == GatitoAnimo.TRISTE || fase == VozFase.ERROR) {
-            pintarGlifo(acento.copy(alpha = 0.85f), x0 + 14 * celda, y0 + 82 * celda, celda, 4f)
+            if (animo == GatitoAnimo.TRISTE || fase == VozFase.ERROR) {
+                pintarGlifo(acento.copy(alpha = 0.85f), x0 + 14 * celda, y0 + 82 * celda, celda, 4f)
+            }
+        }
+
+        if (hablando && animo != GatitoAnimo.TRISTE && fase != VozFase.ERROR) {
+            // Dos destellos que titilan a contratiempo: alegría al conversar.
+            val faseA = 0.5f + 0.5f * sin(pulso * 2f * PI.toFloat())
+            val faseB = 0.5f + 0.5f * sin((pulso + 0.45f) * 2f * PI.toFloat())
+            pintarDestello(acento, x0 + celda * 5f, y0 + celda * 33f, celda, 5, 0.25f + 0.55f * faseA)
+            pintarDestello(acento, x0 + celda * 111f, y0 + celda * 24f, celda, 3, 0.25f + 0.55f * faseB)
         }
         if (fase == VozFase.PENSANDO) {
-            listOf(Celda(105, 15), Celda(110, 25), Celda(115, 35)).forEachIndexed { indice, punto ->
-                val avance = (pulso + indice * 0.28f) % 1f
-                val alpha = 0.20f + 0.60f * (1f - avance)
+            // Burbujas que crecen hacia afuera y ondulan: lectura de "pensando".
+            BURBUJAS.forEachIndexed { indice, burbuja ->
+                val onda = sin(pulso * 2f * PI.toFloat() + indice * 0.9f)
                 pintarGlifo(
-                    acento.copy(alpha = alpha),
-                    x0 + punto.columna * celda,
-                    y0 + punto.fila * celda,
+                    acento.copy(alpha = 0.30f + 0.45f * (0.5f + 0.5f * onda)),
+                    x0 + burbuja.columna * celda,
+                    y0 + (burbuja.fila + 1.4f * onda) * celda,
                     celda,
-                    4f,
+                    burbuja.lado,
                 )
             }
         }
@@ -147,6 +152,15 @@ private data class Punto(val x: Float, val y: Float)
 
 private data class Tramo(val fila: Int, val desde: Int, val hasta: Int)
 
+/** Burbuja de pensamiento: crece al alejarse de la cabeza y ondula. */
+private data class Burbuja(val columna: Int, val fila: Int, val lado: Float)
+
+private val BURBUJAS = listOf(
+    Burbuja(101, 33, 2f),
+    Burbuja(108, 24, 3f),
+    Burbuja(115, 15, 4.5f),
+)
+
 private const val OJO_IZQUIERDO_X = 42f
 private const val OJO_DERECHO_X = 78f
 private const val OJO_Y = 64f
@@ -160,8 +174,8 @@ private val OREJA_DERECHA: List<Tramo> = aTramos(
 )
 private val COLA_BAJA: List<Tramo> = aTramos(celdasCola(alta = false))
 private val COLA_ALTA: List<Tramo> = aTramos(celdasCola(alta = true))
-private val SOMBRA_CERCA: List<Tramo> = aTramos(elipse(60f, 112f, 34f, 3.5f))
-private val SOMBRA_LEJOS: List<Tramo> = aTramos(elipse(60f, 114f, 24f, 2.5f))
+private val SOMBRA_CERCA: List<Tramo> = aTramos(elipse(62f, 113f, 43f, 4.5f))
+private val SOMBRA_LEJOS: List<Tramo> = aTramos(elipse(62f, 116f, 31f, 3f))
 private val NARIZ: List<Tramo> = aTramos(triangulo(Punto(55f, 78f), Punto(65f, 78f), Punto(60f, 84f)))
 
 internal fun celdasCola(alta: Boolean): List<Celda> = if (alta) {
@@ -407,4 +421,21 @@ private fun DrawScope.tallarTramos(tramos: List<Tramo>, x0: Float, y0: Float, ce
 
 private fun DrawScope.pintarGlifo(color: Color, x: Float, y: Float, celda: Float, lado: Float) {
     drawRect(color, Offset(x, y), Size(lado * celda, lado * celda))
+}
+
+/** Destello pixelado en cruz: un píxel central y cuatro brazos. */
+private fun DrawScope.pintarDestello(
+    color: Color,
+    x: Float,
+    y: Float,
+    celda: Float,
+    tam: Int,
+    alpha: Float,
+) {
+    val c = color.copy(alpha = alpha)
+    val medio = tam / 2
+    for (i in 0 until tam) {
+        drawRect(c, Offset(x + i * celda, y + medio * celda), Size(celda + 0.8f, celda + 0.8f))
+        drawRect(c, Offset(x + medio * celda, y + i * celda), Size(celda + 0.8f, celda + 0.8f))
+    }
 }
