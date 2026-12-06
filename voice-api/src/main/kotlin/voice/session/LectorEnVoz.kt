@@ -56,6 +56,19 @@ class LectorEnVoz(
     fun detener() = playback.stop()
 
     /**
+     * Reproduce un clip ya sintetizado (p. ej. una muletilla cacheada).
+     * Cancelar la corrutina corta el audio.
+     */
+    suspend fun reproducir(clip: AudioClip) {
+        try {
+            playback.play(clip)
+        } catch (e: CancellationException) {
+            playback.stop()
+            throw e
+        }
+    }
+
+    /**
      * Nivel del audio que está sonando (RMS 0..1), o -1 si la salida no
      * expone amplitud (dobles de test): el avatar usa entonces su envolvente
      * procedural.

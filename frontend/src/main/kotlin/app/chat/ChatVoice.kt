@@ -1,13 +1,16 @@
 package app.chat
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
+import java.util.concurrent.atomic.AtomicReference
 import app.core.GatitoAnimo
 import app.core.VozFase
+import voice.api.TtsOptions
 import voice.audio.JdkAudioPlayback
 import voice.audio.JdkMicrophoneCapture
 import voice.config.SttProvider
@@ -224,11 +227,7 @@ internal fun ChatViewModel.startVoiceMode() {
     if (vozModoActivo) return
     if (voiceActive) stopVoiceChat()
     // Endpointing corto sólo en este modo: al callarse, se responde enseguida.
-    val ajustes = config.voice.capture.copy(
-        silenceTimeoutMs = MODO_SILENCIO_MS,
-        minRecordingMs = MODO_VOZ_MINIMA_MS,
-        maxRecordingMs = MODO_TOPE_MS,
-    )
+    val ajustes = ajustesModoVoz(config.voice.capture)
     val session = buildVoiceSession(requiereLocucion = true, ajustes = ajustes)
     if (session == null) {
         vozFase = VozFase.ERROR
@@ -254,6 +253,7 @@ internal fun ChatViewModel.startVoiceMode() {
     vozNivel = 0f
     vozSubtituloUsuario = ""
     vozSubtituloGatito = ""
+    vozLatenciaMs = null
     val lector = LectorEnVoz(tts, JdkAudioPlayback())
     vozLector = lector
     vozNivelJob = scope.launch {
@@ -273,6 +273,12 @@ internal fun ChatViewModel.startVoiceMode() {
         }
     }
     voiceJob = scope.launch {
+        // Muletilla sintetizada una vez: si el LLM tarda, hay voz humana
+        // mientras se espera (el estudio de latencia 2025 lo recomienda).
+        val muletilla = AtomicReference<voice.api.AudioClip?>(null)
+        launch(Dispatchers.IO) {
+            muletilla.set(runCatching { tts.synthesize(MULETILLA_TEXTO, TtsOptions()) }.getOrNull())
+        }
         try {
             while (vozModoActivo && isActive) {
                 vozFase = VozFase.ESCUCHANDO
@@ -282,6 +288,8 @@ internal fun ChatViewModel.startVoiceMode() {
                 voiceListening = true
                 val listened = session.listen()
                 voiceListening = false
+                // Desde acá se mide el presupuesto de latencia del turno.
+                val finEscucha = System.nanoTime()
                 val text = when (listened) {
                     is VoiceSession.ListenResult.Text -> listened.text
                     is VoiceSession.ListenResult.Silence -> continue
@@ -295,13 +303,27 @@ internal fun ChatViewModel.startVoiceMode() {
                 voiceTranscript = text
                 vozFase = VozFase.PENSANDO
                 aplicarAnimo(animoDe(VozFase.PENSANDO, text, ""))
-                val answer = askAndWaitForAnswer(text)
+                val espera = launch {
+                    delay(MULETILLA_MS)
+                    val clip = muletilla.get() ?: return@launch
+                    runCatching { lector.reproducir(clip) }
+                }
+                val answer = try {
+                    askAndWaitForAnswer(text)
+                } finally {
+                    // Si la respuesta llegó antes, la muletilla no suena.
+                    espera.cancel()
+                    lector.detener()
+                }
                 if (answer.isBlank()) continue
                 vozFase = VozFase.HABLANDO
                 aplicarAnimo(animoDe(VozFase.HABLANDO, text, answer))
                 voiceSpeaking = true
                 val lectura = launch {
-                    lector.leer(textForSpeech(answer)) { _, _, frase ->
+                    lector.leer(textForSpeech(answer)) { indice, _, frase ->
+                        if (indice == 0) {
+                            vozLatenciaMs = (System.nanoTime() - finEscucha) / 1_000_000
+                        }
                         vozSubtituloGatito = frase
                     }
                 }
@@ -350,6 +372,7 @@ internal fun ChatViewModel.stopVoiceMode() {
     voiceSpeaking = false
     vozNivel = 0f
     vozSubtituloGatito = ""
+    vozLatenciaMs = null
     vozFase = VozFase.INACTIVA
     aplicarAnimo(GatitoAnimo.NEUTRA, forzar = true)
     voiceAnswer?.let { pending ->
@@ -394,6 +417,17 @@ private fun ChatViewModel.aplicarAnimo(nuevo: GatitoAnimo, forzar: Boolean = fal
     }
 }
 
+/**
+ * Ajustes de captura del modo voz: endpointing más corto que el dictado.
+ * El resto (tasa, umbral) se respeta tal cual lo configuró el usuario.
+ */
+internal fun ajustesModoVoz(base: voice.config.CaptureConfig): voice.config.CaptureConfig =
+    base.copy(
+        silenceTimeoutMs = MODO_SILENCIO_MS,
+        minRecordingMs = MODO_VOZ_MINIMA_MS,
+        maxRecordingMs = MODO_TOPE_MS,
+    )
+
 /** Silencio que cierra la frase en el modo voz (ms). */
 private const val MODO_SILENCIO_MS = 850L
 
@@ -408,6 +442,12 @@ private const val NIVEL_POLL_MS = 33L
 
 /** El RMS de voz normal ronda 0.02-0.2: se amplifica para el avatar. */
 private const val NIVEL_AMPLIFICACION = 6f
+
+/** Si el modelo no empezó a responder, se dice una muletilla (ms). */
+private const val MULETILLA_MS = 1_200L
+
+/** Muletilla corta, sintetizada una vez por sesión. */
+private const val MULETILLA_TEXTO = "Mmm, dejame ver."
 
 /**
  * Respuesta que el chat por voz está esperando.

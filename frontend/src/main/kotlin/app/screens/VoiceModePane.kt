@@ -33,9 +33,11 @@ import app.chat.interrumpirVoz
 import app.chat.reintentarModoVoz
 import app.chat.startVoiceMode
 import app.chat.stopVoiceMode
+import app.core.ModelCatalogKind
 import app.core.Screen
 import app.core.VozFase
 import kotlinx.coroutines.delay
+import voice.config.TtsProvider
 
 /**
  * Modo voz (P7): pantalla dedicada, sin chat visible.
@@ -78,6 +80,7 @@ fun VoiceModePane(vm: ChatViewModel) {
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Cabecera(vm, subtitulos) { subtitulos = !subtitulos }
+            if (vozLenta(vm)) AvisoVozLenta(vm)
             Spacer(Modifier.weight(0.7f))
             if (fase == VozFase.ERROR) {
                 PanelError(vm)
@@ -86,6 +89,14 @@ fun VoiceModePane(vm: ChatViewModel) {
             }
             Spacer(Modifier.weight(0.5f))
             if (subtitulos) Subtitulos(vm)
+            vm.vozLatenciaMs?.let { ms ->
+                Text(
+                    "Primer audio del turno: ${String.format("%.1f", ms / 1000f)} s",
+                    Modifier.padding(top = 8.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             Spacer(Modifier.height(20.dp))
             Controles(vm, fase)
         }
@@ -117,6 +128,34 @@ private fun Cabecera(vm: ChatViewModel, subtitulos: Boolean, alternarSubtitulos:
             vm.stopVoiceMode()
             vm.go(Screen.CHAT)
         }) { Text("Salir") }
+    }
+}
+
+/** Kokoro es la voz más natural, pero tarda más en empezar a sonar. */
+private fun vozLenta(vm: ChatViewModel): Boolean =
+    vm.config.voice.tts.provider == TtsProvider.SHERPA &&
+        vm.config.voice.tts.sherpaVoz.startsWith("kokoro")
+
+@Composable
+private fun AvisoVozLenta(vm: ChatViewModel) {
+    val cs = MaterialTheme.colorScheme
+    Surface(
+        Modifier.padding(top = 12.dp).widthIn(max = 720.dp),
+        color = cs.surfaceContainer,
+        shape = RoundedCornerShape(10.dp),
+    ) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Kokoro tarda ~5 s hasta el primer audio. Una voz Piper responde en ~3 s.",
+                Modifier.weight(1f),
+                style = MaterialTheme.typography.bodySmall,
+                color = cs.onSurfaceVariant,
+            )
+            TextButton(onClick = {
+                vm.stopVoiceMode()
+                vm.abrirCatalogo(ModelCatalogKind.SHERPA)
+            }) { Text("Cambiar voz") }
+        }
     }
 }
 

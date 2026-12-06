@@ -361,6 +361,10 @@ class ChatViewModel {
     var vozSubtituloGatito by mutableStateOf("")
         internal set
 
+    /** Fin de la escucha -> primer audio del último turno (ms); null = sin dato. */
+    var vozLatenciaMs by mutableStateOf<Long?>(null)
+        internal set
+
     /** Lectura del turno actual: se cancela sola al interrumpir. */
     internal var vozLecturaJob: Job? = null
 
