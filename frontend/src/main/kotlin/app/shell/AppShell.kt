@@ -85,14 +85,16 @@ fun AppShell(vm: ChatViewModel, shell: ShellUi) {
                 Screen.VOICE -> VoiceModePane(vm)
                 Screen.UML -> UmlPane(vm, umlState)
                 Screen.ASSETS -> AssetsPane()
-                else -> Box(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp)) {
-                    when (vm.screen) {
-                        Screen.MODELS -> ModelsPane(vm)
-                        Screen.APIS -> ApisPane(vm)
-                        Screen.MCP -> McpPane(vm)
-                        Screen.SETTINGS -> SettingsPane(vm)
-                        Screen.LOADING -> LoadingPane(vm)
-                        Screen.CHAT, Screen.VOICE, Screen.UML, Screen.ASSETS -> Unit
+                else -> Surface(Modifier.fillMaxSize(), color = cs.surface) {
+                    Box(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp)) {
+                        when (vm.screen) {
+                            Screen.MODELS -> ModelsPane(vm)
+                            Screen.APIS -> ApisPane(vm)
+                            Screen.MCP -> McpPane(vm)
+                            Screen.SETTINGS -> SettingsPane(vm)
+                            Screen.LOADING -> LoadingPane(vm)
+                            Screen.CHAT, Screen.VOICE, Screen.UML, Screen.ASSETS -> Unit
+                        }
                     }
                 }
             }

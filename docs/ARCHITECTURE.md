@@ -1053,7 +1053,9 @@ falta un motor externo (whisper.cpp, motor de voz del sistema).
 | `app/chat/ChatScrollbarAdapter.kt` | Scrollbar de altura estable (no salta con respuestas largas) |
 | `app/chat/LoadingPane.kt` | Pantalla de carga completa (fallback + reintentar) |
 | `app/uml/UmlScreen.kt` | Pantalla **Diagramas UML** (debajo de Modo voz): Nuevo (plantillas), Abrir/Guardar, Descargar (`.mmd`, `.md`, `.svg`, `.png`), generar/corregir con IA, editor Mermaid y vista previa con zoom y errores por línea |
-| `app/uml/UmlState.kt` | Estado de la pantalla: texto y validación, importación/exportación con `JFileChooser`, últimas vista y escena válidas, llamadas a `engine.gateway` con timeout y saneado, avisos |
+| `app/uml/UmlState.kt` | Estado de la pantalla: texto y validación, importación/exportación con `JFileChooser`, últimas vista y escena válidas, llamadas a `engine.gateway` con timeout y saneado, avisos, autoguardado del borrador, archivo de versiones, historial y archivos de contexto |
+| `app/uml/UmlTrabajo.kt` | Persistencia del trabajo: `app-home/uml/borrador.mmd` + `borrador.nombre` y `historial/<fecha>-<slug>.mmd` (últimas 12), con helpers puros de nombre, slug, fecha y poda |
+| `app/uml/UmlContexto.kt` | Archivos de contexto para la IA: allowlist de extensiones, límites (8 archivos, 32 KB por archivo, 128 KB total), bloques cercados y recorte UTF-8 seguro |
 | `app/uml/UmlPreview.kt` | Pintor Compose de la `Escena` (cajas, textos, aristas con puntas UML, marcos, notas, líneas de vida), colores del tema y `renderPng` (2x, paleta clara) con `renderComposeScene` + Skia |
 | `app/chat/ChatUml.kt` | "Abrir en UML": detecta mermaid/plantuml en un bloque, convierte PlantUML si hace falta y navega con el código cargado |
 | `app/screens/AssetsScreen.kt` | **Assets**: placeholder estático ("en preparación"); no toca config ni persiste nada |
@@ -1102,7 +1104,15 @@ El camino es siempre el mismo: **texto → parseo → modelo → layout → `Esc
    `.puml`/`.plantuml` (conversión a Mermaid antes de parsear).
 5. IA: "Generar" arma un prompt con la instrucción y "Corregir" suma el diagrama actual; se
    extrae el primer bloque Mermaid de la respuesta y **sólo** se reemplaza el texto si parsea.
+   "Contexto" adjunta archivos de código o diagramas (límites en `UmlContexto`) como bloques
+   cercados, para que el modelo respete nombres y convenciones existentes.
    Timeout de 120 s y avisos claros si el motor no está listo.
+6. Persistencia: el texto se autoguarda en `app-home/uml/borrador.mmd` (debounce de 700 ms) y se
+   recupera al abrir la pantalla; antes de reemplazarlo se archiva la versión anterior en
+   `app-home/uml/historial/` (últimas 12) y el diálogo **Historial** permite restaurarla.
+
+Las etiquetas de las aristas se ubican sobre el tramo medio; si ese tramo es vertical se corren
+a la derecha para que la flecha no las atraviese.
 
 Lo que queda para P6 (lienzo con arrastre, inspector, undo/redo, PDF, draw.io, escáner de
 código, chat lateral) no cambia este pipeline: se agrega encima de la `Escena`.
@@ -1159,6 +1169,10 @@ código, chat lateral) no cambia este pipeline: se agrega encima de la `Escena`.
 │   ├── llama/               # llama-server oficial: <tag>-<variante>/ + installed.json
 │   └── whisper/             # whisper-cli oficial: <tag>-<variante>/ + installed.json
 ├── api-docs/<id>/           # documentación por motor (API o "local")
+├── uml/                     # trabajo de Diagramas UML
+│   ├── borrador.mmd         # último texto (autoguardado)
+│   ├── borrador.nombre      # nombre sugerido para las descargas
+│   └── historial/           # versiones anteriores (<fecha>-<slug>.mmd, últimas 12)
 ├── logs/
 │   └── llama-server.log
 ├── data/cache/              # repos GitHub clonados para indexación

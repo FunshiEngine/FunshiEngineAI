@@ -293,6 +293,69 @@ class MermaidCodecTest {
     }
 
     @Test
+    fun `un ciclo de estados apila la cadena y manda la vuelta por el costado`() {
+        val r = parsear(
+            """
+            stateDiagram-v2
+                [*] --> Inactivo
+                Inactivo --> Activo: iniciar
+                Activo --> Procesando: enviar
+                Procesando --> Activo: listo
+                Activo --> [*]
+            """.trimIndent(),
+        )
+        val escena = construirEscena(r.diagrama!!)
+        val cajas = escena.elementos.filterIsInstance<Caja>().filter { it.titulo.isNotEmpty() }
+        fun caja(nombre: String) = cajas.single { c -> c.titulo.any { it.contains(nombre) } }
+
+        val yInactivo = caja("Inactivo").y
+        val yActivo = caja("Activo").y
+        val yProcesando = caja("Procesando").y
+        assertTrue(
+            yInactivo < yActivo && yActivo < yProcesando,
+            "con un ciclo la cadena debe apilarse en orden, sin saltos de capa",
+        )
+
+        val derecha = escena.elementos.filterIsInstance<Caja>().maxOf { it.x + it.ancho }
+        val vueltas = escena.elementos.filterIsInstance<Linea>().filter { l -> l.puntos.any { it.x > derecha } }
+        assertEquals(1, vueltas.size, "la vuelta tiene que rodear por un canal a la derecha")
+        val vuelta = vueltas.single()
+        val procesando = caja("Procesando")
+        val activo = caja("Activo")
+        assertEquals(procesando.x + procesando.ancho, vuelta.puntos.first().x, 0.5f)
+        assertEquals(activo.x + activo.ancho, vuelta.puntos.last().x, 0.5f)
+        assertEquals(activo.y + activo.alto / 2f, vuelta.puntos.last().y, 0.5f)
+
+        val etiquetas = escena.elementos.filterIsInstance<Texto>()
+        val listo = etiquetas.single { it.texto == "listo" }
+        val enviar = escena.elementos.filterIsInstance<Linea>().single { it.etiqueta == "enviar" }
+        assertTrue(
+            kotlin.math.abs(enviar.etiquetaX - listo.x) > 20f ||
+                kotlin.math.abs(enviar.etiquetaY - listo.y) > 12f,
+            "las etiquetas del avance y de la vuelta no pueden quedar encimadas",
+        )
+    }
+
+    @Test
+    fun `la etiqueta de una flecha vertical se corre al costado`() {
+        val r = parsear(
+            """
+            stateDiagram-v2
+                [*] --> Inactivo
+                Inactivo --> Activo: iniciar
+                Activo --> [*]
+            """.trimIndent(),
+        )
+        val escena = construirEscena(r.diagrama!!)
+        val linea = escena.elementos.filterIsInstance<Linea>().single { it.etiqueta == "iniciar" }
+        val xFlecha = linea.puntos[1].x
+        assertTrue(
+            linea.etiquetaX - xFlecha > 20f,
+            "con una flecha vertical el texto no puede quedar centrado sobre ella",
+        )
+    }
+
+    @Test
     fun `svg bien formado y con escapes`() {
         val r = parsear(
             """

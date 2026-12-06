@@ -144,14 +144,14 @@ private fun escenaClases(d: ClassDiagram): Escena {
         val a = rects[rel.origen] ?: continue
         val b = rects[rel.destino] ?: continue
         val (puntos, punta, tenue) = ruta(a, b, rel)
-        val (mx, my) = puntoEtiqueta(puntos)
+        val (mx, my) = puntoEtiqueta(puntos, rel.etiqueta)
         elementos += Linea(
             puntos = puntos,
             punteada = tenue,
             punta = punta,
             etiqueta = rel.etiqueta,
             etiquetaX = mx,
-            etiquetaY = my - 5f,
+            etiquetaY = my,
         )
         rel.multOrigen?.let { elementos += Texto(puntos.first().x + 8f, puntos.first().y + 12f, it, 11f) }
         rel.multDestino?.let { elementos += Texto(puntos.last().x + 8f, puntos.last().y - 8f, it, 11f) }
@@ -219,28 +219,43 @@ private fun escenaEstados(d: StateDiagram): Escena {
         }
     }
 
+    val baseRetorno = (rects.values.maxOfOrNull { it.derecha } ?: MARGEN) + 30f
+    var carril = 0
     for (t in d.transiciones) {
         val a = rects[t.de] ?: continue
         val b = rects[t.a] ?: continue
         val na = nivel[t.de] ?: 0
         val nb = nivel[t.a] ?: 0
-        if (nb - na > 1) {
-            val canal = rects
-                .filterKeys { (nivel[it] ?: 0) in (na + 1) until nb }
-                .values.maxOfOrNull { it.derecha }
-                ?.plus(28f) ?: (a.derecha + 28f)
-            val puntos = rutaLarga(a, b, canal)
-            elementos += Linea(puntos, punta = Punta.FLECHA)
-            t.etiqueta?.takeIf { it.isNotBlank() }?.let {
-                elementos += Texto(canal + 8f, a.abajo + 38f, it, 11.5f, ColorEscena.TENUE)
+        when {
+            nb < na -> {
+                // Vuelta (o ciclo): por un canal a la derecha, sin pisar el
+                // avance que va y vuelve entre los mismos centros.
+                val canal = baseRetorno + carril * 24f
+                carril++
+                elementos += Linea(rutaRetorno(a, b, canal), punta = Punta.FLECHA)
+                t.etiqueta?.takeIf { it.isNotBlank() }?.let {
+                    elementos += Texto(canal + 8f, (a.cy + b.cy) / 2f, it, 11.5f, ColorEscena.TENUE)
+                }
             }
-        } else {
-            val (puntos, punta, tenue) = rutaRect(a, b, Punta.FLECHA, false)
-            val (mx, my) = puntoEtiqueta(puntos)
-            elementos += Linea(
-                puntos, punteada = tenue, punta = punta,
-                etiqueta = t.etiqueta, etiquetaX = mx, etiquetaY = my - 5f,
-            )
+            nb - na > 1 -> {
+                val canal = rects
+                    .filterKeys { (nivel[it] ?: 0) in (na + 1) until nb }
+                    .values.maxOfOrNull { it.derecha }
+                    ?.plus(28f) ?: (a.derecha + 28f)
+                val puntos = rutaLarga(a, b, canal)
+                elementos += Linea(puntos, punta = Punta.FLECHA)
+                t.etiqueta?.takeIf { it.isNotBlank() }?.let {
+                    elementos += Texto(canal + 8f, a.abajo + 38f, it, 11.5f, ColorEscena.TENUE)
+                }
+            }
+            else -> {
+                val (puntos, punta, tenue) = rutaRect(a, b, Punta.FLECHA, false)
+                val (mx, my) = puntoEtiqueta(puntos, t.etiqueta)
+                elementos += Linea(
+                    puntos, punteada = tenue, punta = punta,
+                    etiqueta = t.etiqueta, etiquetaX = mx, etiquetaY = my,
+                )
+            }
         }
     }
     val (ancho, alto) = limites(elementos)
@@ -292,26 +307,39 @@ private fun escenaFlujo(d: FlowDiagram): Escena {
         )
     }
 
+    val baseRetorno = (rects.values.maxOfOrNull { it.derecha } ?: MARGEN) + 30f
+    var carril = 0
     for (a in d.aristas) {
         val de = rects[a.de] ?: continue
         val hacia = rects[a.a] ?: continue
         val nd = nivel[a.de] ?: 0
         val nh = nivel[a.a] ?: 0
         val punta = if (a.flecha) Punta.FLECHA else Punta.NINGUNA
-        if (nh - nd > 1) {
-            val canal = rects
-                .filterKeys { (nivel[it] ?: 0) in (nd + 1) until nh }
-                .values.maxOfOrNull { it.derecha }
-                ?.plus(28f) ?: (de.derecha + 28f)
-            val puntos = rutaLarga(de, hacia, canal)
-            elementos += Linea(puntos, punteada = a.punteada, punta = punta)
-            a.etiqueta?.takeIf { it.isNotBlank() }?.let {
-                elementos += Texto(canal + 8f, de.abajo + 38f, it, 11.5f, ColorEscena.TENUE)
+        when {
+            nh < nd -> {
+                val canal = baseRetorno + carril * 24f
+                carril++
+                elementos += Linea(rutaRetorno(de, hacia, canal), punteada = a.punteada, punta = punta)
+                a.etiqueta?.takeIf { it.isNotBlank() }?.let {
+                    elementos += Texto(canal + 8f, (de.cy + hacia.cy) / 2f, it, 11.5f, ColorEscena.TENUE)
+                }
             }
-        } else {
-            val (puntos, p, tenue) = rutaRect(de, hacia, punta, a.punteada)
-            val (mx, my) = puntoEtiqueta(puntos)
-            elementos += Linea(puntos, punteada = tenue, punta = p, etiqueta = a.etiqueta, etiquetaX = mx, etiquetaY = my - 5f)
+            nh - nd > 1 -> {
+                val canal = rects
+                    .filterKeys { (nivel[it] ?: 0) in (nd + 1) until nh }
+                    .values.maxOfOrNull { it.derecha }
+                    ?.plus(28f) ?: (de.derecha + 28f)
+                val puntos = rutaLarga(de, hacia, canal)
+                elementos += Linea(puntos, punteada = a.punteada, punta = punta)
+                a.etiqueta?.takeIf { it.isNotBlank() }?.let {
+                    elementos += Texto(canal + 8f, de.abajo + 38f, it, 11.5f, ColorEscena.TENUE)
+                }
+            }
+            else -> {
+                val (puntos, p, tenue) = rutaRect(de, hacia, punta, a.punteada)
+                val (mx, my) = puntoEtiqueta(puntos, a.etiqueta)
+                elementos += Linea(puntos, punteada = tenue, punta = p, etiqueta = a.etiqueta, etiquetaX = mx, etiquetaY = my)
+            }
         }
     }
     val (ancho, alto) = limites(elementos)
@@ -322,20 +350,35 @@ private fun escenaFlujo(d: FlowDiagram): Escena {
 // Capas
 // ---------------------------------------------------------------------------
 
-/** Nivel por camino más largo; los ciclos cortan la recursión. */
+/** Nivel por camino más largo sobre el DAG sin aristas de retorno. */
 private fun niveles(ids: List<String>, padres: List<Pair<String, String>>): Map<String, Int> {
-    val listaPadres = mutableMapOf<String, MutableList<String>>()
-    for ((padre, hijo) in padres) listaPadres.getOrPut(hijo) { mutableListOf() }.add(padre)
-    val memo = mutableMapOf<String, Int>()
-    fun calcular(id: String, visitando: MutableSet<String>): Int {
-        memo[id]?.let { return it }
-        if (!visitando.add(id)) return 0
-        val n = listaPadres[id].orEmpty().maxOfOrNull { calcular(it, visitando) + 1 } ?: 0
-        visitando.remove(id)
-        memo[id] = n
-        return n
+    val hijos = mutableMapOf<String, MutableList<String>>()
+    for ((padre, hijo) in padres) {
+        if (padre == hijo) continue
+        hijos.getOrPut(padre) { mutableListOf() }.add(hijo)
     }
-    return ids.associateWith { calcular(it, mutableSetOf()) }
+    // DFS: una arista que vuelve a un nodo aún en la pila es de retorno (cierra
+    // un ciclo). Se excluye del cálculo de capas; si no, el ciclo haría crecer
+    // los niveles sin fin o dejaría valores memoizados a medio calcular.
+    val enPila = mutableSetOf<String>()
+    val visitado = mutableSetOf<String>()
+    val retorno = mutableSetOf<Pair<String, String>>()
+    fun dfs(id: String) {
+        enPila += id
+        for (h in hijos[id].orEmpty()) {
+            if (h in enPila) retorno += id to h else if (h !in visitado) dfs(h)
+        }
+        enPila -= id
+        visitado += id
+    }
+    ids.forEach { if (it !in visitado) dfs(it) }
+
+    val aristas = padres.filter { it !in retorno && it.first != it.second }
+    val memo = mutableMapOf<String, Int>()
+    fun capa(id: String): Int = memo.getOrPut(id) {
+        aristas.filter { it.second == id }.maxOfOrNull { capa(it.first) + 1 } ?: 0
+    }
+    return ids.associateWith { capa(it) }
 }
 
 private fun ubicar(
@@ -440,10 +483,37 @@ private fun rutaLarga(a: Rect, b: Rect, canalX: Float): List<Punto> {
     )
 }
 
-private fun puntoEtiqueta(puntos: List<Punto>): Pair<Float, Float> {
+/**
+ * Arista de retorno: sale por el costado derecho del origen, baja al hueco
+ * entre capas (para no cruzar los nodos de la propia fila), corre por un canal
+ * propio a la derecha de todas las cajas y entra por el costado derecho del
+ * destino. Así no comparte centro ni etiqueta con el avance.
+ */
+private fun rutaRetorno(a: Rect, b: Rect, canalX: Float): List<Punto> {
+    val salidaX = a.derecha + 16f
+    val carril = a.abajo + 20f
+    return listOf(
+        Punto(a.derecha, a.cy),
+        Punto(salidaX, a.cy),
+        Punto(salidaX, carril),
+        Punto(canalX, carril),
+        Punto(canalX, b.cy),
+        Punto(b.derecha, b.cy),
+    )
+}
+
+/**
+ * Posición de la etiqueta: sobre el tramo medio de la línea. Si ese tramo es
+ * vertical, el texto centrado quedaría atravesado por la flecha, así que se
+ * corre a la derecha y se centra verticalmente.
+ */
+private fun puntoEtiqueta(puntos: List<Punto>, texto: String?): Pair<Float, Float> {
     val a = puntos[puntos.size / 2 - 1]
     val b = puntos[puntos.size / 2]
-    return (a.x + b.x) / 2f to (a.y + b.y) / 2f
+    val mx = (a.x + b.x) / 2f
+    val my = (a.y + b.y) / 2f
+    val vertical = texto != null && kotlin.math.abs(a.x - b.x) < 1f
+    return if (vertical) (mx + anchoTexto(texto) / 2f + 8f) to (my + 4f) else mx to (my - 5f)
 }
 
 // ---------------------------------------------------------------------------

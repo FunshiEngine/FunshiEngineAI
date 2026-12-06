@@ -1,16 +1,21 @@
 package app.uml
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.FitScreen
 import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.ZoomIn
 import androidx.compose.material.icons.outlined.ZoomOut
@@ -36,7 +41,7 @@ fun UmlPane(vm: ChatViewModel, state: UmlState) {
     val cs = MaterialTheme.colorScheme
     var confirmar by remember { mutableStateOf<UmlKind?>(null) }
 
-    LaunchedEffect(Unit) { state.cargarDesdeChat() }
+    LaunchedEffect(Unit) { state.iniciar() }
 
     Column(
         Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp),
@@ -77,6 +82,7 @@ fun UmlPane(vm: ChatViewModel, state: UmlState) {
             dismissButton = { TextButton(onClick = { confirmar = null }) { Text("Cancelar") } },
         )
     }
+    if (state.historialAbierto) DialogoHistorial(state)
 }
 
 @Composable
@@ -160,6 +166,11 @@ private fun Barra(state: UmlState, onNuevo: (UmlKind) -> Unit) {
             }
         }
         Spacer(Modifier.weight(1f))
+        OutlinedButton(onClick = state::abrirHistorial, shape = RoundedCornerShape(10.dp)) {
+            Icon(Icons.Outlined.History, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Historial")
+        }
         Text(
             state.nombreArchivo,
             style = MaterialTheme.typography.labelMedium,
@@ -169,38 +180,115 @@ private fun Barra(state: UmlState, onNuevo: (UmlKind) -> Unit) {
 }
 
 @Composable
+private fun DialogoHistorial(state: UmlState) {
+    AlertDialog(
+        onDismissRequest = state::cerrarHistorial,
+        title = { Text("Historial de versiones") },
+        text = {
+            if (state.historial.isEmpty()) {
+                Text(
+                    "Todavía no hay versiones. Se archiva el diagrama anterior cada vez que generás, " +
+                        "abrís o empezás uno nuevo, así no se pierde lo hecho sin descargar.",
+                )
+            } else {
+                Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState())) {
+                    state.historial.forEach { version ->
+                        Row(
+                            Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    version.fecha.ifBlank { version.archivo.fileName.toString() },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    version.titulo,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                )
+                                Text(
+                                    if (version.bytes < 1024) "${version.bytes} B" else "${version.bytes / 1024} KB",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            TextButton(onClick = { state.restaurar(version) }) { Text("Restaurar") }
+                        }
+                        HorizontalDivider()
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = state::cerrarHistorial) { Text("Cerrar") } },
+    )
+}
+
+@Composable
 private fun PanelIa(state: UmlState) {
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainer,
         shape = RoundedCornerShape(12.dp),
     ) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Icon(Icons.Filled.AutoAwesome, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
-            OutlinedTextField(
-                value = state.instruccion,
-                onValueChange = { state.instruccion = it },
-                modifier = Modifier.weight(1f),
-                placeholder = { Text("Pedile un diagrama o una corrección: \"secuencia de inicio de sesión\"…") },
-                singleLine = true,
-                enabled = !state.generando,
-            )
-            if (state.generando) {
-                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(Icons.Filled.AutoAwesome, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                OutlinedTextField(
+                    value = state.instruccion,
+                    onValueChange = { state.instruccion = it },
+                    modifier = Modifier.weight(1f),
+                    placeholder = { Text("Pedile un diagrama o una corrección: \"secuencia de inicio de sesión\"…") },
+                    singleLine = true,
+                    enabled = !state.generando,
+                )
+                if (state.generando) {
+                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                }
+                OutlinedButton(
+                    onClick = state::agregarContexto,
+                    enabled = !state.generando,
+                    shape = RoundedCornerShape(10.dp),
+                ) {
+                    Icon(Icons.Outlined.AttachFile, null, Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Contexto")
+                }
+                Button(
+                    onClick = state::generar,
+                    enabled = !state.generando,
+                    shape = RoundedCornerShape(10.dp),
+                ) { Text("Generar") }
+                OutlinedButton(
+                    onClick = state::corregir,
+                    enabled = !state.generando,
+                    shape = RoundedCornerShape(10.dp),
+                ) { Text("Corregir") }
             }
-            Button(
-                onClick = state::generar,
-                enabled = !state.generando,
-                shape = RoundedCornerShape(10.dp),
-            ) { Text("Generar") }
-            OutlinedButton(
-                onClick = state::corregir,
-                enabled = !state.generando,
-                shape = RoundedCornerShape(10.dp),
-            ) { Text("Corregir") }
+            if (state.adjuntos.isNotEmpty()) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp)
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    state.adjuntos.forEach { archivo ->
+                        AssistChip(
+                            onClick = { state.quitarContexto(archivo.nombre) },
+                            label = { Text(archivo.nombre, maxLines = 1) },
+                            trailingIcon = {
+                                Icon(Icons.Filled.Close, "Quitar ${archivo.nombre}", Modifier.size(14.dp))
+                            },
+                        )
+                    }
+                }
+            }
         }
     }
 }

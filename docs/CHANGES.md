@@ -1,5 +1,35 @@
 # Registro de Cambios - FunshiEngineAI
 
+## v0.25.0 (2026-12-06) — UML: render, persistencia, historial y contexto
+
+### ✨ Nuevas Características
+- **Borrador persistente** de Diagramas UML: el texto se autoguarda en
+  `app-home/uml/borrador.mmd` (debounce de 700 ms) y se recupera al abrir la pantalla, junto
+  con el nombre sugerido para descargar.
+- **Historial de versiones**: antes de reemplazar el trabajo se archiva la versión anterior en
+  `app-home/uml/historial/` (se conservan las últimas 12). El botón **Historial** lista fecha,
+  título y tamaño, y **Restaurar** vuelve a esa versión (archivando la actual).
+- **Archivos de contexto para la IA**: el botón **Contexto** adjunta código o diagramas
+  existentes (máx. 8 archivos, 32 KB cada uno, 128 KB en total) como bloques cercados; se
+  muestran como chips quitables y la instrucción pide respetar nombres y convenciones.
+
+### 🔧 Cambios
+- **Render de estados y flujo con ciclos**: las aristas de retorno salen por el costado derecho
+  y corren por un canal propio, con la etiqueta junto al canal; las capas se calculan sobre el
+  DAG sin aristas de retorno, así la cadena se apila en orden.
+- **Etiquetas de aristas verticales**: si el tramo medio es vertical, el texto se corre a la
+  derecha; ya no queda atravesado por la flecha ("iniciar" en el ciclo de estados).
+- **Modo oscuro**: el contenido con padding de `AppShell` usa `Surface(cs.surface)` como color
+  por defecto, así los títulos de MCP y Herramientas no se pintan en negro sobre fondo oscuro.
+- 629 tests verdes (11 nuevos: persistencia/nombres/poda, contexto/límites/recorte y etiqueta
+  de flecha vertical).
+
+### 🔎 Verificado
+- En runtime: el borrador vuelve tras reiniciar ("Recuperé el último borrador."), reemplazar
+  archiva la versión previa, Historial la restaura y el chip de contexto aparece al adjuntar.
+- El ciclo de estados se ve en una columna, con la vuelta por la derecha y "listo" separado de
+  "enviar"; "iniciar" queda al costado de su flecha.
+
 ## v0.24.0 (2026-12-06) — Aviso de voz lenta persistente
 
 ### ✨ Nuevas Características

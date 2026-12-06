@@ -5,6 +5,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.chat.ChatViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -20,6 +22,7 @@ import uml.render.SvgExporter
 import java.io.File
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
+import java.time.LocalDateTime
 import javax.swing.JFileChooser
 import javax.swing.filechooser.FileNameExtensionFilter
 
@@ -61,6 +64,41 @@ class UmlState(private val vm: ChatViewModel) {
     var editado by mutableStateOf(false)
         private set
 
+    /** Archivos de contexto de la IA (en memoria: pueden ser privados). */
+    var adjuntos by mutableStateOf(listOf<ArchivoContexto>())
+        private set
+
+    /** Versiones anteriores guardadas y si el diálogo está abierto. */
+    var historial by mutableStateOf(listOf<VersionUml>())
+        private set
+    var historialAbierto by mutableStateOf(false)
+        private set
+
+    private var autoguardadoJob: Job? = null
+    private var iniciado = false
+
+    /** Carga el borrador anterior (si lo hay) y el pedido que venga del chat. */
+    fun iniciar() {
+        if (iniciado) return
+        iniciado = true
+        vm.scope.launch {
+            val borrador = withContext(Dispatchers.IO) {
+                runCatching { Files.readString(borradorMmd(), StandardCharsets.UTF_8) }.getOrNull()
+            }
+            if (!borrador.isNullOrBlank() && parsear(borrador).diagrama != null) {
+                val nombre = withContext(Dispatchers.IO) {
+                    runCatching { Files.readString(borradorNombre(), StandardCharsets.UTF_8) }.getOrNull()
+                }?.trim()?.takeIf { it.isNotEmpty() }
+                codigo = borrador.trim()
+                nombreArchivo = nombre ?: "diagrama.mmd"
+                editado = false
+                reparsear()
+                aviso = "Recuperé el último borrador."
+            }
+            cargarDesdeChat()
+        }
+    }
+
     /** Pedido del chat pendiente de cargar (se consume una sola vez). */
     fun cargarDesdeChat() {
         val solicitud = vm.umlSolicitud ?: return
@@ -73,6 +111,7 @@ class UmlState(private val vm: ChatViewModel) {
         codigo = texto
         editado = true
         reparsear()
+        programarAutoguardado()
     }
 
     fun nuevo(kind: UmlKind) {
@@ -120,6 +159,7 @@ class UmlState(private val vm: ChatViewModel) {
             if (ok) {
                 nombreArchivo = destino.name
                 editado = false
+                programarAutoguardado()
                 aviso = "Guardado en ${destino.absolutePath}"
             } else {
                 aviso = "No pude guardar en ${destino.absolutePath}."
@@ -166,7 +206,8 @@ class UmlState(private val vm: ChatViewModel) {
         }
         pedirAI(
             sistema = INSTRUCCION_SISTEMA,
-            cuerpo = "Pedido del usuario: $pedido\n\n" +
+            cuerpo = bloqueContexto() +
+                "Pedido del usuario: $pedido\n\n" +
                 "Devolvé sólo el bloque Mermaid (sin explicación).",
             exito = "Diagrama generado por la IA.",
         )
@@ -183,12 +224,75 @@ class UmlState(private val vm: ChatViewModel) {
         val pedido = instruccion.trim().ifBlank { "Corregí errores de diseño y mejorá la claridad." }
         pedirAI(
             sistema = INSTRUCCION_SISTEMA,
-            cuerpo = "Pedido del usuario: $pedido\n\n" +
+            cuerpo = bloqueContexto() +
+                "Pedido del usuario: $pedido\n\n" +
                 (if (problemas.isBlank()) "" else "Errores detectados:\n$problemas\n\n") +
                 "Diagrama actual:\n```mermaid\n$actual\n```\n\n" +
                 "Devolvé sólo el bloque Mermaid corregido (sin explicación).",
             exito = "El diagrama se actualizó con la propuesta de la IA.",
         )
+    }
+
+    // -----------------------------------------------------------------------
+    // Contexto de la IA
+    // -----------------------------------------------------------------------
+
+    fun agregarContexto() {
+        val archivos = elegirContexto() ?: return
+        vm.scope.launch {
+            val leidos = withContext(Dispatchers.IO) {
+                archivos.mapNotNull { f ->
+                    val bytes = runCatching {
+                        Files.newInputStream(f.toPath()).use { it.readNBytes(MAX_BYTES_ARCHIVO + 1) }
+                    }.getOrNull() ?: return@mapNotNull null
+                    ArchivoContexto(f.name, String(bytes, StandardCharsets.UTF_8))
+                }
+            }
+            if (leidos.isEmpty()) {
+                aviso = "No pude leer los archivos elegidos."
+                return@launch
+            }
+            val (listos, avisos) = prepararContexto((adjuntos + leidos).distinctBy { it.nombre })
+            adjuntos = listos
+            aviso = buildString {
+                append("Contexto: ${listos.size} archivo(s) adjunto(s).")
+                if (avisos.isNotEmpty()) append(" ").append(avisos.joinToString(" "))
+            }
+        }
+    }
+
+    fun quitarContexto(nombre: String) {
+        adjuntos = adjuntos.filterNot { it.nombre == nombre }
+    }
+
+    // -----------------------------------------------------------------------
+    // Historial de versiones
+    // -----------------------------------------------------------------------
+
+    fun abrirHistorial() {
+        vm.scope.launch {
+            historial = withContext(Dispatchers.IO) { listarHistorial(historialDir()) }
+            historialAbierto = true
+        }
+    }
+
+    fun cerrarHistorial() {
+        historialAbierto = false
+    }
+
+    fun restaurar(version: VersionUml) {
+        vm.scope.launch {
+            val texto = withContext(Dispatchers.IO) {
+                runCatching { Files.readString(version.archivo, StandardCharsets.UTF_8) }.getOrNull()
+            }
+            if (texto.isNullOrBlank()) {
+                aviso = "No pude leer la versión de ${version.fecha}."
+                return@launch
+            }
+            historialAbierto = false
+            aplicar(texto, "restaurado-${version.archivo.fileName}")
+            aviso = "Restaurada la versión de ${version.fecha}."
+        }
     }
 
     fun acercar() {
@@ -211,14 +315,53 @@ class UmlState(private val vm: ChatViewModel) {
 
     // -----------------------------------------------------------------------
 
-    private fun aplicar(texto: String, nombre: String) {
+    private fun aplicar(texto: String, nombre: String, archivar: Boolean = true) {
+        if (archivar && codigo.isNotBlank() && codigo.trim() != texto.trim()) {
+            val previo = codigo
+            vm.scope.launch(Dispatchers.IO) { runCatching { archivarVersion(previo) } }
+        }
         codigo = texto.trim()
         nombreArchivo = nombre
         editado = false
         zoom = 1f
         ajustar = true
         reparsear()
+        programarAutoguardado()
     }
+
+    /** Archiva el texto en `historial/` y poda las versiones viejas. */
+    private fun archivarVersion(texto: String) {
+        val dir = historialDir()
+        Files.createDirectories(dir)
+        var destino = dir.resolve(nombreVersion(LocalDateTime.now(), texto))
+        var n = 2
+        while (Files.exists(destino)) {
+            destino = dir.resolve(
+                destino.fileName.toString().removeSuffix(".mmd") + "-$n.mmd",
+            )
+            n++
+        }
+        Files.writeString(destino, texto, StandardCharsets.UTF_8)
+        podarHistorial(dir)
+    }
+
+    /** Autoguardado con debounce: escribir en cada tecla saturaría el disco. */
+    private fun programarAutoguardado() {
+        autoguardadoJob?.cancel()
+        autoguardadoJob = vm.scope.launch {
+            delay(700)
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    Files.createDirectories(umlDir())
+                    Files.writeString(borradorMmd(), codigo, StandardCharsets.UTF_8)
+                    Files.writeString(borradorNombre(), nombreArchivo, StandardCharsets.UTF_8)
+                }
+            }
+        }
+    }
+
+    private fun bloqueContexto(): String =
+        if (adjuntos.isEmpty()) "" else armarContexto(adjuntos) + "\n\n"
 
     private fun reparsear() {
         val nuevo = parsear(codigo)
@@ -278,6 +421,18 @@ class UmlState(private val vm: ChatViewModel) {
         return if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) chooser.selectedFile else null
     }
 
+    private fun elegirContexto(): List<File>? {
+        val chooser = JFileChooser()
+        chooser.dialogTitle = "Archivos de contexto (código y diagramas existentes)"
+        chooser.isMultiSelectionEnabled = true
+        chooser.fileFilter = FileNameExtensionFilter(
+            "Código y diagramas",
+            *EXTENSIONES_CONTEXTO.toTypedArray(),
+        )
+        if (chooser.showOpenDialog(null) != JFileChooser.APPROVE_OPTION) return null
+        return chooser.selectedFiles?.toList()?.takeIf { it.isNotEmpty() }
+    }
+
     private fun elegirParaGuardar(titulo: String, nombre: String, extension: String): File? {
         val chooser = JFileChooser()
         chooser.dialogTitle = titulo
@@ -298,7 +453,9 @@ class UmlState(private val vm: ChatViewModel) {
         private const val INSTRUCCION_SISTEMA =
             "Sos un experto en UML y Mermaid. Respondés SIEMPRE con un único bloque " +
                 "```mermaid … ``` que empiece con classDiagram, sequenceDiagram, " +
-                "stateDiagram-v2 o flowchart. No agregás texto fuera del bloque."
+                "stateDiagram-v2 o flowchart. No agregás texto fuera del bloque. " +
+                "Si el pedido trae archivos de contexto, usalos para respetar nombres, " +
+                "clases, funciones y convenciones existentes; no inventes API que no aparezca."
 
         internal val PLANTILLAS = mapOf(
             UmlKind.CLASES to """
