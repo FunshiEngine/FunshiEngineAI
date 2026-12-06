@@ -281,7 +281,7 @@ class MermaidCodecTest {
             """.trimIndent(),
         )
         val escena = construirEscena(r.diagrama!!)
-        val saltos = escena.elementos.filterIsInstance<Linea>().filter { it.puntos.size == 5 }
+        val saltos = escena.elementos.filterIsInstance<Linea>().filter { it.puntos.size == 6 }
         assertEquals(1, saltos.size)
         assertTrue(escena.elementos.filterIsInstance<Texto>().any { it.texto == "salta" })
         val cajas = escena.elementos.filterIsInstance<Caja>().filter { it.titulo.isNotEmpty() }
@@ -354,6 +354,53 @@ class MermaidCodecTest {
                 assertTrue(!choca, "las etiquetas '${a.texto}' y '${b.texto}' no pueden superponerse")
             }
         }
+
+        fun cruzaCaja(x1: Float, y1: Float, x2: Float, y2: Float, c: Caja): Boolean {
+            val minX = c.x + 2f
+            val maxX = c.x + c.ancho - 2f
+            val minY = c.y + 2f
+            val maxY = c.y + c.alto - 2f
+            if (maxX <= minX || maxY <= minY) return false
+            val dx = x2 - x1
+            val dy = y2 - y1
+            val p = floatArrayOf(-dx, dx, -dy, dy)
+            val q = floatArrayOf(x1 - minX, maxX - x1, y1 - minY, maxY - y1)
+            var t0 = 0f
+            var t1 = 1f
+            for (k in p.indices) {
+                if (p[k] == 0f) {
+                    if (q[k] < 0f) return false
+                } else {
+                    val t = q[k] / p[k]
+                    if (p[k] < 0f) t0 = maxOf(t0, t) else t1 = minOf(t1, t)
+                    if (t0 > t1) return false
+                }
+            }
+            return true
+        }
+        val todas = escena.elementos.filterIsInstance<Caja>()
+        val minIzq = todas.minOf { it.x }
+        val maxDer = todas.maxOf { it.x + it.ancho }
+        val lineas = escena.elementos.filterIsInstance<Linea>()
+        assertTrue(
+            lineas.any { l -> l.puntos.size == 6 && l.puntos.any { it.x < minIzq } },
+            "algunas vueltas deben rodear por la izquierda",
+        )
+        assertTrue(
+            lineas.any { l -> l.puntos.size == 6 && l.puntos.any { it.x > maxDer } },
+            "otras vueltas deben rodear por la derecha",
+        )
+        for (linea in lineas) {
+            for (k in 0 until linea.puntos.size - 1) {
+                val p = linea.puntos[k]
+                val q = linea.puntos[k + 1]
+                val atravesada = todas.firstOrNull { cruzaCaja(p.x, p.y, q.x, q.y, it) }
+                assertTrue(
+                    atravesada == null,
+                    "la arista '${linea.etiqueta ?: "(sin etiqueta)"}' atraviesa '${atravesada?.titulo}'",
+                )
+            }
+        }
     }
 
     @Test
@@ -381,16 +428,18 @@ class MermaidCodecTest {
         )
 
         val derecha = escena.elementos.filterIsInstance<Caja>().maxOf { it.x + it.ancho }
+        val procesando = caja("Procesando")
+        val activo = caja("Activo")
         val vueltas = escena.elementos.filterIsInstance<Linea>().filter { l ->
-            l.puntos.size == 6 && l.puntos.any { it.x > derecha }
+            l.puntos.size == 6 && kotlin.math.abs(l.puntos.last().y - activo.y) < 0.5f
         }
         assertEquals(1, vueltas.size, "la vuelta tiene que rodear por un canal a la derecha")
         val vuelta = vueltas.single()
-        val procesando = caja("Procesando")
-        val activo = caja("Activo")
-        assertEquals(procesando.x + procesando.ancho, vuelta.puntos.first().x, 0.5f)
-        assertEquals(activo.x + activo.ancho, vuelta.puntos.last().x, 0.5f)
-        assertEquals(activo.y + activo.alto / 2f, vuelta.puntos.last().y, 0.5f)
+        assertEquals(procesando.x + procesando.ancho - 14f, vuelta.puntos.first().x, 0.5f)
+        assertEquals(procesando.y + procesando.alto, vuelta.puntos.first().y, 0.5f)
+        assertTrue(vuelta.puntos.any { it.x > derecha }, "la vuelta debe pasar por fuera de las cajas")
+        assertEquals(activo.x + activo.ancho - 16f, vuelta.puntos.last().x, 0.5f)
+        assertEquals(activo.y, vuelta.puntos.last().y, 0.5f)
 
         val etiquetas = escena.elementos.filterIsInstance<Texto>()
         val listo = etiquetas.single { it.texto == "listo" }

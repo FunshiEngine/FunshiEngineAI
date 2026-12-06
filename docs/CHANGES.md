@@ -1,5 +1,25 @@
 # Registro de Cambios - FunshiEngineAI
 
+## v0.26.2 (2026-12-06) — UML: aristas que no cruzan estados y canales repartidos
+
+### 🔧 Cambios
+- **Aristas sin atravesar cajas**: las vueltas salen por abajo del origen (en el hueco bajo su
+  fila), corren por un canal y entran por arriba del destino (en el hueco sobre su fila). Las
+  aristas largas también entran por arriba y su canal queda a la derecha de todas las cajas.
+- **Canales a ambos lados**: el lado se elige según la posición del destino respecto del centro
+  del diagrama; si está centrado se alternan izquierda/derecha para repartir el dibujo. Los
+  canales de las aristas largas tienen su propia franja junto al borde derecho.
+- **Pintado en dos pasadas**: primero cajas y aristas, después todos los textos con su chip.
+  Ninguna arista puede quedar dibujada sobre una etiqueta.
+- **Escena normalizada**: si los canales de la izquierda dan coordenadas negativas, la escena
+  se corre para que nada quede fuera del lienzo.
+- 640 tests verdes; el test del diagrama complejo ahora exige que ninguna arista atraviese una
+  caja y que haya vueltas por ambos costados.
+
+### 🔎 Verificado
+- En runtime: el diagrama de 8 estados / 18 transiciones muestra las etiquetas siempre legibles,
+  sin líneas sobre los textos y sin aristas que crucen los estados.
+
 ## v0.26.1 (2026-12-06) — UML: diagramas complejos legibles
 
 ### 🔧 Cambios

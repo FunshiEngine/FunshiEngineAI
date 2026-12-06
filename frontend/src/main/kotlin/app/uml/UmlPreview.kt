@@ -116,7 +116,17 @@ fun EscenaCanvas(
             translate(dx, dy)
             scale(escala, escala, pivot = Offset.Zero)
         }) {
-            for (e in escena.elementos) dibujar(e, colores, medidor)
+            // Primero cajas y aristas; después todos los textos, para que
+            // ninguna arista cruce por encima de una etiqueta.
+            for (e in escena.elementos) {
+                if (e !is Texto) dibujar(e, colores, medidor)
+            }
+            for (e in escena.elementos) {
+                when {
+                    e is Texto -> dibujar(e, colores, medidor)
+                    e is Linea && e.etiqueta != null -> dibujarEtiquetaLinea(e, colores, medidor)
+                }
+            }
         }
     }
 }
@@ -303,20 +313,21 @@ private fun DrawScope.dibujarLinea(l: Linea, colores: ColoresEscena, medidor: Te
     if (l.punta != Punta.NINGUNA) {
         dibujarPunta(l.punta, l.puntos[l.puntos.size - 2], l.puntos.last(), color, colores.caja)
     }
-    val etiqueta = l.etiqueta
-    if (etiqueta != null) {
-        val estilo = TextStyle(color = colores.tenue, fontSize = 11.5f.toSp(), fontFamily = FontFamily.SansSerif)
-        val layout = medidor.measure(AnnotatedString(etiqueta), estilo, maxLines = 1, softWrap = false)
-        val x = l.etiquetaX - layout.size.width / 2f
-        val top = l.etiquetaY - layout.getLineBaseline(0)
-        drawRoundRect(
-            colores.de(ColorEscena.CAJA),
-            Offset(x - 4f, top - 2f),
-            Size(layout.size.width + 8f, layout.size.height + 4f),
-            CornerRadius(4f),
-        )
-        drawText(layout, topLeft = Offset(x, top))
-    }
+}
+
+private fun DrawScope.dibujarEtiquetaLinea(l: Linea, colores: ColoresEscena, medidor: TextMeasurer) {
+    val etiqueta = l.etiqueta ?: return
+    val estilo = TextStyle(color = colores.tenue, fontSize = 11.5f.toSp(), fontFamily = FontFamily.SansSerif)
+    val layout = medidor.measure(AnnotatedString(etiqueta), estilo, maxLines = 1, softWrap = false)
+    val x = l.etiquetaX - layout.size.width / 2f
+    val top = l.etiquetaY - layout.getLineBaseline(0)
+    drawRoundRect(
+        colores.de(ColorEscena.CAJA),
+        Offset(x - 4f, top - 2f),
+        Size(layout.size.width + 8f, layout.size.height + 4f),
+        CornerRadius(4f),
+    )
+    drawText(layout, topLeft = Offset(x, top))
 }
 
 private fun DrawScope.dibujarPunta(

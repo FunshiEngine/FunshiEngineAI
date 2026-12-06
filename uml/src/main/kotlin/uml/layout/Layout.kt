@@ -23,11 +23,48 @@ private const val PADDING = 12f
 private const val TITULO_PAD = 8f
 
 /** Construye la escena del diagrama ya parseado. */
-fun construirEscena(diagrama: UmlDiagram): Escena = when (diagrama) {
-    is ClassDiagram -> escenaClases(diagrama)
-    is SequenceDiagram -> escenaSecuencia(diagrama)
-    is StateDiagram -> escenaEstados(diagrama)
-    is FlowDiagram -> escenaFlujo(diagrama)
+fun construirEscena(diagrama: UmlDiagram): Escena {
+    val escena = when (diagrama) {
+        is ClassDiagram -> escenaClases(diagrama)
+        is SequenceDiagram -> escenaSecuencia(diagrama)
+        is StateDiagram -> escenaEstados(diagrama)
+        is FlowDiagram -> escenaFlujo(diagrama)
+    }
+    // Los canales de vuelta por la izquierda pueden dejar coordenadas
+    // negativas: se corre todo para que nada quede fuera del lienzo.
+    val izquierda = escena.elementos.minOfOrNull(::extremoIzquierdo) ?: MARGEN
+    if (izquierda >= MARGEN) return escena
+    val dx = MARGEN - izquierda
+    return Escena(
+        escena.ancho + dx,
+        escena.alto,
+        escena.elementos.map { desplazar(it, dx) },
+    )
+}
+
+private fun extremoIzquierdo(e: ElementoEscena): Float = when (e) {
+    is Caja -> e.x
+    is Texto -> when (e.ancla) {
+        Ancla.IZQUIERDA -> e.x
+        Ancla.CENTRO -> e.x - anchoTexto(e.texto) / 2f
+        Ancla.DERECHA -> e.x - anchoTexto(e.texto)
+    }
+    is Linea -> e.puntos.minOfOrNull { it.x } ?: 0f
+    is Marco -> e.x
+    is Nota -> e.x
+    is LineaVida -> e.x
+}
+
+private fun desplazar(e: ElementoEscena, dx: Float): ElementoEscena = when (e) {
+    is Caja -> e.copy(x = e.x + dx)
+    is Texto -> e.copy(x = e.x + dx)
+    is Linea -> e.copy(
+        puntos = e.puntos.map { it.copy(x = it.x + dx) },
+        etiquetaX = e.etiquetaX + dx,
+    )
+    is Marco -> e.copy(x = e.x + dx)
+    is Nota -> e.copy(x = e.x + dx)
+    is LineaVida -> e.copy(x = e.x + dx)
 }
 
 // ---------------------------------------------------------------------------
@@ -258,14 +295,26 @@ private fun escenaEstados(d: StateDiagram): Escena {
         }
     }
 
-    val baseRetorno = (rects.values.maxOfOrNull { it.derecha } ?: MARGEN) + 30f
+    val minX = rects.values.minOfOrNull { it.x } ?: MARGEN
+    val maxX = rects.values.maxOfOrNull { it.derecha } ?: MARGEN
+    val centro = (minX + maxX) / 2f
+    val filaTop = rects.entries.groupBy { nivel[it.key] ?: 0 }
+        .mapValues { (_, es) -> es.minOf { it.value.y } }
+    val filaFondo = rects.entries.groupBy { nivel[it.key] ?: 0 }
+        .mapValues { (_, es) -> es.maxOf { it.value.abajo } }
+    val largas = d.transiciones.count { (nivel[it.a] ?: 0) - (nivel[it.de] ?: 0) > 1 }
+    val baseLarga = maxX + 10f
+    val baseDer = baseLarga + largas * 12f + 18f
+    val baseIzq = minX - 30f
     val paso = pasoCarril(
         d.transiciones
             .filter { (nivel[it.a] ?: 0) < (nivel[it.de] ?: 0) }
             .map { it.etiqueta },
     )
     val zonas = ZonaEtiquetas()
-    var carril = 0
+    var carrilDer = 0
+    var carrilIzq = 0
+    var carrilLargo = 0
     for (t in d.transiciones) {
         val a = rects[t.de] ?: continue
         val b = rects[t.a] ?: continue
@@ -273,22 +322,37 @@ private fun escenaEstados(d: StateDiagram): Escena {
         val nb = nivel[t.a] ?: 0
         when {
             nb < na -> {
-                // Vuelta (o ciclo): por un canal a la derecha, sin pisar el
-                // avance que va y vuelve entre los mismos centros.
-                val canal = baseRetorno + carril * paso
-                carril++
-                elementos += Linea(rutaRetorno(a, b, canal), punta = Punta.FLECHA)
+                // Canal a la izquierda o derecha según dónde esté el destino;
+                // si está centrado se alternan lados para repartir el dibujo.
+                val aDerecha = if (kotlin.math.abs(b.cx - centro) < 1f) {
+                    carrilDer <= carrilIzq
+                } else {
+                    b.cx > centro
+                }
+                val canal = if (aDerecha) {
+                    baseDer + carrilDer * paso
+                } else {
+                    baseIzq - carrilIzq * paso
+                }
+                if (aDerecha) carrilDer++ else carrilIzq++
+                val salida = (filaFondo[na] ?: a.abajo) + 10f
+                val entrada = (filaTop[nb] ?: b.y) - 8f
+                elementos += Linea(
+                    rutaRetorno(a, b, canal, !aDerecha, salida, entrada),
+                    punta = Punta.FLECHA,
+                )
                 t.etiqueta?.takeIf { it.isNotBlank() }?.let {
-                    val (ex, ey) = zonas.ubicar(canal + 8f + anchoTexto(it) / 2f, (a.cy + b.cy) / 2f, it)
+                    val ancho = anchoTexto(it)
+                    val x = if (aDerecha) canal + 8f + ancho / 2f else canal - 8f - ancho / 2f
+                    val (ex, ey) = zonas.ubicar(x, (a.cy + b.cy) / 2f, it)
                     elementos += Texto(ex, ey, it, 11.5f, ColorEscena.TENUE, ancla = Ancla.CENTRO, fondo = ColorEscena.CAJA)
                 }
             }
             nb - na > 1 -> {
-                val canal = rects
-                    .filterKeys { (nivel[it] ?: 0) in (na + 1) until nb }
-                    .values.maxOfOrNull { it.derecha }
-                    ?.plus(28f) ?: (a.derecha + 28f)
-                val puntos = rutaLarga(a, b, canal)
+                val canal = baseLarga + carrilLargo * 12f
+                carrilLargo++
+                val entrada = (filaTop[nb] ?: b.y) - 8f
+                val puntos = rutaLarga(a, b, canal, entrada)
                 elementos += Linea(puntos, punta = Punta.FLECHA)
                 t.etiqueta?.takeIf { it.isNotBlank() }?.let {
                     val (ex, ey) = zonas.ubicar(canal + 8f + anchoTexto(it) / 2f, a.abajo + 38f, it)
@@ -356,14 +420,26 @@ private fun escenaFlujo(d: FlowDiagram): Escena {
         )
     }
 
-    val baseRetorno = (rects.values.maxOfOrNull { it.derecha } ?: MARGEN) + 30f
+    val minX = rects.values.minOfOrNull { it.x } ?: MARGEN
+    val maxX = rects.values.maxOfOrNull { it.derecha } ?: MARGEN
+    val centro = (minX + maxX) / 2f
+    val filaTop = rects.entries.groupBy { nivel[it.key] ?: 0 }
+        .mapValues { (_, es) -> es.minOf { it.value.y } }
+    val filaFondo = rects.entries.groupBy { nivel[it.key] ?: 0 }
+        .mapValues { (_, es) -> es.maxOf { it.value.abajo } }
+    val largas = d.aristas.count { (nivel[it.a] ?: 0) - (nivel[it.de] ?: 0) > 1 }
+    val baseLarga = maxX + 10f
+    val baseDer = baseLarga + largas * 12f + 18f
+    val baseIzq = minX - 30f
     val paso = pasoCarril(
         d.aristas
             .filter { (nivel[it.a] ?: 0) < (nivel[it.de] ?: 0) }
             .map { it.etiqueta },
     )
     val zonas = ZonaEtiquetas()
-    var carril = 0
+    var carrilDer = 0
+    var carrilIzq = 0
+    var carrilLargo = 0
     for (a in d.aristas) {
         val de = rects[a.de] ?: continue
         val hacia = rects[a.a] ?: continue
@@ -372,20 +448,32 @@ private fun escenaFlujo(d: FlowDiagram): Escena {
         val punta = if (a.flecha) Punta.FLECHA else Punta.NINGUNA
         when {
             nh < nd -> {
-                val canal = baseRetorno + carril * paso
-                carril++
-                elementos += Linea(rutaRetorno(de, hacia, canal), punteada = a.punteada, punta = punta)
+                val aDerecha = if (kotlin.math.abs(hacia.cx - centro) < 1f) {
+                    carrilDer <= carrilIzq
+                } else {
+                    hacia.cx > centro
+                }
+                val canal = if (aDerecha) baseDer + carrilDer * paso else baseIzq - carrilIzq * paso
+                if (aDerecha) carrilDer++ else carrilIzq++
+                val salida = (filaFondo[nd] ?: de.abajo) + 10f
+                val entrada = (filaTop[nh] ?: hacia.y) - 8f
+                elementos += Linea(
+                    rutaRetorno(de, hacia, canal, !aDerecha, salida, entrada),
+                    punteada = a.punteada,
+                    punta = punta,
+                )
                 a.etiqueta?.takeIf { it.isNotBlank() }?.let {
-                    val (ex, ey) = zonas.ubicar(canal + 8f + anchoTexto(it) / 2f, (de.cy + hacia.cy) / 2f, it)
+                    val ancho = anchoTexto(it)
+                    val x = if (aDerecha) canal + 8f + ancho / 2f else canal - 8f - ancho / 2f
+                    val (ex, ey) = zonas.ubicar(x, (de.cy + hacia.cy) / 2f, it)
                     elementos += Texto(ex, ey, it, 11.5f, ColorEscena.TENUE, ancla = Ancla.CENTRO, fondo = ColorEscena.CAJA)
                 }
             }
             nh - nd > 1 -> {
-                val canal = rects
-                    .filterKeys { (nivel[it] ?: 0) in (nd + 1) until nh }
-                    .values.maxOfOrNull { it.derecha }
-                    ?.plus(28f) ?: (de.derecha + 28f)
-                val puntos = rutaLarga(de, hacia, canal)
+                val canal = baseLarga + carrilLargo * 12f
+                carrilLargo++
+                val entrada = (filaTop[nh] ?: hacia.y) - 8f
+                val puntos = rutaLarga(de, hacia, canal, entrada)
                 elementos += Linea(puntos, punteada = a.punteada, punta = punta)
                 a.etiqueta?.takeIf { it.isNotBlank() }?.let {
                     val (ex, ey) = zonas.ubicar(canal + 8f + anchoTexto(it) / 2f, de.abajo + 38f, it)
@@ -527,36 +615,45 @@ private fun rutaRect(a: Rect, b: Rect, punta: Punta, tenue: Boolean): Triple<Lis
 }
 
 /**
- * Arista que salta capas: baja, corre por un canal a la derecha de las capas
- * intermedias y entra por el costado del destino, sin atravesar cajas.
+ * Arista que salta capas: baja, corre por un canal a la derecha de todas las
+ * cajas y entra por arriba al destino (por el hueco sobre su fila), sin
+ * atravesar cajas intermedias ni las de la propia fila del destino.
  */
-private fun rutaLarga(a: Rect, b: Rect, canalX: Float): List<Punto> {
+private fun rutaLarga(a: Rect, b: Rect, canalX: Float, entradaY: Float): List<Punto> {
     val salida = a.abajo + 26f
     return listOf(
         Punto(a.cx, a.abajo),
         Punto(a.cx, salida),
         Punto(canalX, salida),
-        Punto(canalX, b.cy),
-        Punto(b.derecha, b.cy),
+        Punto(canalX, entradaY),
+        Punto(b.cx, entradaY),
+        Punto(b.cx, b.y),
     )
 }
 
 /**
- * Arista de retorno: sale por el costado derecho del origen, baja al hueco
- * entre capas (para no cruzar los nodos de la propia fila), corre por un canal
- * propio a la derecha de todas las cajas y entra por el costado derecho del
- * destino. Así no comparte centro ni etiqueta con el avance.
+ * Arista de retorno: sale por abajo del origen hacia el hueco bajo su fila,
+ * corre por un canal propio a un costado (izquierda o derecha según el
+ * destino), sube por el hueco sobre la fila del destino y entra por arriba.
+ * Así no cruza ninguna caja, solo otras aristas.
  */
-private fun rutaRetorno(a: Rect, b: Rect, canalX: Float): List<Punto> {
-    val salidaX = a.derecha + 16f
-    val carril = a.abajo + 20f
+private fun rutaRetorno(
+    a: Rect,
+    b: Rect,
+    canalX: Float,
+    izquierda: Boolean,
+    salidaY: Float,
+    entradaY: Float,
+): List<Punto> {
+    val salidaX = if (izquierda) a.x + 14f else a.derecha - 14f
+    val entradaX = if (izquierda) b.x + 16f else b.derecha - 16f
     return listOf(
-        Punto(a.derecha, a.cy),
-        Punto(salidaX, a.cy),
-        Punto(salidaX, carril),
-        Punto(canalX, carril),
-        Punto(canalX, b.cy),
-        Punto(b.derecha, b.cy),
+        Punto(salidaX, a.abajo),
+        Punto(salidaX, salidaY),
+        Punto(canalX, salidaY),
+        Punto(canalX, entradaY),
+        Punto(entradaX, entradaY),
+        Punto(entradaX, b.y),
     )
 }
 

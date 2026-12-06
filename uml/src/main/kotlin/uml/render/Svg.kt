@@ -39,9 +39,9 @@ object SvgExporter {
         sb.append(definiciones())
         sb.append("""<rect width="100%" height="100%" fill="#ffffff"/>""").append('\n')
         for (e in escena.elementos) {
+            if (e is Texto) continue
             when (e) {
                 is Caja -> caja(sb, e)
-                is Texto -> texto(sb, e)
                 is Linea -> linea(sb, e)
                 is Marco -> marco(sb, e)
                 is Nota -> nota(sb, e)
@@ -49,6 +49,14 @@ object SvgExporter {
                     sb.append("""<line x1="${e.x.fmt()}" y1="${e.desdeY.fmt()}" x2="${e.x.fmt()}" y2="${e.hastaY.fmt()}" """)
                     sb.append("""stroke="${paleta.getValue(ColorEscena.LINEA_VIDA)}" stroke-dasharray="5 5" stroke-width="1"/>""").append('\n')
                 }
+                else -> Unit
+            }
+        }
+        for (e in escena.elementos) {
+            when (e) {
+                is Texto -> texto(sb, e)
+                is Linea -> if (e.etiqueta != null) etiquetaLinea(sb, e)
+                else -> Unit
             }
         }
         sb.append("</svg>")
@@ -184,17 +192,19 @@ object SvgExporter {
             """<polyline points="$puntos" fill="none" stroke="${paleta.getValue(l.color)}" """ +
                 """stroke-width="1.4"$guion$marca/>""",
         ).append('\n')
-        if (l.etiqueta != null) {
-            val ancho = l.etiqueta.length * 11.5f * 0.62f + 8f
-            sb.append(
-                """<rect x="${(l.etiquetaX - ancho / 2f).fmt()}" y="${(l.etiquetaY - 12.5f).fmt()}" """ +
-                    """width="${ancho.fmt()}" height="17.5" rx="4" fill="${paleta.getValue(ColorEscena.CAJA)}"/>""",
-            ).append('\n')
-            sb.append(
-                """<text x="${l.etiquetaX.fmt()}" y="${l.etiquetaY.fmt()}" font-family="$FUENTE" font-size="11.5" """ +
-                    """fill="${paleta.getValue(ColorEscena.TENUE)}" text-anchor="middle">${esc(l.etiqueta)}</text>""",
-            ).append('\n')
-        }
+    }
+
+    private fun etiquetaLinea(sb: StringBuilder, l: Linea) {
+        val etiqueta = l.etiqueta ?: return
+        val ancho = etiqueta.length * 11.5f * 0.62f + 8f
+        sb.append(
+            """<rect x="${(l.etiquetaX - ancho / 2f).fmt()}" y="${(l.etiquetaY - 12.5f).fmt()}" """ +
+                """width="${ancho.fmt()}" height="17.5" rx="4" fill="${paleta.getValue(ColorEscena.CAJA)}"/>""",
+        ).append('\n')
+        sb.append(
+            """<text x="${l.etiquetaX.fmt()}" y="${l.etiquetaY.fmt()}" font-family="$FUENTE" font-size="11.5" """ +
+                """fill="${paleta.getValue(ColorEscena.TENUE)}" text-anchor="middle">${esc(etiqueta)}</text>""",
+        ).append('\n')
     }
 
     private fun marco(sb: StringBuilder, m: Marco) {
