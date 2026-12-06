@@ -398,6 +398,8 @@ private fun VistaPrevia(state: UmlState, modifier: Modifier = Modifier) {
                     colores = coloresDelTema(cs),
                     modifier = Modifier.fillMaxSize().padding(8.dp),
                     escalaFija = if (state.ajustar) null else state.zoom,
+                    arrastrable = !state.ajustar,
+                    onZoom = state::fijarZoom,
                 )
                 if (state.resultado.errores.isNotEmpty()) {
                     Text(
@@ -413,7 +415,8 @@ private fun VistaPrevia(state: UmlState, modifier: Modifier = Modifier) {
                 }
             }
             Text(
-                textoResumen(state),
+                textoResumen(state) +
+                    if (state.ajustar) " · rueda del mouse para acercar" else " · arrastrá para mover",
                 Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
                 style = MaterialTheme.typography.labelSmall,
                 color = cs.onSurfaceVariant,

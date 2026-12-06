@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import uml.layout.Ancla
 import uml.layout.Caja
+import uml.layout.Escena
 import uml.layout.FormaCaja
 import uml.layout.Linea
 import uml.layout.LineaVida
@@ -327,24 +328,87 @@ class MermaidCodecTest {
             cajas.all { it.y + it.alto < fin.maxOf { f -> f.y } },
             "el estado final va debajo de todos los estados",
         )
+        verificarEtiquetas(escena)
+        verificarAristas(escena)
+    }
 
-        data class Eti(val x: Float, val y: Float, val ancho: Float, val texto: String)
-        val etiquetas = buildList {
-            for (e in escena.elementos) {
-                when (e) {
-                    is Texto -> if (e.texto.isNotBlank() && e.tamano <= 13f) {
-                        val w = e.texto.length * 7.2f
-                        val x = if (e.ancla == Ancla.CENTRO) e.x - w / 2f else e.x
-                        add(Eti(x, e.y - 11f, w, e.texto))
-                    }
-                    is Linea -> e.etiqueta?.takeIf { it.isNotBlank() }?.let {
-                        val w = it.length * 7.2f
-                        add(Eti(e.etiquetaX - w / 2f, e.etiquetaY - 11f, w, it))
-                    }
-                    else -> Unit
+    @Test
+    fun `un diagrama de 37 transiciones mantiene los invariantes`() {
+        val r = parsear(
+            """
+            stateDiagram-v2
+                [*] --> Inactivo
+                Inactivo --> Listo: cargar
+                Listo --> Editando: editar
+                Editando --> Guardando: guardar
+                Guardando --> Listo: ok
+                Guardando --> ErrorGuardado: falla
+                ErrorGuardado --> Editando: reintentar
+                ErrorGuardado --> Inactivo: descartar
+                Editando --> Seleccionando: seleccionar
+                Seleccionando --> Editando: soltar
+                Seleccionando --> Copiando: copiar
+                Copiando --> Editando: pegar
+                Editando --> Deshaciendo: deshacer
+                Deshaciendo --> Editando: hecho
+                Editando --> Buscando: buscar
+                Buscando --> Editando: cerrar
+                Buscando --> Reemplazando: reemplazar
+                Reemplazando --> Editando: aplicar
+                Reemplazando --> ErrorBusqueda: falla
+                ErrorBusqueda --> Buscando: reintentar
+                ErrorBusqueda --> Editando: cancelar
+                Editando --> Sincronizando: sincronizar
+                Sincronizando --> Listo: subir
+                Sincronizando --> SinRed: sin red
+                SinRed --> Sincronizando: red ok
+                SinRed --> ErrorSincronizacion: timeout
+                ErrorSincronizacion --> Listo: reintentar
+                ErrorSincronizacion --> Inactivo: descartar
+                Editando --> Exportando: exportar
+                Exportando --> Listo: exportado
+                Exportando --> ErrorExportacion: falla
+                ErrorExportacion --> Editando: reintentar
+                ErrorExportacion --> Listo: descartar
+                Listo --> Bloqueado: bloquear
+                Bloqueado --> Inactivo: desbloquear
+                Listo --> [*]: cerrar
+                Inactivo --> [*]: salir
+            """.trimIndent(),
+        )
+        val escena = construirEscena(r.diagrama!!)
+        val cajas = escena.elementos.filterIsInstance<Caja>().filter { it.titulo.isNotEmpty() }
+        assertEquals(17, cajas.size)
+        val fin = escena.elementos.filterIsInstance<Caja>().filter { it.titulo.isEmpty() && it.forma == FormaCaja.ELIPSE }
+        assertTrue(
+            cajas.all { it.y + it.alto < fin.maxOf { f -> f.y } },
+            "el estado final va debajo de todos los estados",
+        )
+        verificarEtiquetas(escena)
+        verificarAristas(escena)
+    }
+
+    private data class Eti(val x: Float, val y: Float, val ancho: Float, val texto: String)
+
+    private fun etiquetasDe(escena: Escena): List<Eti> = buildList {
+        for (e in escena.elementos) {
+            when (e) {
+                is Texto -> if (e.texto.isNotBlank() && e.tamano <= 13f) {
+                    val w = e.texto.length * 7.2f
+                    val x = if (e.ancla == Ancla.CENTRO) e.x - w / 2f else e.x
+                    add(Eti(x, e.y - 11f, w, e.texto))
                 }
+                is Linea -> e.etiqueta?.takeIf { it.isNotBlank() }?.let {
+                    val w = it.length * 7.2f
+                    add(Eti(e.etiquetaX - w / 2f, e.etiquetaY - 11f, w, it))
+                }
+                else -> Unit
             }
         }
+    }
+
+    private fun verificarEtiquetas(escena: Escena) {
+        val etiquetas = etiquetasDe(escena)
         for (i in etiquetas.indices) {
             for (j in i + 1 until etiquetas.size) {
                 val a = etiquetas[i]
@@ -354,30 +418,9 @@ class MermaidCodecTest {
                 assertTrue(!choca, "las etiquetas '${a.texto}' y '${b.texto}' no pueden superponerse")
             }
         }
+    }
 
-        fun cruzaCaja(x1: Float, y1: Float, x2: Float, y2: Float, c: Caja): Boolean {
-            val minX = c.x + 2f
-            val maxX = c.x + c.ancho - 2f
-            val minY = c.y + 2f
-            val maxY = c.y + c.alto - 2f
-            if (maxX <= minX || maxY <= minY) return false
-            val dx = x2 - x1
-            val dy = y2 - y1
-            val p = floatArrayOf(-dx, dx, -dy, dy)
-            val q = floatArrayOf(x1 - minX, maxX - x1, y1 - minY, maxY - y1)
-            var t0 = 0f
-            var t1 = 1f
-            for (k in p.indices) {
-                if (p[k] == 0f) {
-                    if (q[k] < 0f) return false
-                } else {
-                    val t = q[k] / p[k]
-                    if (p[k] < 0f) t0 = maxOf(t0, t) else t1 = minOf(t1, t)
-                    if (t0 > t1) return false
-                }
-            }
-            return true
-        }
+    private fun verificarAristas(escena: Escena) {
         val todas = escena.elementos.filterIsInstance<Caja>()
         val minIzq = todas.minOf { it.x }
         val maxDer = todas.maxOf { it.x + it.ancho }
@@ -401,6 +444,30 @@ class MermaidCodecTest {
                 )
             }
         }
+    }
+
+    private fun cruzaCaja(x1: Float, y1: Float, x2: Float, y2: Float, c: Caja): Boolean {
+        val minX = c.x + 2f
+        val maxX = c.x + c.ancho - 2f
+        val minY = c.y + 2f
+        val maxY = c.y + c.alto - 2f
+        if (maxX <= minX || maxY <= minY) return false
+        val dx = x2 - x1
+        val dy = y2 - y1
+        val p = floatArrayOf(-dx, dx, -dy, dy)
+        val q = floatArrayOf(x1 - minX, maxX - x1, y1 - minY, maxY - y1)
+        var t0 = 0f
+        var t1 = 1f
+        for (k in p.indices) {
+            if (p[k] == 0f) {
+                if (q[k] < 0f) return false
+            } else {
+                val t = q[k] / p[k]
+                if (p[k] < 0f) t0 = maxOf(t0, t) else t1 = minOf(t1, t)
+                if (t0 > t1) return false
+            }
+        }
+        return true
     }
 
     @Test

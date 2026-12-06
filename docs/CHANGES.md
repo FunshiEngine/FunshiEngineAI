@@ -1,5 +1,27 @@
 # Registro de Cambios - FunshiEngineAI
 
+## v0.26.3 (2026-12-06) — UML: vista previa navegable
+
+### ✨ Nuevas Características
+- **Arrastrar para navegar**: con la vista en un zoom fijo se puede mover el diagrama
+  arrastrando con el mouse. El desplazamiento se conserva entre cambios de zoom y se limita
+  para que la escena no salga por completo de la vista.
+- **Rueda del mouse para zoom**: la rueda acerca y aleja sobre la vista (también desde
+  "Ajustada", tomando la escala vigente como punto de partida), dentro del rango 20 %–400 %.
+- La línea de resumen bajo la vista previa indica el gesto disponible ("rueda del mouse para
+  acercar" o "arrastrá para mover").
+
+### 🔧 Cambios
+- `EscenaCanvas` acepta `arrastrable` y `onZoom`; la exportación PNG los deja apagados.
+- `UmlState.fijarZoom` centraliza el zoom absoluto pedido desde la rueda.
+- Nuevo test del diagrama de 19 estados / 37 transiciones: exige el final al pie, etiquetas sin
+  superposición y ninguna arista atravesando cajas.
+
+### 🔎 Verificado
+- En runtime: el diagrama de 37 transiciones se explora con rueda (80 %), se arrastra hacia el
+  sector derecho y "Ajustar" vuelve a encuadrarlo completo.
+- 641 tests verdes.
+
 ## v0.26.2 (2026-12-06) — UML: aristas que no cruzan estados y canales repartidos
 
 ### 🔧 Cambios

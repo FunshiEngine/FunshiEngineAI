@@ -153,7 +153,7 @@ ktor ni del backend, y se testea headless.
 | `app.core` | Tipos compartidos: `UiState.kt` (`Screen`, `UiMessage`, `UiToolCall`, `UiProgress`), `ChatTree.kt` (`ChatNode`, `ChatRow`, `ChatTree`), `ChatSearch.kt` (`ChatSearchHit`, plegado con mapa de índices, tokens, snippets), `ModelKinds.kt` (`ModelCatalogKind` y qué repos/modelos son de voz) |
 | `app.ui` | Render de contenido: `Markdown.kt` (parser + `MarkdownText`), `CodeBlock.kt` (resaltado, copiar, guardar y **Abrir en UML** en bloques mermaid/plantuml), `MathRender.kt` (F5: TeX → imagen con JLaTeXMath), `Scrollbar.kt` (scrollbar con el color del tema y control por teclado) |
 | `app/chat` | La pantalla de chat: `ChatViewModel` + áreas, `ChatCommands`, `ChatMessages`, `ChatPane` (cabecera, mensajes centrados, estado vacío), `ModelSelector` (cambio rápido de modelo), `MessageBubble`, `ToolCallCard`, `ComposerBar`, `ChatScrollbarAdapter`, `LoadingPane`, `ChatTools` (F7), `ChatVoice` + `VoiceBar` (V1), `ChatVoiceModels` (V2), `ChatUml` (P10: abre un bloque en la pantalla UML) |
-| `app.uml` | Pantalla de diagramas (P10): `UmlState` (texto, plantillas, abrir/guardar/descargar, generar/corregir con IA), `UmlScreen` (barra, editor y vista previa), `UmlPreview` (pintor de la `Escena`, zoom y `renderPng` con `renderComposeScene` + Skia) |
+| `app.uml` | Pantalla de diagramas (P10): `UmlState` (texto, plantillas, abrir/guardar/descargar, generar/corregir con IA), `UmlScreen` (barra, editor y vista previa), `UmlPreview` (pintor de la `Escena`, navegación con zoom/arrastre y `renderPng` con `renderComposeScene` + Skia) |
 | `app.screens` | `ModelsScreen` (catálogos de texto y de voz), `ApisScreen`, `McpScreen` (P11: conexiones MCP), `SettingsPane`, `SettingsComponents`, `ToolsSettings` (F7), `VoiceSettings` (V1), `VoiceModePane` + `GatitoAvatar` (P7), `AssetsScreen` (P10: placeholder) |
 
 ---
@@ -1061,11 +1061,11 @@ falta un motor externo (whisper.cpp, motor de voz del sistema).
 | `app/chat/VoiceBar.kt` | Barra de estado de voz y botón de dictado |
 | `app/chat/ChatScrollbarAdapter.kt` | Scrollbar de altura estable (no salta con respuestas largas) |
 | `app/chat/LoadingPane.kt` | Pantalla de carga completa (fallback + reintentar) |
-| `app/uml/UmlScreen.kt` | Pantalla **Diagramas UML** (debajo de Modo voz): Nuevo (plantillas), Abrir/Guardar, Descargar (`.mmd`, `.md`, `.svg`, `.png`), generar/corregir con IA, editor Mermaid y vista previa con zoom y errores por línea |
+| `app/uml/UmlScreen.kt` | Pantalla **Diagramas UML** (debajo de Modo voz): Nuevo (plantillas), Abrir/Guardar, Descargar (`.mmd`, `.md`, `.svg`, `.png`), generar/corregir con IA, editor Mermaid y vista previa navegable (zoom con rueda, arrastre) con errores por línea |
 | `app/uml/UmlState.kt` | Estado de la pantalla: texto y validación, importación/exportación con `JFileChooser`, últimas vista y escena válidas, llamadas a `engine.gateway` con timeout y saneado, avisos, autoguardado del borrador, archivo de versiones, historial y archivos de contexto |
 | `app/uml/UmlTrabajo.kt` | Persistencia del trabajo: `app-home/uml/borrador.mmd` + `borrador.nombre` y `historial/<fecha>-<slug>.mmd` (últimas 12), con helpers puros de nombre, slug, fecha y poda |
 | `app/uml/UmlContexto.kt` | Archivos de contexto para la IA: allowlist de extensiones, límites (8 archivos, 32 KB por archivo, 128 KB total), bloques cercados y recorte UTF-8 seguro |
-| `app/uml/UmlPreview.kt` | Pintor Compose de la `Escena` (cajas, textos, aristas con puntas UML, marcos, notas, líneas de vida), colores del tema y `renderPng` (2x, paleta clara) con `renderComposeScene` + Skia |
+| `app/uml/UmlPreview.kt` | Pintor Compose de la `Escena` (cajas, textos, aristas con puntas UML, marcos, notas, líneas de vida), colores del tema, navegación de la vista previa (zoom con rueda y arrastre con límites) y `renderPng` (2x, paleta clara) con `renderComposeScene` + Skia |
 | `app/chat/ChatUml.kt` | "Abrir en UML": detecta mermaid/plantuml en un bloque, convierte PlantUML si hace falta y navega con el código cargado |
 | `app/screens/AssetsScreen.kt` | **Assets**: placeholder estático ("en preparación"); no toca config ni persiste nada |
 | `app/screens/McpScreen.kt` | **MCP** (arriba de Ajustes): resumen de conexión, conectar todos, timeout y una tarjeta por servidor con estado, interruptor, declaración editable, herramientas descubiertas y listado de argumentos (uno por línea) |
@@ -1107,7 +1107,10 @@ El camino es siempre el mismo: **texto → parseo → modelo → layout → `Esc
    estados y flujo; columnas y filas en secuencia) y resuelve aristas. Las aristas que saltean
    capas bordean por un canal a la derecha en lugar de atravesar cajas.
 3. La UI pinta la `Escena` con `EscenaCanvas` usando los colores del tema; si el texto no parsea,
-   se conserva la última escena válida y se muestra el error. El zoom no reparsea.
+   se conserva la última escena válida y se muestra el error. El zoom no reparsea: la rueda del
+   mouse ajusta la escala (20 %–400 %) y, fuera del modo "Ajustada", se puede arrastrar para
+   mover la vista. El desplazamiento sobrevive a los cambios de zoom, se reinicia al cambiar de
+   escena o volver a "Ajustada" y se limita para que la escena no salga de la vista.
 4. `SvgExporter` serializa la misma escena con paleta clara; PNG usa la misma escena a 2x dentro
    de `renderComposeScene` y Skia. Importación: `.mmd`/`.md` (primer bloque mermaid) y
    `.puml`/`.plantuml` (conversión a Mermaid antes de parsear).
@@ -1130,8 +1133,8 @@ normaliza para que los canales de la izquierda no dejen coordenadas negativas. L
 llevan un fondo del color de la caja (`Texto.fondo`, chip en `Linea.etiqueta`) y se pintan en
 una segunda pasada, después de todas las aristas, en la vista previa y en el SVG.
 
-Lo que queda para P6 (lienzo con arrastre, inspector, undo/redo, PDF, draw.io, escáner de
-código, chat lateral) no cambia este pipeline: se agrega encima de la `Escena`.
+Lo que queda para P6 (inspector, undo/redo, PDF, draw.io, escáner de código, chat lateral) no
+cambia este pipeline: se agrega encima de la `Escena`.
 
 ---
 

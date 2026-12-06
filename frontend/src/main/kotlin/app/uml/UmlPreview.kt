@@ -2,10 +2,15 @@ package app.uml
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -18,7 +23,12 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
@@ -29,6 +39,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Density
 import org.jetbrains.skia.EncodedImageFormat
 import uml.layout.*
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -97,6 +108,9 @@ private const val TITULO_PAD = 8f
 /**
  * Dibuja la escena. Si [escalaFija] es null se ajusta al tamaño disponible
  * (vista previa); si viene un valor, se usa tal cual (exportación PNG).
+ *
+ * [arrastrable] habilita mover la vista arrastrando y [onZoom] recibe el
+ * zoom pedido con la rueda del mouse. El PNG los deja apagados.
  */
 @Composable
 fun EscenaCanvas(
@@ -104,16 +118,56 @@ fun EscenaCanvas(
     colores: ColoresEscena,
     modifier: Modifier = Modifier,
     escalaFija: Float? = null,
+    arrastrable: Boolean = true,
+    onZoom: ((Float) -> Unit)? = null,
 ) {
     val medidor = rememberTextMeasurer()
-    Canvas(modifier) {
+    // El desplazamiento sobrevive a los cambios de zoom; se reinicia al
+    // cambiar de diagrama o al volver al modo ajustado.
+    var pan by remember(escena, escalaFija == null) { mutableStateOf(Offset.Zero) }
+    var medidas by remember { mutableStateOf(IntSize.Zero) }
+    val zoomVigente by rememberUpdatedState(onZoom)
+
+    val gestos = Modifier
+        .onSizeChanged { medidas = it }
+        .then(
+            if (arrastrable) {
+                Modifier.pointerInput(escena, escalaFija, medidas) {
+                    detectDragGestures { cambio, delta ->
+                        cambio.consume()
+                        pan = limitarPan(pan + delta, medidas, escena, escalaFija)
+                    }
+                }
+            } else {
+                Modifier
+            },
+        )
+        .then(
+            if (onZoom != null) {
+                Modifier.pointerInput(escena, escalaFija, medidas) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val evento = awaitPointerEvent()
+                            if (evento.type != PointerEventType.Scroll) continue
+                            val dy = evento.changes.firstOrNull()?.scrollDelta?.y
+                            if (dy == null || dy == 0f) continue
+                            evento.changes.forEach { it.consume() }
+                            val actual = escalaFija ?: escalaAjustada(medidas, escena)
+                            zoomVigente?.invoke(actual * if (dy < 0f) 1.12f else 1f / 1.12f)
+                        }
+                    }
+                }
+            } else {
+                Modifier
+            },
+        )
+    Canvas(modifier.then(gestos)) {
         if (escena.ancho <= 0f || escena.alto <= 0f) return@Canvas
-        val escala = escalaFija ?: min(size.width / escena.ancho, size.height / escena.alto)
-            .coerceIn(0.05f, 4f)
+        val escala = escalaFija ?: escalaAjustada(size.width, size.height, escena)
         val dx = (size.width - escena.ancho * escala) / 2f
         val dy = (size.height - escena.alto * escala) / 2f
         withTransform({
-            translate(dx, dy)
+            translate(dx + pan.x, dy + pan.y)
             scale(escala, escala, pivot = Offset.Zero)
         }) {
             // Primero cajas y aristas; después todos los textos, para que
@@ -131,13 +185,44 @@ fun EscenaCanvas(
     }
 }
 
+private fun escalaAjustada(ancho: Float, alto: Float, escena: Escena): Float =
+    min(ancho / escena.ancho, alto / escena.alto).coerceIn(0.05f, 4f)
+
+private fun escalaAjustada(medidas: IntSize, escena: Escena): Float =
+    escalaAjustada(medidas.width.toFloat(), medidas.height.toFloat(), escena)
+
+/** Evita que el arrastre saque la escena entera de la pantalla. */
+private fun limitarPan(pan: Offset, medidas: IntSize, escena: Escena, escalaFija: Float?): Offset {
+    if (medidas.width <= 0 || medidas.height <= 0) return pan
+    val escala = escalaFija ?: escalaAjustada(medidas, escena)
+    val ancho = escena.ancho * escala
+    val alto = escena.alto * escala
+    val dx = (medidas.width - ancho) / 2f
+    val dy = (medidas.height - alto) / 2f
+    val margen = 64f
+    val xMin = margen - dx - ancho
+    val xMax = medidas.width - margen - dx
+    val yMin = margen - dy - alto
+    val yMax = medidas.height - margen - dy
+    return Offset(
+        pan.x.coerceIn(min(xMin, xMax), max(xMin, xMax)),
+        pan.y.coerceIn(min(yMin, yMax), max(yMin, yMax)),
+    )
+}
+
 /** PNG de la escena, renderizado con Compose (texto nítido a 2x). */
 fun renderPng(escena: Escena, escala: Float = 2f): ByteArray {
     val ancho = (escena.ancho * escala).roundToInt().coerceIn(16, 12_000)
     val alto = (escena.alto * escala).roundToInt().coerceIn(16, 12_000)
     val imagen = androidx.compose.ui.renderComposeScene(ancho, alto, Density(1f)) {
         Box(Modifier.fillMaxSize().background(Color.White)) {
-            EscenaCanvas(escena, coloresClaros, Modifier.fillMaxSize(), escalaFija = escala)
+            EscenaCanvas(
+                escena,
+                coloresClaros,
+                Modifier.fillMaxSize(),
+                escalaFija = escala,
+                arrastrable = false,
+            )
         }
     }
     return imagen.encodeToData(EncodedImageFormat.PNG)?.bytes

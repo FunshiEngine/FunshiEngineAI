@@ -305,6 +305,12 @@ class UmlState(private val vm: ChatViewModel) {
         zoom = (zoom / 1.2f).coerceIn(0.2f, 4f)
     }
 
+    /** Zoom absoluto pedido desde la vista previa (rueda del mouse). */
+    fun fijarZoom(nuevo: Float) {
+        ajustar = false
+        zoom = nuevo.coerceIn(0.2f, 4f)
+    }
+
     fun ajustarVista() {
         ajustar = true
     }
