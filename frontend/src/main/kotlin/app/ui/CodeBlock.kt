@@ -16,6 +16,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -46,6 +47,7 @@ import java.nio.file.Path
 import javax.swing.JFileChooser
 import javax.swing.SwingUtilities
 import javax.swing.filechooser.FileNameExtensionFilter
+import uml.mermaid.esLenguajeUml
 
 /* ==========================================================================
  * Bloque de código con resaltado de sintaxis, copia y "Guardar como…".
@@ -73,6 +75,8 @@ fun CodeBlock(
     code: String,
     closed: Boolean = true,
     modifier: Modifier = Modifier,
+    /** Abre el bloque en la pantalla UML (si el lenguaje es Mermaid/PlantUML). */
+    onOpenUml: ((String, String) -> Unit)? = null,
 ) {
     val ext = LANG_TO_EXT[lang.lowercase()] ?: "txt"
     
@@ -112,6 +116,9 @@ fun CodeBlock(
                 color = onSurfaceVariant,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (closed && onOpenUml != null && esLenguajeUml(lang)) {
+                    TextButton(onClick = { onOpenUml(code, lang) }) { Text("Abrir en UML") }
+                }
                 IconButton(onClick = { copyToClipboard(code); copied = true }) {
                     Icon(
                         imageVector = if (copied) Icons.Filled.Check else Icons.Filled.ContentCopy,

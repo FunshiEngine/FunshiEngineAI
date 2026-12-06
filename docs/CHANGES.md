@@ -1,5 +1,43 @@
 # Registro de Cambios - FunshiEngineAI
 
+## v0.22.0 (2026-12-06) — Pantalla UML y Assets
+
+### ✨ Nuevas Características
+- **Pantalla "Diagramas UML"** en la barra lateral, debajo de Modo voz: editor Mermaid a la
+  izquierda y vista previa viva a la derecha, con plantillas de clases, secuencia, estados y
+  flujo, zoom (ajustar/±) y el resumen del diagrama (participantes, mensajes, marcos…).
+- **Importar y recibir**: Abrir `.mmd`, `.md` (primer bloque `mermaid`) y `.puml`/`.plantuml`
+  (conversión best-effort a Mermaid). Los bloques `mermaid` y `plantuml` de las respuestas del
+  chat muestran **"Abrir en UML"** y cargan el diagrama en la pantalla.
+- **Editar antes de descargar**: el texto se corrige en el editor y la vista previa se actualiza
+  al instante; si hay un error, se muestra la línea y el motivo **sin perder la última vista
+  válida**. Descargar/Guardar exporta el estado ya editado como `.mmd`, `.md` (bloque mermaid),
+  `.svg` y `.png` (2x, fondo claro).
+- **Generar y Corregir con IA**: "Generar" crea un diagrama desde una descripción; "Corregir"
+  toma el diagrama actual + la instrucción y devuelve un Mermaid completo. Sólo se reemplaza el
+  texto si el resultado parsea (saneado + timeout de 120 s), con avisos claros.
+- **Assets**: opción debajo de UML con un placeholder estático ("en preparación"); no toca
+  config, no persiste nada y no rompe la navegación.
+
+### 🔧 Cambios
+- Módulo nuevo `:uml` en Kotlin puro (sin Compose): modelo UML, parser Mermaid tolerante,
+  conversión PlantUML, escena, layout y exportador SVG. La misma `Escena` alimenta la vista
+  previa, el SVG y el PNG, así que las tres salidas no se desincronizan.
+- Layout: clases por herencia, estados/flujo por camino más largo y secuencia por columnas y
+  filas. Los marcos (`alt`/`loop`…) dejan aire para su pestaña y las aristas que saltean capas
+  bordean por un canal lateral con su etiqueta junto al origen, en vez de cruzar cajas.
+- El PNG de compone con `renderComposeScene` + Skia sobre la misma escena (sin WebView ni
+  dependencias nuevas).
+- Sin bumps de `CURRENT_CONFIG_VERSION`: P10 no agrega campos persistidos.
+- 613 tests verdes (14 nuevos: parser por tipo, extracción Markdown, PlantUML, layout y SVG).
+
+### 🔎 Verificado
+- **Búsqueda web**: `web_search` (`html.duckduckgo.com`, con reintentos e instant answers +
+  Wikipedia de respaldo) y `web_fetch` ya estaban implementados y se probaron contra la red.
+  Requieren `tools.enabled` (activo), **permiso WEB por chat** (`/permitir-web` o el diálogo) y
+  que el modelo decida llamarlas; en local conviene pedirlo explícitamente ("buscá en
+  internet…"). Queda documentado en `.local/analisis/05-uml-y-assets.md`.
+
 ## v0.21.7 (2026-12-06) — Títulos inteligentes y búsqueda de chats
 
 ### ✨ Nuevas Características

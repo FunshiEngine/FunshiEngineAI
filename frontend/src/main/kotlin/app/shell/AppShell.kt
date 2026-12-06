@@ -23,9 +23,12 @@ import app.chat.newChatAndShow
 import app.chat.setSidebarCollapsed
 import app.core.Screen
 import app.screens.ApisPane
+import app.screens.AssetsPane
 import app.screens.ModelsPane
 import app.screens.SettingsPane
 import app.screens.VoiceModePane
+import app.uml.UmlPane
+import app.uml.UmlState
 
 /** Estado de la ventana que no es del ViewModel: el foco del buscador. */
 class ShellUi {
@@ -63,6 +66,7 @@ class ShellUi {
 @Composable
 fun AppShell(vm: ChatViewModel, shell: ShellUi) {
     val cs = MaterialTheme.colorScheme
+    val umlState = remember { UmlState(vm) }
     Row(Modifier.fillMaxSize().background(cs.surface)) {
         Sidebar(vm, shell)
         Column(Modifier.weight(1f).fillMaxHeight()) {
@@ -78,13 +82,15 @@ fun AppShell(vm: ChatViewModel, shell: ShellUi) {
             when (vm.screen) {
                 Screen.CHAT -> ChatPane(vm)
                 Screen.VOICE -> VoiceModePane(vm)
+                Screen.UML -> UmlPane(vm, umlState)
+                Screen.ASSETS -> AssetsPane()
                 else -> Box(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp)) {
                     when (vm.screen) {
                         Screen.MODELS -> ModelsPane(vm)
                         Screen.APIS -> ApisPane(vm)
                         Screen.SETTINGS -> SettingsPane(vm)
                         Screen.LOADING -> LoadingPane(vm)
-                        Screen.CHAT, Screen.VOICE -> Unit
+                        Screen.CHAT, Screen.VOICE, Screen.UML, Screen.ASSETS -> Unit
                     }
                 }
             }

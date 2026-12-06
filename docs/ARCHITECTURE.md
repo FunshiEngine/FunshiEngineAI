@@ -21,6 +21,7 @@ FunshiEngineAI/
 ├── backend/           # Motor RAG + bucle de tool calling
 ├── llm-api/           # Capa de inferencia LLM (local + remoto)
 ├── voice-api/         # Capa de voz: audio + dictado (STT) + locución (TTS)
+├── uml/               # Diagramas UML: modelo, Mermaid/PlantUML, layout, escena y SVG
 ├── estructuras/       # Estructuras de datos reutilizables (árboles, colas, pilas)
 └── app-home/          # Directorio de trabajo en tiempo de ejecución (config, modelos, logs, docs)
 ```
@@ -30,12 +31,13 @@ Dependencias (una sola dirección, sin ciclos):
 ```
 frontend  ──►  backend  ──►  llm-api
     │              └─────►  voice-api
-    └─────►  estructuras
+    ├─────►  estructuras
+    └─────►  uml (Kotlin puro, sin Compose)
 ```
 
 `backend` expone `llm-api` y `voice-api` con `api(...)`, así que el frontend los ve sin
-declararlos dos veces. `estructuras` es una biblioteca independiente; la usa el frontend
-(árbol de chats).
+declararlos dos veces. `estructuras` y `uml` son bibliotecas independientes; la primera la usa
+el frontend para el árbol de chats y la segunda para dibujar/exportar diagramas.
 
 ---
 
@@ -127,6 +129,20 @@ en el request `tools[]`; la dependencia va en un solo sentido.
 El módulo **no depende de ktor**: el HTTP es el `HttpClient` del JDK, igual que en
 `rag/retrieval/Sources.kt`.
 
+### `uml` — diagramas (P10)
+
+| Paquete | Contenido |
+|---------|-----------|
+| `uml.model` | `UmlDiagram` sellado: `ClassDiagram`, `SequenceDiagram`, `StateDiagram`, `FlowDiagram`; relaciones UML tipadas, estereotipos, multiplicidades, marcos/ramas/notas |
+| `uml.mermaid` | `MermaidCodec`: `parsear` tolerante (errores por línea en `AdvertenciaMermaid`), `extraerMermaid` (primer bloque de un Markdown), `esLenguajeUml`, `tipoDeCabecera` |
+| `uml.plantuml` | `convertirPlantUml`: conversión best-effort de clases, secuencia y estados a Mermaid |
+| `uml.layout` | `Escena`/`Caja`/`Texto`/`Linea`/`Marco`/`Nota`/`LineaVida` (geometría pura, sin Compose) y `Layout`: capas por herencia/parentesco, columnas y filas de secuencia, rutas por canal para aristas que saltean capas |
+| `uml.render` | `SvgExporter`: serializa la escena a SVG (paleta clara, marcadores UML, XML escapado) |
+
+El frontend consume la misma `Escena` para pintar la vista previa, exportar SVG y renderizar PNG,
+así que las tres salidas comparten medida y no se desincronizan. `:uml` no depende de Compose,
+ktor ni del backend, y se testea headless.
+
 ### `frontend` — UI
 
 | Paquete | Contenido |
@@ -135,9 +151,10 @@ El módulo **no depende de ktor**: el HTTP es el `HttpClient` del JDK, igual que
 | `app.theme` | `AppTheme`: esquema claro/oscuro completo derivado del acento (superficies neutras, contraste WCAG comprobado en `ThemeTest`), tipografía y formas |
 | `app.shell` | `AppShell` (barra lateral + pantalla activa, banners globales), `Sidebar` (nuevo chat, buscador, árbol, navegación; colapsable con punto de estado del motor y sin marca duplicada: logo y título viven en la ventana), `ChatTreeList` (árbol de chats: drag & drop, menú contextual, búsqueda; la fila activa sólo se resalta en la pantalla del chat), `ShellUi` (atajos Ctrl+B/N/K) |
 | `app.core` | Tipos compartidos: `UiState.kt` (`Screen`, `UiMessage`, `UiToolCall`, `UiProgress`), `ChatTree.kt` (`ChatNode`, `ChatRow`, `ChatTree`), `ChatSearch.kt` (`ChatSearchHit`, plegado con mapa de índices, tokens, snippets), `ModelKinds.kt` (`ModelCatalogKind` y qué repos/modelos son de voz) |
-| `app.ui` | Render de contenido: `Markdown.kt` (parser + `MarkdownText`), `CodeBlock.kt` (resaltado, copiar, guardar), `MathRender.kt` (F5: TeX → imagen con JLaTeXMath), `Scrollbar.kt` (scrollbar con el color del tema y control por teclado) |
-| `app/chat` | La pantalla de chat: `ChatViewModel` + áreas, `ChatCommands`, `ChatMessages`, `ChatPane` (cabecera, mensajes centrados, estado vacío), `ModelSelector` (cambio rápido de modelo), `MessageBubble`, `ToolCallCard`, `ComposerBar`, `ChatScrollbarAdapter`, `LoadingPane`, `ChatTools` (F7), `ChatVoice` + `VoiceBar` (V1), `ChatVoiceModels` (V2) |
-| `app.screens` | `ModelsScreen` (catálogos de texto y de voz), `ApisScreen`, `SettingsPane`, `SettingsComponents`, `ToolsSettings` (F7), `VoiceSettings` (V1), `VoiceModePane` + `GatitoAvatar` (P7) |
+| `app.ui` | Render de contenido: `Markdown.kt` (parser + `MarkdownText`), `CodeBlock.kt` (resaltado, copiar, guardar y **Abrir en UML** en bloques mermaid/plantuml), `MathRender.kt` (F5: TeX → imagen con JLaTeXMath), `Scrollbar.kt` (scrollbar con el color del tema y control por teclado) |
+| `app/chat` | La pantalla de chat: `ChatViewModel` + áreas, `ChatCommands`, `ChatMessages`, `ChatPane` (cabecera, mensajes centrados, estado vacío), `ModelSelector` (cambio rápido de modelo), `MessageBubble`, `ToolCallCard`, `ComposerBar`, `ChatScrollbarAdapter`, `LoadingPane`, `ChatTools` (F7), `ChatVoice` + `VoiceBar` (V1), `ChatVoiceModels` (V2), `ChatUml` (P10: abre un bloque en la pantalla UML) |
+| `app.uml` | Pantalla de diagramas (P10): `UmlState` (texto, plantillas, abrir/guardar/descargar, generar/corregir con IA), `UmlScreen` (barra, editor y vista previa), `UmlPreview` (pintor de la `Escena`, zoom y `renderPng` con `renderComposeScene` + Skia) |
+| `app.screens` | `ModelsScreen` (catálogos de texto y de voz), `ApisScreen`, `SettingsPane`, `SettingsComponents`, `ToolsSettings` (F7), `VoiceSettings` (V1), `VoiceModePane` + `GatitoAvatar` (P7), `AssetsScreen` (P10: placeholder) |
 
 ---
 
@@ -1028,6 +1045,11 @@ falta un motor externo (whisper.cpp, motor de voz del sistema).
 | `app/chat/VoiceBar.kt` | Barra de estado de voz y botón de dictado |
 | `app/chat/ChatScrollbarAdapter.kt` | Scrollbar de altura estable (no salta con respuestas largas) |
 | `app/chat/LoadingPane.kt` | Pantalla de carga completa (fallback + reintentar) |
+| `app/uml/UmlScreen.kt` | Pantalla **Diagramas UML** (debajo de Modo voz): Nuevo (plantillas), Abrir/Guardar, Descargar (`.mmd`, `.md`, `.svg`, `.png`), generar/corregir con IA, editor Mermaid y vista previa con zoom y errores por línea |
+| `app/uml/UmlState.kt` | Estado de la pantalla: texto y validación, importación/exportación con `JFileChooser`, últimas vista y escena válidas, llamadas a `engine.gateway` con timeout y saneado, avisos |
+| `app/uml/UmlPreview.kt` | Pintor Compose de la `Escena` (cajas, textos, aristas con puntas UML, marcos, notas, líneas de vida), colores del tema y `renderPng` (2x, paleta clara) con `renderComposeScene` + Skia |
+| `app/chat/ChatUml.kt` | "Abrir en UML": detecta mermaid/plantuml en un bloque, convierte PlantUML si hace falta y navega con el código cargado |
+| `app/screens/AssetsScreen.kt` | **Assets**: placeholder estático ("en preparación"); no toca config ni persiste nada |
 | `app/screens/ModelsScreen.kt` | Catálogo de modelos: descargar/activar, agregar repo de HF |
 | `app/screens/ApisScreen.kt` | Motor: LOCAL/REMOTE, colección de APIs, prueba de conexión, docs por API |
 | `app/screens/SettingsPane.kt` | Tema claro/oscuro, color de acento (y la sección de voz) |
@@ -1053,6 +1075,29 @@ todos los scrollbars pasan por `app.ui.ThemedVerticalScrollbar`, que:
 
 La lógica de teclas está en la función pura `app.ui.scrollTargetForKey`, que
 se testea sin Compose (`ScrollbarKeysTest`).
+
+### Diagramas UML (P10)
+
+El camino es siempre el mismo: **texto → parseo → modelo → layout → `Escena` → salida**.
+
+1. El editor (o un archivo, o un bloque del chat) entrega Mermaid. `parsear` valida la cabecera
+   (`classDiagram`, `sequenceDiagram`, `stateDiagram-v2`, `graph`/`flowchart`), tolera líneas
+   desconocidas como advertencias y devuelve `diagrama` nulo con `error` (línea + motivo) si no
+   hay nada reconocible.
+2. `construirEscena` ubica las cajas por capas (herencia arriba en clases; camino más largo en
+   estados y flujo; columnas y filas en secuencia) y resuelve aristas. Las aristas que saltean
+   capas bordean por un canal a la derecha en lugar de atravesar cajas.
+3. La UI pinta la `Escena` con `EscenaCanvas` usando los colores del tema; si el texto no parsea,
+   se conserva la última escena válida y se muestra el error. El zoom no reparsea.
+4. `SvgExporter` serializa la misma escena con paleta clara; PNG usa la misma escena a 2x dentro
+   de `renderComposeScene` y Skia. Importación: `.mmd`/`.md` (primer bloque mermaid) y
+   `.puml`/`.plantuml` (conversión a Mermaid antes de parsear).
+5. IA: "Generar" arma un prompt con la instrucción y "Corregir" suma el diagrama actual; se
+   extrae el primer bloque Mermaid de la respuesta y **sólo** se reemplaza el texto si parsea.
+   Timeout de 120 s y avisos claros si el motor no está listo.
+
+Lo que queda para P6 (lienzo con arrastre, inspector, undo/redo, PDF, draw.io, escáner de
+código, chat lateral) no cambia este pipeline: se agrega encima de la `Escena`.
 
 ---
 

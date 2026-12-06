@@ -176,7 +176,11 @@ fun buildInlineAnnotated(inline: String, base: SpanStyle = SpanStyle()): Annotat
 }
 
 @Composable
-fun MarkdownText(text: String, modifier: Modifier = Modifier) {
+fun MarkdownText(
+    text: String,
+    modifier: Modifier = Modifier,
+    onOpenUml: ((String, String) -> Unit)? = null,
+) {
     val nodes = remember(text) { parseMarkdown(text) }
     Column(modifier) {
         nodes.forEachIndexed { idx, node ->
@@ -184,7 +188,12 @@ fun MarkdownText(text: String, modifier: Modifier = Modifier) {
                 is MdNode.Heading -> HeadingText(level = node.level, text = node.text)
                 is MdNode.Paragraph -> ParagraphText(text = node.text)
                 is MdNode.Bullets -> BulletsText(items = node.items, ordered = node.ordered)
-                is MdNode.Code -> CodeBlock(lang = node.lang, code = node.text, closed = node.closed)
+                is MdNode.Code -> CodeBlock(
+                    lang = node.lang,
+                    code = node.text,
+                    closed = node.closed,
+                    onOpenUml = onOpenUml,
+                )
                 is MdNode.Quote -> QuoteText(text = node.text)
                 is MdNode.Table -> TableText(header = node.header, rows = node.rows)
                 is MdNode.Math -> MathBlock(latex = node.latex)

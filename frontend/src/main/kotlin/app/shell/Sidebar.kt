@@ -17,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuOpen
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.Inventory2
@@ -24,6 +25,7 @@ import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -190,6 +192,8 @@ private data class Destino(val screen: Screen, val titulo: String, val icono: Im
 
 private val NAVEGACION = listOf(
     Destino(Screen.VOICE, "Modo voz", Icons.Outlined.RecordVoiceOver),
+    Destino(Screen.UML, "Diagramas UML", Icons.Outlined.AccountTree),
+    Destino(Screen.ASSETS, "Assets", Icons.Outlined.Widgets),
     Destino(Screen.MODELS, "Modelos", Icons.Outlined.Inventory2),
     Destino(Screen.APIS, "Motor y proveedores", Icons.Outlined.Key),
     Destino(Screen.SETTINGS, "Ajustes", Icons.Outlined.Settings),

@@ -1,0 +1,368 @@
+package app.uml
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.outlined.AccountTree
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.FitScreen
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Save
+import androidx.compose.material.icons.outlined.ZoomIn
+import androidx.compose.material.icons.outlined.ZoomOut
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.chat.ChatViewModel
+import uml.model.UmlKind
+
+/**
+ * Pantalla "Diagramas UML" (P10).
+ *
+ * El editor Mermaid es la fuente de verdad: cada tecla reparsea y mueve la
+ * vista previa. La IA propone un diagrama completo (o una corrección), pero
+ * siempre entra al editor: nada se descarga sin pasar por los ojos del usuario.
+ */
+@Composable
+fun UmlPane(vm: ChatViewModel, state: UmlState) {
+    val cs = MaterialTheme.colorScheme
+    var confirmar by remember { mutableStateOf<UmlKind?>(null) }
+
+    LaunchedEffect(Unit) { state.cargarDesdeChat() }
+
+    Column(
+        Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Cabecera(state)
+        Barra(state) { kind ->
+            if (state.editado) confirmar = kind else state.nuevo(kind)
+        }
+        PanelIa(state)
+        Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Editor(state, Modifier.weight(0.42f).fillMaxHeight())
+            VistaPrevia(state, Modifier.weight(0.58f).fillMaxHeight())
+        }
+        if (state.aviso.isNotBlank()) Aviso(state.aviso) { state.limpiarAviso() }
+        if (state.resultado.avisos.isNotEmpty()) {
+            Text(
+                "${state.resultado.avisos.size} línea(s) ignorada(s) al parsear: " +
+                    state.resultado.avisos.take(2).joinToString(" · ") { "l${it.linea} ${it.mensaje}" },
+                style = MaterialTheme.typography.labelSmall,
+                color = cs.onSurfaceVariant,
+                maxLines = 2,
+            )
+        }
+    }
+
+    confirmar?.let { kind ->
+        AlertDialog(
+            onDismissRequest = { confirmar = null },
+            title = { Text("Empezar un diagrama de ${kind.etiqueta.lowercase()}") },
+            text = { Text("Se descarta el texto actual del editor (podés guardarlo antes).") },
+            confirmButton = {
+                TextButton(onClick = {
+                    state.nuevo(kind)
+                    confirmar = null
+                }) { Text("Descartar y empezar") }
+            },
+            dismissButton = { TextButton(onClick = { confirmar = null }) { Text("Cancelar") } },
+        )
+    }
+}
+
+@Composable
+private fun Cabecera(state: UmlState) {
+    val cs = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Outlined.AccountTree, null, Modifier.size(22.dp), tint = cs.primary)
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text("Diagramas UML", style = MaterialTheme.typography.titleLarge, color = cs.onSurface)
+            Text(
+                "Mermaid y PlantUML · editá, genera con la IA y descargá cuando esté bien.",
+                style = MaterialTheme.typography.bodySmall,
+                color = cs.onSurfaceVariant,
+            )
+        }
+        val tipo = state.resultado.tipo
+        if (tipo != null) {
+            AssistChip(onClick = {}, label = { Text(tipo.etiqueta) })
+            Spacer(Modifier.width(8.dp))
+        }
+        if (state.editado) {
+            AssistChip(
+                onClick = {},
+                label = { Text("Sin guardar") },
+                leadingIcon = null,
+            )
+        }
+    }
+}
+
+@Composable
+private fun Barra(state: UmlState, onNuevo: (UmlKind) -> Unit) {
+    var menuNuevo by remember { mutableStateOf(false) }
+    var menuDescargar by remember { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box {
+            Button(onClick = { menuNuevo = true }, shape = RoundedCornerShape(10.dp)) {
+                Icon(Icons.Outlined.Add, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Nuevo")
+            }
+            DropdownMenu(expanded = menuNuevo, onDismissRequest = { menuNuevo = false }) {
+                UmlKind.entries.forEach { kind ->
+                    DropdownMenuItem(
+                        text = { Text("${kind.etiqueta} (${kind.cabecera})") },
+                        onClick = {
+                            menuNuevo = false
+                            onNuevo(kind)
+                        },
+                    )
+                }
+            }
+        }
+        OutlinedButton(onClick = state::abrir, shape = RoundedCornerShape(10.dp)) {
+            Icon(Icons.Outlined.FolderOpen, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Abrir")
+        }
+        OutlinedButton(onClick = state::guardar, shape = RoundedCornerShape(10.dp)) {
+            Icon(Icons.Outlined.Save, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Guardar")
+        }
+        Box {
+            OutlinedButton(onClick = { menuDescargar = true }, shape = RoundedCornerShape(10.dp)) {
+                Icon(Icons.Filled.Download, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Descargar")
+            }
+            DropdownMenu(expanded = menuDescargar, onDismissRequest = { menuDescargar = false }) {
+                FormatoUml.entries.forEach { formato ->
+                    DropdownMenuItem(
+                        text = { Text(formato.etiqueta) },
+                        onClick = {
+                            menuDescargar = false
+                            state.descargar(formato)
+                        },
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        Text(
+            state.nombreArchivo,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun PanelIa(state: UmlState) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(12.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(Icons.Filled.AutoAwesome, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+            OutlinedTextField(
+                value = state.instruccion,
+                onValueChange = { state.instruccion = it },
+                modifier = Modifier.weight(1f),
+                placeholder = { Text("Pedile un diagrama o una corrección: \"secuencia de inicio de sesión\"…") },
+                singleLine = true,
+                enabled = !state.generando,
+            )
+            if (state.generando) {
+                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            }
+            Button(
+                onClick = state::generar,
+                enabled = !state.generando,
+                shape = RoundedCornerShape(10.dp),
+            ) { Text("Generar") }
+            OutlinedButton(
+                onClick = state::corregir,
+                enabled = !state.generando,
+                shape = RoundedCornerShape(10.dp),
+            ) { Text("Corregir") }
+        }
+    }
+}
+
+@Composable
+private fun Editor(state: UmlState, modifier: Modifier = Modifier) {
+    val cs = MaterialTheme.colorScheme
+    Surface(
+        modifier = modifier,
+        color = cs.surfaceContainer,
+        shape = RoundedCornerShape(12.dp),
+    ) {
+        Column(Modifier.fillMaxSize().padding(10.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Editor Mermaid", style = MaterialTheme.typography.labelLarge, color = cs.onSurface)
+                Spacer(Modifier.weight(1f))
+                Text(
+                    "${state.codigo.lineSequence().count()} líneas",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = cs.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = state.codigo,
+                onValueChange = state::cambiarTexto,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                textStyle = androidx.compose.ui.text.TextStyle(
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 12.5.sp,
+                    lineHeight = 18.sp,
+                ),
+                placeholder = { Text("classDiagram …") },
+            )
+            val errores = state.resultado.errores
+            if (errores.isEmpty()) {
+                Row(
+                    Modifier.padding(top = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "Sintaxis válida",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = cs.primary,
+                    )
+                    if (state.resultado.avisos.isNotEmpty()) {
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            "${state.resultado.avisos.size} aviso(s)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = cs.onSurfaceVariant,
+                        )
+                    }
+                }
+            } else {
+                Column(Modifier.padding(top = 6.dp)) {
+                    errores.take(3).forEach { problema ->
+                        Text(
+                            "Línea ${problema.linea}: ${problema.mensaje}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = cs.error,
+                            maxLines = 2,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VistaPrevia(state: UmlState, modifier: Modifier = Modifier) {
+    val cs = MaterialTheme.colorScheme
+    Surface(
+        modifier = modifier,
+        color = cs.surface,
+        shape = RoundedCornerShape(12.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, cs.outlineVariant),
+    ) {
+        Column(Modifier.fillMaxSize()) {
+            Row(
+                Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Vista previa", style = MaterialTheme.typography.labelLarge, color = cs.onSurface)
+                Spacer(Modifier.weight(1f))
+                IconButton(onClick = state::alejar) {
+                    Icon(Icons.Outlined.ZoomOut, "Alejar", Modifier.size(18.dp), tint = cs.onSurfaceVariant)
+                }
+                Text(
+                    if (state.ajustar) "Ajustada" else "${(state.zoom * 100).toInt()}%",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = cs.onSurfaceVariant,
+                )
+                IconButton(onClick = state::acercar) {
+                    Icon(Icons.Outlined.ZoomIn, "Acercar", Modifier.size(18.dp), tint = cs.onSurfaceVariant)
+                }
+                IconButton(onClick = state::ajustarVista) {
+                    Icon(Icons.Outlined.FitScreen, "Ajustar a la ventana", Modifier.size(18.dp), tint = cs.onSurfaceVariant)
+                }
+            }
+            Box(
+                Modifier.weight(1f).fillMaxWidth().background(cs.surfaceContainerLowest),
+            ) {
+                EscenaCanvas(
+                    escena = state.escena,
+                    colores = coloresDelTema(cs),
+                    modifier = Modifier.fillMaxSize().padding(8.dp),
+                    escalaFija = if (state.ajustar) null else state.zoom,
+                )
+                if (state.resultado.errores.isNotEmpty()) {
+                    Text(
+                        "Hay errores: se muestra el último diagrama válido.",
+                        Modifier
+                            .align(Alignment.TopStart)
+                            .padding(10.dp)
+                            .background(cs.errorContainer, RoundedCornerShape(8.dp))
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = cs.onErrorContainer,
+                    )
+                }
+            }
+            Text(
+                textoResumen(state),
+                Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                style = MaterialTheme.typography.labelSmall,
+                color = cs.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+private fun textoResumen(state: UmlState): String {
+    val d = state.resultado.diagrama ?: return "El texto todavía no es un diagrama reconocible."
+    return when (d) {
+        is uml.model.ClassDiagram -> "${d.clases.size} clase(s) · ${d.relaciones.size} relación(es)"
+        is uml.model.SequenceDiagram ->
+            "${d.participantes.size} participante(s) · ${d.mensajes.size} mensaje(s) · ${d.marcos.size} marco(s)"
+        is uml.model.StateDiagram -> "${d.estados.size} estado(s) · ${d.transiciones.size} transición(es)"
+        is uml.model.FlowDiagram -> "${d.nodos.size} nodo(s) · ${d.aristas.size} arista(s)"
+    }
+}
+
+@Composable
+private fun Aviso(texto: String, onCerrar: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Surface(color = cs.secondaryContainer, shape = RoundedCornerShape(10.dp)) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                texto,
+                Modifier.weight(1f),
+                style = MaterialTheme.typography.bodySmall,
+                color = cs.onSecondaryContainer,
+                maxLines = 3,
+            )
+            IconButton(onClick = onCerrar, modifier = Modifier.size(30.dp)) {
+                Icon(Icons.Filled.Close, "Cerrar aviso", Modifier.size(16.dp), tint = cs.onSecondaryContainer)
+            }
+        }
+    }
+}

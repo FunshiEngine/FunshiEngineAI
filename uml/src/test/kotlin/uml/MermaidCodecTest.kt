@@ -1,0 +1,317 @@
+package uml
+
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import uml.layout.Caja
+import uml.layout.Linea
+import uml.layout.LineaVida
+import uml.layout.Texto
+import uml.layout.construirEscena
+import uml.mermaid.ResultadoMermaid
+import uml.mermaid.esLenguajeUml
+import uml.mermaid.extraerMermaid
+import uml.mermaid.parsear
+import uml.mermaid.tipoDeCabecera
+import uml.model.ClassDiagram
+import uml.model.DireccionFlujo
+import uml.model.EstadoTipo
+import uml.model.FlowDiagram
+import uml.model.FormaNodo
+import uml.model.RelacionTipo
+import uml.model.SequenceDiagram
+import uml.model.StateDiagram
+import uml.model.UmlKind
+import uml.plantuml.convertirPlantUml
+import uml.render.SvgExporter
+import java.io.ByteArrayInputStream
+import javax.xml.parsers.DocumentBuilderFactory
+
+class MermaidCodecTest {
+
+    @Test
+    fun `clases con estereotipo miembros y relaciones`() {
+        val r = parsear(
+            """
+            classDiagram
+                class Animal {
+                    <<abstract>>
+                    +String nombre
+                    +comer()
+                }
+                class Perro {
+                    +ladrar()
+                }
+                Animal <|-- Perro
+                Perro "1" *-- "0..*" Pulga : tiene
+                Animal o-- Collar
+                Perro ..> Ladrido : usa
+            """.trimIndent(),
+        )
+        assertTrue(r.valido, "errores: ${r.errores}")
+        val d = r.diagrama as ClassDiagram
+        assertEquals(5, d.clases.size)
+        val animal = d.clases.first { it.id == "Animal" }
+        assertEquals("abstract", animal.estereotipo)
+        assertEquals(listOf("+String nombre"), animal.atributos)
+        assertEquals(listOf("+comer()"), animal.metodos)
+        assertEquals(4, d.relaciones.size)
+
+        val herencia = d.relaciones.first { it.tipo == RelacionTipo.HERENCIA }
+        assertEquals("Perro", herencia.origen)
+        assertEquals("Animal", herencia.destino)
+
+        val composicion = d.relaciones.first { it.tipo == RelacionTipo.COMPOSICION }
+        assertEquals("Pulga", composicion.origen)
+        assertEquals("Perro", composicion.destino)
+        assertEquals("0..*", composicion.multOrigen)
+        assertEquals("1", composicion.multDestino)
+        assertEquals("tiene", composicion.etiqueta)
+
+        val agregacion = d.relaciones.first { it.tipo == RelacionTipo.AGREGACION }
+        assertEquals("Collar", agregacion.origen)
+        assertEquals("Animal", agregacion.destino)
+
+        val dependencia = d.relaciones.first { it.tipo == RelacionTipo.DEPENDENCIA }
+        assertEquals("Perro", dependencia.origen)
+        assertEquals("Ladrido", dependencia.destino)
+    }
+
+    @Test
+    fun `secuencia con marcos ramas y notas`() {
+        val r = parsear(
+            """
+            sequenceDiagram
+                autonumber
+                actor U as Usuario
+                participant S as Servidor
+                U->>S: peticion
+                alt sale bien
+                    S-->>U: respuesta
+                else falla
+                    S-->>U: error
+                end
+                Note over U,S: fin del turno
+            """.trimIndent(),
+        )
+        assertTrue(r.valido)
+        val d = r.diagrama as SequenceDiagram
+        assertEquals(2, d.participantes.size)
+        assertTrue(d.participantes.first { it.id == "U" }.actor)
+        assertEquals("Usuario", d.participantes.first { it.id == "U" }.nombre)
+        assertEquals(3, d.mensajes.size)
+        assertTrue(d.mensajes[1].punteada)
+        assertEquals(1, d.marcos.size)
+        assertEquals(1, d.marcos[0].ramas.size)
+        assertEquals(1, d.notas.size)
+        assertEquals(listOf("U", "S"), d.notas[0].sobre)
+    }
+
+    @Test
+    fun `estados con inicio y fin`() {
+        val r = parsear(
+            """
+            stateDiagram-v2
+                [*] --> Inactivo
+                Inactivo --> Activo : iniciar
+                Activo --> [*]
+            """.trimIndent(),
+        )
+        assertTrue(r.valido)
+        val d = r.diagrama as StateDiagram
+        assertEquals(4, d.estados.size)
+        assertTrue(d.estados.any { it.tipo == EstadoTipo.INICIO })
+        assertTrue(d.estados.any { it.tipo == EstadoTipo.FIN })
+        assertEquals(3, d.transiciones.size)
+        assertEquals("iniciar", d.transiciones[1].etiqueta)
+    }
+
+    @Test
+    fun `flujo con formas etiquetas y direccion`() {
+        val r = parsear(
+            """
+            flowchart LR
+                A[Inicio] --> B{Decidir}
+                B -->|si| C[Fin]
+                B -- no --> D(Espera)
+                C --> D
+            """.trimIndent(),
+        )
+        assertTrue(r.valido, "errores: ${r.errores} avisos: ${r.avisos}")
+        val d = r.diagrama as FlowDiagram
+        assertEquals(DireccionFlujo.IZQUIERDA_DERECHA, d.direccion)
+        assertEquals(4, d.nodos.size)
+        assertEquals(FormaNodo.ROMBO, d.nodos.first { it.id == "B" }.forma)
+        assertEquals(FormaNodo.REDONDEADO, d.nodos.first { it.id == "D" }.forma)
+        assertEquals("Decidir", d.nodos.first { it.id == "B" }.etiqueta)
+        assertEquals(4, d.aristas.size)
+        assertEquals("no", d.aristas.first { it.etiqueta == "no" }.etiqueta)
+        assertEquals(2, d.aristas.count { it.de == "B" })
+    }
+
+    @Test
+    fun `cabecera y lenguaje reconocidos`() {
+        assertEquals(UmlKind.CLASES, tipoDeCabecera("classDiagram"))
+        assertEquals(UmlKind.FLUJO, tipoDeCabecera("graph TD;"))
+        assertNull(tipoDeCabecera("notas"))
+        assertTrue(esLenguajeUml("mermaid"))
+        assertTrue(esLenguajeUml("PlantUML"))
+        assertTrue(!esLenguajeUml("kotlin"))
+    }
+
+    @Test
+    fun `extrae bloque de una respuesta con varios fences`() {
+        val md = """
+            Antes.
+
+            ```kotlin
+            val x = 1
+            ```
+
+            ```mermaid
+            classDiagram
+                class A
+            ```
+        """.trimIndent()
+        val mermaid = extraerMermaid(md)
+        assertNotNull(mermaid)
+        assertTrue(mermaid!!.startsWith("classDiagram"))
+        assertTrue(mermaid.contains("class A"))
+    }
+
+    @Test
+    fun `sin cabecera hay error con linea`() {
+        val r = parsear("Hola\nclass A")
+        assertTrue(!r.valido)
+        assertEquals(1, r.errores.first().linea)
+    }
+
+    @Test
+    fun `lineas raras son avisos y no rompen`() {
+        val r: ResultadoMermaid = parsear(
+            """
+            classDiagram
+                class A
+                esto no es mermaid
+                A --> B
+            """.trimIndent(),
+        )
+        assertTrue(r.valido)
+        assertEquals(1, r.avisos.size)
+        assertEquals(1, (r.diagrama as ClassDiagram).relaciones.size)
+    }
+
+    @Test
+    fun `plantuml de clases se convierte a mermaid valido`() {
+        val puml = """
+            @startuml
+            class Agente {
+              +correr()
+            }
+            interface Herramienta
+            Agente --> Herramienta
+            @enduml
+        """.trimIndent()
+        val mermaid = convertirPlantUml(puml).getOrThrow()
+        val r = parsear(mermaid)
+        assertTrue(r.valido, "errores: ${r.errores}\n$mermaid")
+        val d = r.diagrama as ClassDiagram
+        assertTrue(d.clases.any { it.id == "Agente" && it.metodos.contains("+correr()") })
+        assertTrue(d.clases.any { it.id == "Herramienta" && it.estereotipo == "interface" })
+        assertTrue(d.relaciones.any { it.tipo == RelacionTipo.ASOCIACION })
+    }
+
+    @Test
+    fun `plantuml sin bloque falla con mensaje`() {
+        val r = convertirPlantUml("class A")
+        assertTrue(r.isFailure)
+        assertTrue(r.exceptionOrNull()!!.message!!.contains("@startuml"))
+    }
+
+    @Test
+    fun `layout de secuencia dibuja lineas de vida y cajas`() {
+        val r = parsear(
+            """
+            sequenceDiagram
+                participant A
+                participant B
+                A->>B: hola
+                B-->>A: chau
+            """.trimIndent(),
+        )
+        val escena = construirEscena(r.diagrama!!)
+        assertTrue(escena.ancho > 300f)
+        assertTrue(escena.alto > 150f)
+        assertEquals(2, escena.elementos.filterIsInstance<LineaVida>().size)
+        assertEquals(2, escena.elementos.filterIsInstance<Caja>().size)
+    }
+
+    @Test
+    fun `layout de clases mantiene la herencia arriba`() {
+        val r = parsear(
+            """
+            classDiagram
+                class Hijo
+                class Padre
+                Hijo --|> Padre
+            """.trimIndent(),
+        )
+        val escena = construirEscena(r.diagrama!!)
+        val cajas = escena.elementos.filterIsInstance<Caja>()
+        assertEquals(2, cajas.size)
+        val padre = cajas.first { it.titulo.contains("Padre") }
+        val hijo = cajas.first { it.titulo.contains("Hijo") }
+        assertTrue(padre.y < hijo.y, "el padre debe quedar arriba")
+    }
+
+    @Test
+    fun `transicion que salta capas rodea las cajas`() {
+        val r = parsear(
+            """
+            stateDiagram-v2
+                [*] --> A
+                A --> B: paso
+                B --> C: paso
+                C --> D: paso
+                A --> D: salta
+            """.trimIndent(),
+        )
+        val escena = construirEscena(r.diagrama!!)
+        val saltos = escena.elementos.filterIsInstance<Linea>().filter { it.puntos.size == 5 }
+        assertEquals(1, saltos.size)
+        assertTrue(escena.elementos.filterIsInstance<Texto>().any { it.texto == "salta" })
+        val cajas = escena.elementos.filterIsInstance<Caja>().filter { it.titulo.isNotEmpty() }
+        val intermedias = cajas.filter { it.titulo.contains("B") || it.titulo.contains("C") }
+        assertEquals(2, intermedias.size)
+        val derecha = intermedias.maxOf { it.x + it.ancho }
+        assertTrue(
+            saltos.single().puntos.any { it.x > derecha },
+            "la transición larga debe buscar el canal a la derecha de las cajas intermedias",
+        )
+    }
+
+    @Test
+    fun `svg bien formado y con escapes`() {
+        val r = parsear(
+            """
+            classDiagram
+                class A {
+                    +Lista<String> datos
+                }
+                class B
+                A --> B : usa
+            """.trimIndent(),
+        )
+        val svg = SvgExporter.exportar(construirEscena(r.diagrama!!))
+        assertTrue(svg.startsWith("<?xml"))
+        assertTrue(svg.contains("<svg"))
+        assertTrue(svg.contains("&lt;String&gt;"))
+        assertTrue(svg.contains("marker-end=\"url(#flecha)\""))
+        val fabrica = DocumentBuilderFactory.newInstance()
+        val documento = fabrica.newDocumentBuilder()
+            .parse(ByteArrayInputStream(svg.toByteArray(Charsets.UTF_8)))
+        assertEquals("svg", documento.documentElement.tagName)
+    }
+}

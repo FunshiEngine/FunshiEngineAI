@@ -1,7 +1,7 @@
 package app.core
 
 /** Pantalla visible del asistente. */
-enum class Screen { LOADING, CHAT, VOICE, MODELS, APIS, SETTINGS }
+enum class Screen { LOADING, CHAT, VOICE, UML, ASSETS, MODELS, APIS, SETTINGS }
 
 /** Fase del modo voz dedicado (P7). */
 enum class VozFase {

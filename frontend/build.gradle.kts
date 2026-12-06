@@ -9,6 +9,7 @@ plugins {
 dependencies {
     implementation(project(":backend"))
     implementation(project(":estructuras"))
+    implementation(project(":uml"))
     implementation(compose.desktop.currentOs)
     implementation(compose.material3)
     implementation(compose.materialIconsExtended)

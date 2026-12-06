@@ -51,6 +51,8 @@ internal fun MessageBubble(
     onRegenerate: (() -> Unit)? = null,
     /** Lee la respuesta en voz alta (sólo en mensajes del asistente). */
     onSpeak: (() -> Unit)? = null,
+    /** Abre un bloque Mermaid/PlantUML de la respuesta en la pantalla UML. */
+    onOpenUml: ((String, String) -> Unit)? = null,
     /** El último mensaje deja sus acciones siempre visibles. */
     esUltimo: Boolean = false,
 ) {
@@ -95,7 +97,7 @@ internal fun MessageBubble(
                     // Tarjetas de herramientas usadas en esta respuesta (F1).
                     m.toolCalls.forEach { tc -> ToolCallCard(tc) }
                     if (m.role == "assistant") {
-                        MarkdownText(text = m.text.ifEmpty { "…" })
+                        MarkdownText(text = m.text.ifEmpty { "…" }, onOpenUml = onOpenUml)
                     } else {
                         Text(m.text.ifEmpty { "…" }, style = MaterialTheme.typography.bodyLarge, color = cs.onPrimaryContainer)
                     }

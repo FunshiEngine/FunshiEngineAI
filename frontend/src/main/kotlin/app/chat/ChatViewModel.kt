@@ -147,6 +147,9 @@ class ChatViewModel {
 
     var screen by mutableStateOf(Screen.CHAT)  // ¡Chat visible YA!
         internal set
+    /** Diagrama que el chat pidió abrir en la pantalla UML (P10). */
+    var umlSolicitud by mutableStateOf<String?>(null)
+        internal set
     var messages by mutableStateOf(listOf<UiMessage>())
         internal set
     var status by mutableStateOf("Inicializando modelo en segundo plano…")

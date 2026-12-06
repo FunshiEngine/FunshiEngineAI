@@ -162,6 +162,9 @@ fun ChatPane(vm: ChatViewModel) {
                                 ) {
                                     { vm.leerEnVozAlta(m.text) }
                                 } else null,
+                                onOpenUml = if (m.role == "assistant") {
+                                    { codigo, lenguaje -> vm.abrirEnUml(codigo, lenguaje) }
+                                } else null,
                                 esUltimo = index == vm.messages.lastIndex,
                             )
                         }
