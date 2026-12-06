@@ -781,7 +781,8 @@ sobre el ViewModel** (Kotlin no tiene `partial class`):
 | `ChatLibrary.kt` | biblioteca | Árbol de chats y carpetas (crear, renombrar, mover, borrar) y persistencia en `config/chats.json` |
 | `ChatEngine.kt` | motor | Arranque en segundo plano, reinicio del gateway, documentación por motor |
 | `ChatCatalog.kt` | catálogo | Modelos GGUF (descarga, búsqueda en Hugging Face, activación) y APIs remotas (alta, prueba de conexión) |
-| `ChatCommands.kt` | comandos | Comandos de barra (`/help`, `/model`, `/thinking`, `/power`, `/tools`, `/permitir-*`, `/revocar-*`, `/permisos`) |
+| `ChatCommands.kt` | comandos | Comandos de barra (`/help`, `/model`, `/thinking`, `/power`, `/tools`, `/permitir-*`, `/revocar-*`, `/permisos`), registro de uso y ayuda generada del catálogo |
+| `ChatCommandCatalog.kt` | comandos | Catálogo único `CHAT_COMMANDS` (nombre, argumentos, ayuda) y `comandosSugeridos()`: filtro por prefijo, orden por uso y tope de 5 para el redactor |
 | `ChatMessages.kt` | mapeo | Conversión entre `UiMessage` y `StoredMessage` (incluidas las tarjetas de herramientas y los adjuntos) |
 | `ChatPermissions.kt` | permisos | Estado de permisos por chat y handshake `askPermission` / `answerPermission` con el backend |
 | `PermissionDialog.kt` | permisos | Diálogo "¿Permitir?" (Permitir siempre / Una vez / Cancelar) |
@@ -803,6 +804,7 @@ var progress by mutableStateOf<UiProgress?>(null)  // Progreso de descarga/arran
 var status by mutableStateOf("")                   // Texto de estado
 var error by mutableStateOf("")                    // Error visible (banner)
 var composerInput by mutableStateOf("")            // Texto del redactor (el dictado también escribe aquí)
+var commandUsage by mutableStateOf(mapOf<String, Int>()) // Usos por comando (orden de las sugerencias)
 var voiceListening by mutableStateOf(false)        // Grabando para el dictado
 var voiceSpeaking by mutableStateOf(false)         // Reproduciendo la respuesta
 var voiceActive by mutableStateOf(false)           // Chat por voz en marcha
@@ -845,7 +847,7 @@ Archivo: `<app-home>/config/app-config.json`
 ```json
 {
   "llm": {
-    "configVersion": 10,
+    "configVersion": 11,
     "mode": "LOCAL",
     "hfRepo": "unsloth/Phi-4-mini-instruct-GGUF",
     "hfFile": "Phi-4-mini-instruct-Q4_K_M.gguf",
@@ -887,7 +889,7 @@ Archivo: `<app-home>/config/app-config.json`
 - Carga: `AppConfig.loadOrCreate()` (crea defaults + system prompt + carpeta docs si es la
   primera vez).
 - Persistencia: `config.save()` atómica (JSON pretty-print).
-- **Migración por `configVersion`**: la versión actual es **10**. v1→v2: se eliminan las APIs
+- **Migración por `configVersion`**: la versión actual es **11**. v1→v2: se eliminan las APIs
   localhost prefijadas. v2→v3: `chatTimeoutMs = 0` (sin límite de
   tiempo por respuesta). v3→v4: se agregan las secciones `tools`, `outputs`, `latex` y `mcp`,
   **con los mismos valores que usaban las constantes del código**: una instalación migrada se
@@ -908,6 +910,8 @@ Archivo: `<app-home>/config/app-config.json`
 - v9→v10: si no hay fuentes de GitHub quedan las de FunshiEngine (OpenGL, CLI y Assets, con
   sus traducciones) y, si los fragmentos eran los de fábrica (1200/150), pasan a 1600/200:
   las plantillas de código ya no se cortan.
+- v10→v11: `ui.commandUsage` (conteo de comandos para ordenar las sugerencias del redactor)
+  entra vacío; nada más cambia.
 - **Visión (P4)**: `ChatMessage.images` (data URLs) hace que el gateway mande `content` como
   array `[image_url…, text]`. En el frontend (`ChatImages.kt`) las imágenes se guardan en
   `chats/<chat>/img/<hash>.jpg` y viajan como rutas hasta `sendInternal`, que elige quién las ve
@@ -977,13 +981,13 @@ falta un motor externo (whisper.cpp, motor de voz del sistema).
 | `app/theme/Theme.kt` | Esquema de colores completo a partir del acento, tipografía y formas |
 | `app/shell/AppShell.kt` | Layout raíz: barra lateral + pantalla activa + banners de error y progreso |
 | `app/shell/Sidebar.kt` | Barra lateral única (264/60 dp): nuevo chat, buscador, chats, navegación; el pie con el modelo ya no se muestra expandida (sólo el punto de estado al colapsar) |
-| `app/shell/ChatTreeList.kt` | Árbol de chats/carpetas (drag & drop, click derecho o "…", búsqueda plana); la fila activa se resalta sólo en la pantalla del chat |
+| `app/shell/ChatTreeList.kt` | Árbol de chats/carpetas (drag & drop, click derecho o "…", búsqueda plana); la fila activa se resalta sólo en la pantalla del chat. Durante el arrastre: fantasma con ícono, destino pintado (dentro/después/inválido), línea de inserción, ayuda al pie y auto-expansión de carpetas cerradas |
 | `app/chat/ChatPane.kt` | UI del chat: cabecera, mensajes (columna de 860 dp centrada), redactor y línea de estado |
 | `app/chat/MessageBubble.kt` | Mensaje: burbuja del usuario, respuesta de la IA a todo el ancho, acciones al pasar el mouse |
 | `app/chat/ToolCallCard.kt` | Tarjeta de herramienta: nombre, argumentos, estado y resultado |
 | `app/chat/AttachmentCard.kt` | Tarjeta de adjunto: nombre, tamaño, tipo y acciones Abrir / Guardar… |
 | `app/chat/PermissionDialog.kt` | Diálogo de permiso de herramienta (Permitir siempre / Una vez / Cancelar) |
-| `app/chat/ComposerBar.kt` | Redactor, cola de mensajes y botones enviar/detener (y el de micrófono) |
+| `app/chat/ComposerBar.kt` | Redactor, cola de mensajes y botones enviar/detener (y el de micrófono); sugerencias de comandos filtradas por prefijo con teclado (↑↓, Tab, Esc) |
 | `app/chat/ChatVoice.kt` | Estado y operaciones de voz: dictado, chat por voz y mutadores de la config de voz |
 | `app/chat/VoiceBar.kt` | Barra de estado de voz y botón de dictado |
 | `app/chat/ChatScrollbarAdapter.kt` | Scrollbar de altura estable (no salta con respuestas largas) |

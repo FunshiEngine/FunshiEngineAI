@@ -139,10 +139,11 @@ internal fun ChatViewModel.moveNode(id: String, newParentId: String?, index: Int
 /**
  * Suelta el nodo [draggedId] sobre [targetId]: si el destino es una carpeta
  * entra al FINAL de esa carpeta (y se expande); si es un chat, queda justo
- * después de él en el mismo nivel.
+ * después de él en el mismo nivel. Soltar sobre el propio nodo o su rama no
+ * hace nada: mover un padre dentro de un hijo corrompería el árbol.
  */
 internal fun ChatViewModel.dropOnto(draggedId: String, targetId: String, intoFolder: Boolean) {
-    if (busy || draggedId == targetId) return
+    if (busy || !puedeSoltarEn(draggedId, targetId)) return
     if (intoFolder) {
         moveNode(draggedId, targetId, Int.MAX_VALUE)
         expandedIds = expandedIds + targetId
@@ -154,6 +155,10 @@ internal fun ChatViewModel.dropOnto(draggedId: String, targetId: String, intoFol
         moveNode(draggedId, parentId, index)
     }
 }
+
+/** ¿Se puede soltar [draggedId] sobre [targetId]? No sobre sí mismo ni sobre su rama. */
+internal fun ChatViewModel.puedeSoltarEn(draggedId: String, targetId: String): Boolean =
+    draggedId != targetId && !tree.isSelfOrDescendant(targetId, draggedId)
 
 /** (chats, carpetas) del subárbol [id], para el diálogo de confirmación. */
 internal fun ChatViewModel.subtreeCounts(id: String): Pair<Int, Int> = tree.subtreeCounts(id)

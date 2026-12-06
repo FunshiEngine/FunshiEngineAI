@@ -1,6 +1,8 @@
 package app.shell
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -21,6 +23,7 @@ import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -51,6 +54,7 @@ import app.chat.newFolder
 import app.chat.nodeIsFolder
 import app.chat.nodeName
 import app.chat.openChat
+import app.chat.puedeSoltarEn
 import app.chat.renameNode
 import app.chat.subtreeCounts
 import app.chat.toggleFolder
@@ -58,6 +62,7 @@ import app.chat.visibleChatRows
 import app.core.ChatRow
 import app.core.Screen
 import app.ui.ThemedVerticalScrollbar
+import kotlinx.coroutines.delay
 
 // ---------------------------------------------------------------------------
 // Árbol de chats de la barra lateral: carpetas, click derecho (o el botón
@@ -92,6 +97,27 @@ internal fun ChatTreeList(vm: ChatViewModel, modifier: Modifier = Modifier) {
     val rowBounds = remember { mutableStateMapOf<String, Rect>() }
     var boxOrigin by remember { mutableStateOf(Offset.Zero) }
     var dragPos by remember { mutableStateOf(Offset.Zero) }
+
+    // Destino que tendría soltar sobre la fila apuntada: se pinta en la lista
+    // y en la ayuda de abajo, así se entiende antes de soltar.
+    val filaApuntada = rows.firstOrNull { it.id == hoverId }
+    val modoDestino = when {
+        draggedId == null || filaApuntada == null -> ModoDestino.NINGUNO
+        !vm.puedeSoltarEn(draggedId!!, filaApuntada.id) -> ModoDestino.INVALIDO
+        filaApuntada.isFolder -> ModoDestino.DENTRO
+        else -> ModoDestino.DESPUES
+    }
+
+    // Una carpeta cerrada apuntada durante el arrastre se abre sola a los
+    // 650 ms: permite anidar en subcarpetas sin soltar el botón.
+    LaunchedEffect(draggedId, hoverId) {
+        val id = draggedId ?: return@LaunchedEffect
+        val fila = rows.firstOrNull { it.id == hoverId } ?: return@LaunchedEffect
+        if (!fila.isFolder || fila.expanded) return@LaunchedEffect
+        if (!vm.puedeSoltarEn(id, fila.id)) return@LaunchedEffect
+        delay(650)
+        vm.toggleFolder(fila.id)
+    }
 
     fun openMenu(rowId: String?, pos: Offset) {
         menuRowId = rowId
@@ -137,7 +163,8 @@ internal fun ChatTreeList(vm: ChatViewModel, modifier: Modifier = Modifier) {
                     vm = vm,
                     row = row,
                     isDragging = draggedId == row.id,
-                    isHover = hoverId == row.id && draggedId != null && draggedId != row.id,
+                    // Qué pasaría al soltar sobre esta fila (sólo con arrastre).
+                    destino = if (hoverId == row.id) modoDestino else ModoDestino.NINGUNO,
                     // En la búsqueda no se arrastra: las filas no reflejan el árbol.
                     draggable = !buscando,
                     onClick = {
@@ -176,25 +203,62 @@ internal fun ChatTreeList(vm: ChatViewModel, modifier: Modifier = Modifier) {
             modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
         )
 
-        // Fantasma del item arrastrado, siguiendo al puntero.
+        // Fantasma del item arrastrado, siguiendo al puntero: ícono + nombre
+        // para saber qué se arrastra; el borde lo despega del fondo.
         draggedId?.let { id ->
             val row = rows.firstOrNull { it.id == id } ?: return@let
-            val start = rowBounds[id]?.topLeft ?: Offset.Zero
-            Box(
-                Modifier
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                shape = RoundedCornerShape(8.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                shadowElevation = 8.dp,
+                modifier = Modifier
                     .offset {
+                        // dragPos y boxOrigin están en coordenadas de raíz: el
+                        // offset es respecto del contenedor, no de la fila.
                         IntOffset(
-                            (dragPos.x - start.x + 8f).toInt(),
-                            (dragPos.y - start.y + 8f).toInt(),
+                            (dragPos.x - boxOrigin.x + 8f).toInt(),
+                            (dragPos.y - boxOrigin.y + 8f).toInt(),
                         )
                     }
-                    .background(
-                        MaterialTheme.colorScheme.primaryContainer,
-                        RoundedCornerShape(8.dp),
-                    )
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                    .widthIn(max = 220.dp),
             ) {
-                Text(row.name, fontSize = 12.sp, maxLines = 1)
+                Row(
+                    Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        if (row.isFolder) Icons.Outlined.Folder else Icons.Outlined.ChatBubbleOutline,
+                        contentDescription = null,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(row.name, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+
+        // Ayuda del destino: dice qué va a pasar si se suelta ahora mismo.
+        if (draggedId != null) {
+            val texto = when (modoDestino) {
+                ModoDestino.NINGUNO ->
+                    "Soltá sobre una carpeta para anidar, o sobre un chat para ubicar justo debajo."
+                ModoDestino.DENTRO -> "Soltar aquí anida dentro de «${filaApuntada?.name}»"
+                ModoDestino.DESPUES -> "Soltar aquí ubica justo debajo de «${filaApuntada?.name}»"
+                ModoDestino.INVALIDO -> "Acá no: un árbol no puede anidarse dentro de sí mismo."
+            }
+            val invalido = modoDestino == ModoDestino.INVALIDO
+            Surface(
+                color = if (invalido) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.inverseSurface,
+                contentColor = if (invalido) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.inverseOnSurface,
+                shape = RoundedCornerShape(10.dp),
+                shadowElevation = 6.dp,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 8.dp, vertical = 10.dp),
+            ) {
+                Text(texto, Modifier.padding(horizontal = 12.dp, vertical = 8.dp), fontSize = 11.sp)
             }
         }
 
@@ -314,6 +378,9 @@ internal fun ChatTreeList(vm: ChatViewModel, modifier: Modifier = Modifier) {
     }
 }
 
+/** Qué pasaría al soltar el nodo arrastrado sobre una fila. */
+private enum class ModoDestino { NINGUNO, DENTRO, DESPUES, INVALIDO }
+
 /** Fila del árbol de chats (chat o carpeta). */
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
@@ -321,7 +388,7 @@ private fun ChatRowItem(
     vm: ChatViewModel,
     row: ChatRow,
     isDragging: Boolean,
-    isHover: Boolean,
+    destino: ModoDestino,
     draggable: Boolean,
     onClick: () -> Unit,
     onContextMenu: (Offset) -> Unit,
@@ -337,20 +404,32 @@ private fun ChatRowItem(
     val activo = row.active && vm.screen == Screen.CHAT
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
-    // Seleccionado: fondo tenue del acento con texto de contraste pleno
-    // (antes era violeta sobre violeta y no se leía).
+    // El destino del arrastre manda sobre el resto: "dentro" se pinta como
+    // carpeta receptora y "inválido" como prohibido, con borde para que se
+    // distinga de la selección normal.
     val bg = when {
+        destino == ModoDestino.DENTRO -> cs.primaryContainer
+        destino == ModoDestino.INVALIDO -> cs.errorContainer
         activo -> cs.secondaryContainer
-        isHover -> cs.secondaryContainer.copy(alpha = 0.6f)
         hovered -> cs.surfaceContainerHigh
         else -> Color.Transparent
     }
-    val fg = if (activo) cs.onSecondaryContainer else cs.onSurface
+    val fg = when {
+        destino == ModoDestino.DENTRO -> cs.onPrimaryContainer
+        destino == ModoDestino.INVALIDO -> cs.onErrorContainer
+        activo -> cs.onSecondaryContainer
+        else -> cs.onSurface
+    }
+    val borde = when (destino) {
+        ModoDestino.DENTRO -> BorderStroke(1.5.dp, cs.primary)
+        ModoDestino.INVALIDO -> BorderStroke(1.5.dp, cs.error)
+        else -> null
+    }
     // Origen de la fila en coordenadas de raíz: sirve para convertir la
     // posición local del gesto de arrastre a coordenadas globales.
     var origin by remember(row.id) { mutableStateOf(Offset.Zero) }
     var size by remember(row.id) { mutableStateOf(Rect.Zero) }
-    Row(
+    Box(
         Modifier
             .fillMaxWidth()
             .height(34.dp)
@@ -377,55 +456,76 @@ private fun ChatRowItem(
                 } else Modifier
             )
             .background(bg, RoundedCornerShape(8.dp))
+            .then(if (borde != null) Modifier.border(borde, RoundedCornerShape(8.dp)) else Modifier)
             .hoverable(interaction)
             .clickable(onClick = onClick)
-            .alpha(if (isDragging) 0.35f else 1f)
-            .padding(start = 8.dp + 16.dp * row.depth, end = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .alpha(if (isDragging) 0.35f else 1f),
     ) {
-        val icono = when {
-            !row.isFolder -> Icons.Outlined.ChatBubbleOutline
-            row.expanded -> Icons.Outlined.FolderOpen
-            else -> Icons.Outlined.Folder
-        }
-        if (row.isFolder) {
+        Row(
+            Modifier
+                .fillMaxSize()
+                .padding(start = 8.dp + 16.dp * row.depth, end = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val icono = when {
+                !row.isFolder -> Icons.Outlined.ChatBubbleOutline
+                row.expanded -> Icons.Outlined.FolderOpen
+                else -> Icons.Outlined.Folder
+            }
+            if (row.isFolder) {
+                Icon(
+                    if (row.expanded) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowRight,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                    tint = cs.onSurfaceVariant,
+                )
+                Spacer(Modifier.width(2.dp))
+            }
             Icon(
-                if (row.expanded) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowRight,
+                icono,
                 contentDescription = null,
                 modifier = Modifier.size(16.dp),
-                tint = cs.onSurfaceVariant,
+                tint = when {
+                    destino == ModoDestino.DENTRO -> cs.onPrimaryContainer
+                    destino == ModoDestino.INVALIDO -> cs.onErrorContainer
+                    activo -> cs.onSecondaryContainer
+                    else -> cs.onSurfaceVariant
+                },
             )
-            Spacer(Modifier.width(2.dp))
-        }
-        Icon(
-            icono,
-            contentDescription = null,
-            modifier = Modifier.size(16.dp),
-            tint = if (activo) cs.onSecondaryContainer else cs.onSurfaceVariant,
-        )
-        Spacer(Modifier.width(10.dp))
-        Text(
-            row.name,
-            Modifier.weight(1f),
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = if (activo) androidx.compose.ui.text.font.FontWeight.Medium else null,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            color = fg,
-        )
-        // Acciones al pasar el mouse: el mismo menú que el click derecho.
-        if (hovered || activo) {
-            IconButton(
-                onClick = { onContextMenu(Offset(size.right - 8f, size.bottom)) },
-                modifier = Modifier.size(28.dp),
-            ) {
-                Icon(
-                    Icons.Default.MoreHoriz,
-                    contentDescription = "Opciones",
-                    modifier = Modifier.size(16.dp),
-                    tint = if (activo) cs.onSecondaryContainer else cs.onSurfaceVariant,
-                )
+            Spacer(Modifier.width(10.dp))
+            Text(
+                row.name,
+                Modifier.weight(1f),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = if (activo) androidx.compose.ui.text.font.FontWeight.Medium else null,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = fg,
+            )
+            // Acciones al pasar el mouse: el mismo menú que el click derecho.
+            if (hovered || activo) {
+                IconButton(
+                    onClick = { onContextMenu(Offset(size.right - 8f, size.bottom)) },
+                    modifier = Modifier.size(28.dp),
+                ) {
+                    Icon(
+                        Icons.Default.MoreHoriz,
+                        contentDescription = "Opciones",
+                        modifier = Modifier.size(16.dp),
+                        tint = if (activo) cs.onSecondaryContainer else cs.onSurfaceVariant,
+                    )
+                }
             }
+        }
+        // Línea de inserción: soltar acá deja el nodo justo debajo de esta fila.
+        if (destino == ModoDestino.DESPUES) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .height(2.dp)
+                    .background(cs.primary, RoundedCornerShape(1.dp)),
+            )
         }
     }
 }

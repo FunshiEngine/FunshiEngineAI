@@ -1,6 +1,6 @@
 # Registro de Cambios - FunshiEngineAI
 
-## v0.21.5 (2026-12-06) — Sugerencias de comandos en el redactor
+## v0.21.5 (2026-12-06) — Sugerencias de comandos y arrastre más claro
 
 ### ✨ Nuevas Características
 - Al escribir **`/…` en el redactor** aparece una **lista acotada de comandos** filtrada por las
@@ -10,8 +10,15 @@
   comando exacto escrito, `Enter` lo ejecuta. El clic y el hover también eligen.
 - El `/help` ahora **se genera del catálogo** de comandos (una sola fuente de verdad).
 - El uso de comandos se persiste en la config (`ui.commandUsage`, esquema **v11**).
+- **Arrastre intuitivo del árbol de chats**: el fantasma muestra ícono y nombre siguiendo al
+  puntero; la carpeta destino se pinta como receptora y, al soltar sobre un chat, aparece la
+  **línea de inserción** exacta. Abajo se explica qué pasará ("anida dentro de…", "ubica justo
+  debajo de…") y soltar sobre la propia rama se pinta en **rojo** sin mover nada.
+- Mantener 650 ms sobre una carpeta cerrada la **abre sola** para anidar en subcarpetas.
 
 ### 🔧 Cambios
+- `dropOnto` valida el destino (`puedeSoltarEn`) antes de mover: el modelo y la UI comparten
+  la misma regla contra ciclos.
 - 580 tests verdes (6 nuevos de sugerencias).
 
 ## v0.21.4 (2026-12-06) — Barra lateral y citas más limpias
