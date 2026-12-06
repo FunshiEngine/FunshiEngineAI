@@ -16,27 +16,26 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.graphicsLayer
 import app.core.GatitoAnimo
 import app.core.VozFase
 import kotlin.math.PI
-import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
 import kotlin.random.Random
 
 /**
- * Gatito kawaii dibujado con Canvas (P7): sin imágenes, sin librerías.
+ * Gatito pixel-art arcade dibujado con Canvas (P7): sin imágenes ni librerías.
  *
- * Respira, parpadea, mueve la cola y reacciona al audio: las orejas vibran con
- * el micrófono y la boca se abre con el nivel real de la voz (o con una
- * envolvente procedural si la salida no expone amplitud). El ánimo cambia
- * ojos, mejillas y boca.
+ * Todo el gato es el color acento del usuario: la silueta son píxeles sólidos y
+ * los ojos, la nariz y la boca son huecos que dejan ver el fondo. La grilla es de
+ * 120 x 120 para que las curvas y los detalles se lean; la boca crece con el
+ * nivel real de la voz.
  */
 @Composable
 fun GatitoAvatar(
@@ -45,323 +44,367 @@ fun GatitoAvatar(
     nivel: Float,
     modifier: Modifier = Modifier,
 ) {
-    val cs = MaterialTheme.colorScheme
+    val acento = MaterialTheme.colorScheme.primary
     var ojosCerrados by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         while (true) {
-            kotlinx.coroutines.delay(Random.nextLong(2600L, 5400L))
+            kotlinx.coroutines.delay(Random.nextLong(2800L, 5600L))
             ojosCerrados = true
-            kotlinx.coroutines.delay(110)
+            kotlinx.coroutines.delay(130)
             ojosCerrados = false
         }
     }
     val transicion = rememberInfiniteTransition(label = "gatito")
-    val respiracion by transicion.animateFloat(
+    val pulso by transicion.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(2600), RepeatMode.Reverse),
-        label = "respiracion",
+        animationSpec = infiniteRepeatable(tween(2400), RepeatMode.Reverse),
+        label = "pulso",
     )
     val cola by transicion.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(1800), RepeatMode.Reverse),
+        animationSpec = infiniteRepeatable(tween(1600), RepeatMode.Reverse),
         label = "cola",
     )
-    val brillo by transicion.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(900), RepeatMode.Restart),
-        label = "brillo",
-    )
-    val claro = cs.surface.luminance() > 0.5f
-    val pelaje = if (claro) Color(0xFFFFF6E8) else Color(0xFFF3E7D3)
-    val sombra = Color(0x2E5B3A18)
-    val contorno = Color(0xFF7D6047)
-    val rosa = Color(0xFFFFB3C1)
-    val tinte = when (animo) {
-        GatitoAnimo.FELIZ -> Color(0xFFD9A21B)
-        GatitoAnimo.CURIOSA -> Color(0xFF3E9C8A)
-        GatitoAnimo.PENSATIVA -> Color(0xFFD99A2B)
-        GatitoAnimo.TRISTE -> Color(0xFF7B93AD)
-        GatitoAnimo.NEUTRA -> cs.primary
-    }
+    val nivelSeguro = nivel.coerceIn(0f, 1f)
+    val hablando = fase == VozFase.HABLANDO
+    val escuchando = fase == VozFase.ESCUCHANDO || fase == VozFase.INACTIVA
+    val ojos = celdasOjos(animo, ojosCerrados)
+    val boca = celdasBoca(animo, hablando, nivelSeguro)
 
-    Canvas(modifier) {
-        val w = size.width
-        val h = size.height
-        val cx = w / 2f
-        val cy = h * 0.56f
-        // La respiración es sutil: escala el radio y no todo el lienzo.
-        val r = min(w, h) * 0.27f * (1f + 0.012f * sin(respiracion * 2f * PI.toFloat()))
+    Canvas(modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) {
+        val lado = min(size.width, size.height) * 0.92f
+        val celda = lado / LADO_GRILLA
+        val x0 = (size.width - lado) / 2f
+        val y0 = (size.height - lado) / 2f
 
-        // Anillos de escucha: laten con el nivel del micrófono.
-        if (fase == VozFase.ESCUCHANDO || fase == VozFase.INACTIVA) {
-            val pulso = 0.5f + 0.5f * sin(respiracion * 2f * PI.toFloat())
-            for (i in 0..1) {
-                val radio = r * (1.22f + 0.16f * i + 0.10f * pulso)
-                drawCircle(
-                    color = tinte.copy(alpha = 0.16f - 0.05f * i),
-                    radius = radio,
-                    center = Offset(cx, cy),
-                    style = Stroke(width = r * 0.03f),
-                )
-            }
+        if (escuchando) {
+            val respiro = 0.5f + 0.5f * sin(pulso * 2f * PI.toFloat())
+            val extra = celda * (1.25f + 1.50f * respiro) +
+                (if (fase == VozFase.ESCUCHANDO) celda * 2.50f * nivelSeguro else 0f)
+            val grosor = celda * 2.75f
+            val brazo = celda * 13f
+            val izquierda = x0 + celda * 5.5f - extra
+            val derecha = x0 + celda * 114.5f + extra - grosor
+            val arriba = y0 + celda * 3.5f - extra
+            val abajo = y0 + celda * 108.5f + extra - grosor
+            val color = acento.copy(alpha = if (fase == VozFase.INACTIVA) 0.18f else 0.35f + 0.35f * nivelSeguro)
+            drawRect(color, Offset(izquierda, arriba), Size(brazo, grosor))
+            drawRect(color, Offset(izquierda, arriba), Size(grosor, brazo))
+            drawRect(color, Offset(derecha + grosor - brazo, arriba), Size(brazo, grosor))
+            drawRect(color, Offset(derecha, arriba), Size(grosor, brazo))
+            drawRect(color, Offset(izquierda, abajo), Size(brazo, grosor))
+            drawRect(color, Offset(izquierda, abajo + grosor - brazo), Size(grosor, brazo))
+            drawRect(color, Offset(derecha + grosor - brazo, abajo), Size(brazo, grosor))
+            drawRect(color, Offset(derecha, abajo + grosor - brazo), Size(grosor, brazo))
         }
 
-        // Sombra suave bajo la cara.
-        drawOval(
-            color = sombra,
-            topLeft = Offset(cx - r * 0.95f, cy + r * 0.82f),
-            size = Size(r * 1.9f, r * 0.34f),
-        )
+        pintarTramos(SOMBRA_CERCA, x0, y0, celda, acento.copy(alpha = 0.16f))
+        pintarTramos(SOMBRA_LEJOS, x0, y0, celda, acento.copy(alpha = 0.08f))
 
-        // Cola detrás de la cabeza, con vaivén.
-        val vaiven = sin(cola * 2f * PI.toFloat()) * r * 0.16f
-        val colaPath = Path().apply {
-            moveTo(cx + r * 0.72f, cy + r * 0.55f)
-            quadraticBezierTo(
-                cx + r * 1.35f,
-                cy + r * 0.45f + vaiven,
-                cx + r * 1.22f,
-                cy - r * 0.18f + vaiven * 1.4f,
-            )
+        val (izquierda, derecha) = when {
+            fase == VozFase.ERROR || animo == GatitoAnimo.TRISTE -> 3 to 3
+            animo == GatitoAnimo.PENSATIVA -> 3 to 0
+            animo == GatitoAnimo.CURIOSA -> 0 to if (pulso > 0.55f) -3 else 0
+            fase == VozFase.ESCUCHANDO -> -3 to -3
+            else -> 0 to 0
         }
-        drawPath(colaPath, contorno, style = Stroke(width = r * 0.17f, cap = StrokeCap.Round))
-        drawPath(colaPath, pelaje, style = Stroke(width = r * 0.12f, cap = StrokeCap.Round))
+        pintarTramos(OREJA_IZQUIERDA, x0, y0, celda, acento, izquierda)
+        pintarTramos(OREJA_DERECHA, x0, y0, celda, acento, derecha)
 
-        // Orejas: se erguían al escuchar y caen con error o tristeza.
-        val (perkIzq, perkDer) = when {
-            fase == VozFase.ERROR || animo == GatitoAnimo.TRISTE -> -0.10f to -0.10f
-            animo == GatitoAnimo.PENSATIVA -> 0.02f to -0.08f
-            fase == VozFase.ESCUCHANDO -> 0.06f to 0.06f
-            else -> 0f to 0f
+        pintarTramos(CABEZA, x0, y0, celda, acento)
+        pintarTramos(if (cola > 0.5f) COLA_ALTA else COLA_BAJA, x0, y0, celda, acento)
+
+        tallarTramos(aTramos(ojos), x0, y0, celda)
+        tallarTramos(NARIZ, x0, y0, celda)
+        tallarTramos(aTramos(boca), x0, y0, celda)
+
+        if (animo == GatitoAnimo.TRISTE || fase == VozFase.ERROR) {
+            pintarGlifo(acento.copy(alpha = 0.85f), x0 + 14 * celda, y0 + 82 * celda, celda, 4f)
         }
-        val vibrar = if (fase == VozFase.ESCUCHANDO) nivel * r * 0.05f else 0f
-        oreja(cx - r * 0.56f - vibrar, cy - r * 0.72f, r * 0.42f, r * 1.18f + perkIzq * r, -0.30f, pelaje, rosa, contorno)
-        oreja(cx + r * 0.56f + vibrar, cy - r * 0.72f, r * 0.42f, r * 1.18f + perkDer * r, 0.30f, pelaje, rosa, contorno)
-
-        // Cabeza.
-        drawCircle(pelaje, radius = r, center = Offset(cx, cy))
-        drawCircle(contorno, radius = r, center = Offset(cx, cy), style = Stroke(width = r * 0.028f))
-
-        // Mejillas.
-        val mejilla = tinte.copy(alpha = if (animo == GatitoAnimo.FELIZ) 0.55f else 0.32f)
-        drawOval(mejilla, Offset(cx - r * 0.74f, cy + r * 0.18f), Size(r * 0.30f, r * 0.18f))
-        drawOval(mejilla, Offset(cx + r * 0.44f, cy + r * 0.18f), Size(r * 0.30f, r * 0.18f))
-
-        // Ojos.
-        val arriba = fase == VozFase.PENSANDO || animo == GatitoAnimo.PENSATIVA
-        val mirarArriba = if (arriba) -r * 0.05f else 0f
-        val mirarLado = if (animo == GatitoAnimo.CURIOSA) (cola - 0.5f) * r * 0.06f else 0f
-        val ojoAlto = if (arriba) r * 0.22f else r * 0.25f
-        ojo(cx - r * 0.36f, cy - r * 0.06f, r, animo, ojosCerrados, mirarLado, mirarArriba, ojoAlto, contorno)
-        ojo(cx + r * 0.36f, cy - r * 0.06f, r, animo, ojosCerrados, mirarLado, mirarArriba, ojoAlto, contorno)
-
-        // Cejas tristes.
-        if (animo == GatitoAnimo.TRISTE) {
-            drawLine(
-                contorno.copy(alpha = 0.7f),
-                Offset(cx - r * 0.50f, cy - r * 0.34f),
-                Offset(cx - r * 0.24f, cy - r * 0.40f),
-                strokeWidth = r * 0.03f,
-                cap = StrokeCap.Round,
-            )
-            drawLine(
-                contorno.copy(alpha = 0.7f),
-                Offset(cx + r * 0.50f, cy - r * 0.34f),
-                Offset(cx + r * 0.24f, cy - r * 0.40f),
-                strokeWidth = r * 0.03f,
-                cap = StrokeCap.Round,
-            )
-        }
-
-        // Nariz y boca.
-        val nariz = Path().apply {
-            moveTo(cx, cy + r * 0.30f)
-            lineTo(cx - r * 0.055f, cy + r * 0.22f)
-            lineTo(cx + r * 0.055f, cy + r * 0.22f)
-            close()
-        }
-        drawPath(nariz, rosa)
-
-        val hablando = fase == VozFase.HABLANDO
-        if (hablando) {
-            // Envolvente: el nivel real manda; si no hay fuente, una ondulación.
-            val env = if (nivel > 0.01f) nivel else 0.30f + 0.25f * abs(sin(brillo * 2f * PI.toFloat()))
-            val alto = r * (0.08f + 0.30f * env)
-            val ancho = r * (0.34f + 0.08f * env)
-            drawOval(
-                color = Color(0xFF6E3B44),
-                topLeft = Offset(cx - ancho / 2f, cy + r * 0.34f),
-                size = Size(ancho, alto),
-            )
-            drawOval(
-                color = rosa.copy(alpha = 0.8f),
-                topLeft = Offset(cx - ancho * 0.30f, cy + r * 0.34f + alto * 0.55f),
-                size = Size(ancho * 0.60f, alto * 0.35f),
-            )
-        } else {
-            boca(cx, cy + r * 0.34f, r, animo, contorno)
-        }
-
-        // Bigotes.
-        val bigote = contorno.copy(alpha = 0.55f)
-        for (i in -1..1) {
-            val dy = i * r * 0.10f
-            drawLine(
-                bigote,
-                Offset(cx - r * 0.62f, cy + r * 0.28f + dy),
-                Offset(cx - r * 1.00f, cy + r * 0.22f + dy * 1.6f),
-                strokeWidth = r * 0.018f,
-                cap = StrokeCap.Round,
-            )
-            drawLine(
-                bigote,
-                Offset(cx + r * 0.62f, cy + r * 0.28f + dy),
-                Offset(cx + r * 1.00f, cy + r * 0.22f + dy * 1.6f),
-                strokeWidth = r * 0.018f,
-                cap = StrokeCap.Round,
-            )
-        }
-
-        // Puntos suspensivos al pensar.
         if (fase == VozFase.PENSANDO) {
-            for (i in 0..2) {
-                val fasePunto = (brillo + i * 0.25f) % 1f
-                val alpha = 0.25f + 0.75f * (1f - fasePunto)
-                drawCircle(
-                    contorno.copy(alpha = alpha),
-                    radius = r * 0.07f,
-                    center = Offset(cx + r * (0.55f + 0.20f * i), cy - r * 1.12f - r * 0.10f * (1f - fasePunto)),
+            listOf(Celda(105, 15), Celda(110, 25), Celda(115, 35)).forEachIndexed { indice, punto ->
+                val avance = (pulso + indice * 0.28f) % 1f
+                val alpha = 0.20f + 0.60f * (1f - avance)
+                pintarGlifo(
+                    acento.copy(alpha = alpha),
+                    x0 + punto.columna * celda,
+                    y0 + punto.fila * celda,
+                    celda,
+                    4f,
                 )
             }
         }
     }
 }
 
-private fun DrawScope.oreja(
-    baseX: Float,
-    baseY: Float,
-    ancho: Float,
-    alto: Float,
-    lado: Float,
-    pelaje: Color,
-    rosa: Color,
-    contorno: Color,
-) {
-    val inclina = baseX + ancho * lado
-    val punta = Offset(inclina + ancho * lado, baseY - alto)
-    val oreja = Path().apply {
-        moveTo(baseX - ancho * 0.45f, baseY)
-        lineTo(punta.x, punta.y)
-        lineTo(baseX + ancho * 0.70f, baseY - alto * 0.55f)
-        close()
-    }
-    drawPath(oreja, pelaje)
-    drawPath(oreja, contorno, style = Stroke(width = ancho * 0.06f))
-    val interna = Path().apply {
-        moveTo(baseX - ancho * 0.18f, baseY - alto * 0.10f)
-        lineTo(punta.x - ancho * lado * 0.10f, punta.y + alto * 0.14f)
-        lineTo(baseX + ancho * 0.44f, baseY - alto * 0.42f)
-        close()
-    }
-    drawPath(interna, rosa.copy(alpha = 0.85f))
+internal const val LADO_GRILLA = 120
+
+internal data class Celda(val columna: Int, val fila: Int)
+
+private data class Punto(val x: Float, val y: Float)
+
+private data class Tramo(val fila: Int, val desde: Int, val hasta: Int)
+
+private const val OJO_IZQUIERDO_X = 42f
+private const val OJO_DERECHO_X = 78f
+private const val OJO_Y = 64f
+
+private val CABEZA: List<Tramo> = aTramos(celdasCabeza())
+private val OREJA_IZQUIERDA: List<Tramo> = aTramos(
+    oreja(Punto(24f, 50f), Punto(54f, 50f), Punto(43f, 20f), Punto(37f, 20f)),
+)
+private val OREJA_DERECHA: List<Tramo> = aTramos(
+    oreja(Punto(66f, 50f), Punto(96f, 50f), Punto(83f, 20f), Punto(77f, 20f)),
+)
+private val COLA_BAJA: List<Tramo> = aTramos(celdasCola(alta = false))
+private val COLA_ALTA: List<Tramo> = aTramos(celdasCola(alta = true))
+private val SOMBRA_CERCA: List<Tramo> = aTramos(elipse(60f, 112f, 34f, 3.5f))
+private val SOMBRA_LEJOS: List<Tramo> = aTramos(elipse(60f, 114f, 24f, 2.5f))
+private val NARIZ: List<Tramo> = aTramos(triangulo(Punto(55f, 78f), Punto(65f, 78f), Punto(60f, 84f)))
+
+internal fun celdasCola(alta: Boolean): List<Celda> = if (alta) {
+    curvaGorda(Punto(94f, 100f), Punto(118f, 90f), Punto(110f, 50f), 9f, 4f)
+} else {
+    curvaGorda(Punto(94f, 100f), Punto(120f, 96f), Punto(112f, 58f), 9f, 4f)
 }
 
-private fun DrawScope.ojo(
-    x: Float,
-    y: Float,
-    r: Float,
-    animo: GatitoAnimo,
-    cerrado: Boolean,
-    desvioX: Float,
-    desvioY: Float,
-    alto: Float,
-    contorno: Color,
-) {
-    val ojoColor = Color(0xFF4A3428)
-    if (cerrado) {
-        drawArc(
-            ojoColor,
-            startAngle = 20f,
-            sweepAngle = 140f,
-            useCenter = false,
-            topLeft = Offset(x - r * 0.13f, y - r * 0.04f),
-            size = Size(r * 0.26f, r * 0.10f),
-            style = Stroke(width = r * 0.035f, cap = StrokeCap.Round),
-        )
-        return
+internal fun celdasOjos(animo: GatitoAnimo, cerrado: Boolean): List<Celda> {    if (cerrado) {
+        return parpados(OJO_IZQUIERDO_X, 4) + parpados(OJO_DERECHO_X, 4)
     }
-    when (animo) {
-        GatitoAnimo.FELIZ -> {
-            // Ojos en arco hacia arriba: sonrisa de gato.
-            drawArc(
-                ojoColor,
-                startAngle = 200f,
-                sweepAngle = 140f,
-                useCenter = false,
-                topLeft = Offset(x - r * 0.14f, y - r * 0.02f),
-                size = Size(r * 0.28f, r * 0.18f),
-                style = Stroke(width = r * 0.045f, cap = StrokeCap.Round),
-            )
-        }
-        GatitoAnimo.TRISTE -> {
-            drawOval(ojoColor, Offset(x - r * 0.10f, y - r * 0.10f), Size(r * 0.20f, r * 0.22f))
-            drawCircle(Color.White.copy(alpha = 0.9f), r * 0.035f, Offset(x + r * 0.03f, y - r * 0.04f))
-            drawLine(
-                contorno.copy(alpha = 0.8f),
-                Offset(x - r * 0.14f, y - r * 0.13f),
-                Offset(x + r * 0.14f, y - r * 0.16f),
-                strokeWidth = r * 0.03f,
-                cap = StrokeCap.Round,
-            )
-        }
-        else -> {
-            drawOval(ojoColor, Offset(x - r * 0.10f, y - alto / 2f), Size(r * 0.20f, alto))
-            drawCircle(
-                Color.White.copy(alpha = 0.92f),
-                r * 0.045f,
-                Offset(x + r * 0.035f + desvioX, y - alto * 0.22f + desvioY),
-            )
-            if (animo == GatitoAnimo.PENSATIVA) {
-                drawLine(
-                    contorno.copy(alpha = 0.7f),
-                    Offset(x - r * 0.13f, y - alto * 0.62f),
-                    Offset(x + r * 0.13f, y - alto * 0.58f),
-                    strokeWidth = r * 0.025f,
-                    cap = StrokeCap.Round,
-                )
-            }
+    return when (animo) {
+        GatitoAnimo.FELIZ -> arcoGordo(OJO_IZQUIERDO_X, OJO_Y, 11f, 8f, 200f, 340f, 4f) +
+            arcoGordo(OJO_DERECHO_X, OJO_Y, 11f, 8f, 200f, 340f, 4f)
+        GatitoAnimo.CURIOSA -> elipse(OJO_IZQUIERDO_X, OJO_Y, 9f, 11f) +
+            elipse(OJO_DERECHO_X, OJO_Y - 2f, 12f, 14f)
+        GatitoAnimo.TRISTE, GatitoAnimo.PENSATIVA ->
+            parpados(OJO_IZQUIERDO_X, 5) + parpados(OJO_DERECHO_X, 5)
+        GatitoAnimo.NEUTRA -> elipse(OJO_IZQUIERDO_X, OJO_Y, 9f, 11f) +
+            elipse(OJO_DERECHO_X, OJO_Y, 9f, 11f)
+    }
+}
+
+internal fun celdasBoca(animo: GatitoAnimo, hablando: Boolean, nivel: Float): List<Celda> {
+    if (hablando) {
+        val fuerza = nivel.coerceIn(0f, 1f)
+        return elipse(60f, 95f, 5f + 3f * fuerza, 2f + 7f * fuerza)
+    }
+    return when (animo) {
+        GatitoAnimo.FELIZ -> elipse(60f, 94f, 8f, 6f)
+        GatitoAnimo.CURIOSA -> elipse(60f, 94f, 4f, 4f)
+        GatitoAnimo.TRISTE -> arcoGordo(60f, 95f, 11f, 6f, 200f, 340f, 3f)
+        GatitoAnimo.PENSATIVA -> bloque(54, 91, 12, 3)
+        // Boca kawaii "ω": dos arcos chicos que se juntan en el centro.
+        GatitoAnimo.NEUTRA -> arcoGordo(56f, 91f, 4.5f, 4.5f, 20f, 160f, 3f) +
+            arcoGordo(64f, 91f, 4.5f, 4.5f, 20f, 160f, 3f)
+    }
+}
+
+internal fun dentroDeCabeza(celda: Celda): Boolean =
+    dentroRedondeado(celda.columna, celda.fila, 20, 36, 100, 108, 20)
+
+private fun celdasCabeza(): List<Celda> = buildList {
+    for (fila in 36 until 108) {
+        for (columna in 20 until 100) {
+            if (dentroRedondeado(columna, fila, 20, 36, 100, 108, 20)) add(Celda(columna, fila))
         }
     }
 }
 
-private fun DrawScope.boca(cx: Float, y: Float, r: Float, animo: GatitoAnimo, contorno: Color) {
-    val color = contorno.copy(alpha = 0.9f)
-    when (animo) {
-        GatitoAnimo.TRISTE -> drawArc(
-            color,
-            startAngle = 200f,
-            sweepAngle = 140f,
-            useCenter = false,
-            topLeft = Offset(cx - r * 0.13f, y),
-            size = Size(r * 0.26f, r * 0.12f),
-            style = Stroke(width = r * 0.028f, cap = StrokeCap.Round),
-        )
-        GatitoAnimo.FELIZ -> {
-            // Boca abierta en sonrisa.
-            drawOval(Color(0xFF6E3B44), Offset(cx - r * 0.12f, y - r * 0.02f), Size(r * 0.24f, r * 0.16f))
-            drawOval(Color(0xFFFFB3C1), Offset(cx - r * 0.06f, y + r * 0.08f), Size(r * 0.12f, r * 0.045f))
-        }
-        else -> {
-            // Boquita en "w" suave.
-            val path = Path().apply {
-                moveTo(cx - r * 0.12f, y)
-                quadraticBezierTo(cx - r * 0.06f, y + r * 0.09f, cx, y + r * 0.02f)
-                quadraticBezierTo(cx + r * 0.06f, y + r * 0.09f, cx + r * 0.12f, y)
-            }
-            drawPath(path, color, style = Stroke(width = r * 0.026f, cap = StrokeCap.Round))
+private fun dentroRedondeado(
+    columna: Int,
+    fila: Int,
+    x0: Int,
+    y0: Int,
+    x1: Int,
+    y1: Int,
+    radio: Int,
+): Boolean {
+    val x = columna + 0.5f
+    val y = fila + 0.5f
+    if (x < x0 || x > x1 || y < y0 || y > y1) return false
+    val cercaX = when {
+        x < x0 + radio -> (x0 + radio).toFloat()
+        x > x1 - radio -> (x1 - radio).toFloat()
+        else -> x
+    }
+    val cercaY = when {
+        y < y0 + radio -> (y0 + radio).toFloat()
+        y > y1 - radio -> (y1 - radio).toFloat()
+        else -> y
+    }
+    val dx = x - cercaX
+    val dy = y - cercaY
+    return dx * dx + dy * dy <= radio * radio
+}
+
+private fun parpados(centroX: Float, alto: Int): List<Celda> = bloque((centroX - 10f).toInt(), 66, 20, alto)
+
+private fun bloque(x: Int, y: Int, ancho: Int, alto: Int): List<Celda> = buildList {
+    for (fila in y until y + alto) {
+        for (columna in x until x + ancho) add(Celda(columna, fila))
+    }
+}
+
+private fun triangulo(a: Punto, b: Punto, c: Punto): List<Celda> {
+    val minX = minOf(a.x, b.x, c.x).toInt().coerceAtLeast(0)
+    val maxX = maxOf(a.x, b.x, c.x).toInt().coerceAtMost(LADO_GRILLA - 1)
+    val minY = minOf(a.y, b.y, c.y).toInt().coerceAtLeast(0)
+    val maxY = maxOf(a.y, b.y, c.y).toInt().coerceAtMost(LADO_GRILLA - 1)
+    val celdas = mutableListOf<Celda>()
+    for (fila in minY..maxY) {
+        for (columna in minX..maxX) {
+            val x = columna + 0.5f
+            val y = fila + 0.5f
+            val d1 = (x - b.x) * (a.y - b.y) - (a.x - b.x) * (y - b.y)
+            val d2 = (x - c.x) * (b.y - c.y) - (b.x - c.x) * (y - c.y)
+            val d3 = (x - a.x) * (c.y - a.y) - (c.x - a.x) * (y - a.y)
+            val hayNegativos = d1 < 0f || d2 < 0f || d3 < 0f
+            val hayPositivos = d1 > 0f || d2 > 0f || d3 > 0f
+            if (!(hayNegativos && hayPositivos)) celdas.add(Celda(columna, fila))
         }
     }
+    return celdas
+}
+
+private fun oreja(baseIzq: Punto, baseDer: Punto, tipDer: Punto, tipIzq: Punto): List<Celda> {
+    val puntos = listOf(baseIzq, baseDer, tipDer, tipIzq)
+    val entera = poligono(puntos)
+    val centro = Punto(
+        puntos.fold(0f) { suma, p -> suma + p.x } / puntos.size,
+        puntos.fold(0f) { suma, p -> suma + p.y } / puntos.size,
+    )
+    fun encoger(p: Punto) = Punto(
+        centro.x + (p.x - centro.x) * 0.5f,
+        centro.y + (p.y - centro.y) * 0.5f,
+    )
+    // La muesca sólo se talla por encima de la cabeza para no abrir un hueco en ella.
+    val muesca = poligono(puntos.map(::encoger))
+        .filter { it.fila < 36 }
+        .toSet()
+    return entera.filter { it !in muesca }
+}
+
+private fun poligono(puntos: List<Punto>): List<Celda> = buildList {
+    for (i in 1 until puntos.size - 1) addAll(triangulo(puntos[0], puntos[i], puntos[i + 1]))
+}
+
+private fun elipse(centroX: Float, centroY: Float, radioX: Float, radioY: Float): List<Celda> {
+    val minX = (centroX - radioX).toInt().coerceAtLeast(0)
+    val maxX = (centroX + radioX).toInt().coerceAtMost(LADO_GRILLA - 1)
+    val minY = (centroY - radioY).toInt().coerceAtLeast(0)
+    val maxY = (centroY + radioY).toInt().coerceAtMost(LADO_GRILLA - 1)
+    val celdas = mutableListOf<Celda>()
+    for (fila in minY..maxY) {
+        for (columna in minX..maxX) {
+            val dx = (columna + 0.5f - centroX) / radioX
+            val dy = (fila + 0.5f - centroY) / radioY
+            if (dx * dx + dy * dy <= 1f) celdas.add(Celda(columna, fila))
+        }
+    }
+    return celdas
+}
+
+private fun arcoGordo(
+    centroX: Float,
+    centroY: Float,
+    radioX: Float,
+    radioY: Float,
+    desdeGrados: Float,
+    hastaGrados: Float,
+    grosor: Float,
+): List<Celda> {
+    val celdas = LinkedHashSet<Celda>()
+    val pasos = 90
+    for (paso in 0..pasos) {
+        val grados = desdeGrados + (hastaGrados - desdeGrados) * paso / pasos
+        val angulo = (grados * PI / 180.0).toFloat()
+        disco(celdas, centroX + radioX * cos(angulo), centroY + radioY * sin(angulo), grosor / 2f)
+    }
+    return celdas.toList()
+}
+
+private fun curvaGorda(
+    p0: Punto,
+    p1: Punto,
+    p2: Punto,
+    grosorInicio: Float,
+    grosorFin: Float = grosorInicio,
+): List<Celda> {
+    val celdas = LinkedHashSet<Celda>()
+    val pasos = 500
+    for (paso in 0..pasos) {
+        val t = paso / pasos.toFloat()
+        val u = 1f - t
+        val x = u * u * p0.x + 2f * u * t * p1.x + t * t * p2.x
+        val y = u * u * p0.y + 2f * u * t * p1.y + t * t * p2.y
+        val grosor = grosorInicio + (grosorFin - grosorInicio) * t
+        disco(celdas, x, y, grosor / 2f)
+    }
+    return celdas.toList()
+}
+
+private fun disco(destino: MutableSet<Celda>, centroX: Float, centroY: Float, radio: Float) {
+    val minX = (centroX - radio).toInt().coerceAtLeast(0)
+    val maxX = (centroX + radio).toInt().coerceAtMost(LADO_GRILLA - 1)
+    val minY = (centroY - radio).toInt().coerceAtLeast(0)
+    val maxY = (centroY + radio).toInt().coerceAtMost(LADO_GRILLA - 1)
+    for (fila in minY..maxY) {
+        for (columna in minX..maxX) {
+            val dx = columna + 0.5f - centroX
+            val dy = fila + 0.5f - centroY
+            if (dx * dx + dy * dy <= radio * radio) destino.add(Celda(columna, fila))
+        }
+    }
+}
+
+private fun aTramos(celdas: Collection<Celda>): List<Tramo> {
+    val ordenadas = celdas.sortedWith(compareBy({ it.fila }, { it.columna }))
+    val tramos = mutableListOf<Tramo>()
+    var actual: Tramo? = null
+    for (celda in ordenadas) {
+        val previo = actual
+        if (previo != null && previo.fila == celda.fila && previo.hasta + 1 >= celda.columna) {
+            actual = previo.copy(hasta = maxOf(previo.hasta, celda.columna))
+        } else {
+            if (previo != null) tramos.add(previo)
+            actual = Tramo(celda.fila, celda.columna, celda.columna)
+        }
+    }
+    if (actual != null) tramos.add(actual)
+    return tramos
+}
+
+private fun DrawScope.pintarTramos(
+    tramos: List<Tramo>,
+    x0: Float,
+    y0: Float,
+    celda: Float,
+    color: Color,
+    desplazoFila: Int = 0,
+) {
+    for (tramo in tramos) {
+        // Un poco de solape entre filas: sin él quedan líneas de fondo entre píxeles.
+        drawRect(
+            color = color,
+            topLeft = Offset(x0 + tramo.desde * celda, y0 + (tramo.fila + desplazoFila) * celda),
+            size = Size((tramo.hasta - tramo.desde + 1) * celda, celda + 0.8f),
+        )
+    }
+}
+
+private fun DrawScope.tallarTramos(tramos: List<Tramo>, x0: Float, y0: Float, celda: Float) {
+    for (tramo in tramos) {
+        drawRect(
+            color = Color.Black,
+            topLeft = Offset(x0 + tramo.desde * celda, y0 + tramo.fila * celda),
+            size = Size((tramo.hasta - tramo.desde + 1) * celda, celda + 0.8f),
+            blendMode = BlendMode.Clear,
+        )
+    }
+}
+
+private fun DrawScope.pintarGlifo(color: Color, x: Float, y: Float, celda: Float, lado: Float) {
+    drawRect(color, Offset(x, y), Size(lado * celda, lado * celda))
 }
