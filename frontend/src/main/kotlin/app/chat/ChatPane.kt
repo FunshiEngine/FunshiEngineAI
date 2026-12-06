@@ -24,6 +24,7 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.Refresh
 import app.ui.ThemedVerticalScrollbar
+import app.shell.Atajo
 
 /** Pixeles "de más" al hacer scroll-to-bottom: el último mensaje suele ser más alto que el viewport. */
 private const val SCROLL_PX_TO_END = 1_000_000f
@@ -198,20 +199,29 @@ private fun ChatTopBar(vm: ChatViewModel) {
     val cs = MaterialTheme.colorScheme
     var renombrando by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
-    val titulo = vm.nodeName(vm.activeChatId).ifBlank { "Chat nuevo" }
+    // El nombre vive en el árbol (no es estado de Compose): chatRows cambia
+    // cuando se renombra o el LLM titula, y esta llave fuerza el repintado.
+    val titulo = remember(vm.chatRows, vm.activeChatId) {
+        vm.nodeName(vm.activeChatId).ifBlank { "Chat nuevo" }
+    }
     Row(
         Modifier.fillMaxWidth().height(56.dp).padding(start = 24.dp, end = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-            Text(
+            Atajo(
                 titulo,
+                if (vm.chatAutoName()) "Título automático · se puede editar" else null,
                 Modifier.weight(1f, fill = false),
-                style = MaterialTheme.typography.titleMedium,
-                color = cs.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            ) {
+                Text(
+                    titulo,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = cs.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             IconButton(onClick = { renombrando = true }, modifier = Modifier.size(32.dp)) {
                 Icon(Icons.Outlined.Edit, "Renombrar chat", Modifier.size(16.dp), tint = cs.onSurfaceVariant)
             }
@@ -224,6 +234,12 @@ private fun ChatTopBar(vm: ChatViewModel) {
                 Icon(Icons.Default.MoreVert, "Más opciones", tint = cs.onSurfaceVariant)
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(
+                    text = { Text("Regenerar título") },
+                    leadingIcon = { Icon(Icons.Outlined.Edit, null) },
+                    enabled = vm.ready && !vm.busy && vm.messages.any { it.role == "user" },
+                    onClick = { menu = false; vm.regenerarTitulo() },
+                )
                 DropdownMenuItem(
                     text = { Text("Reindexar documentación") },
                     leadingIcon = { Icon(Icons.Outlined.Refresh, null) },

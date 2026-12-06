@@ -172,6 +172,29 @@ class ChatStoreTest {
     }
 
     @Test
+    fun `el flag de titulo automatico se guarda con el chat`() {
+        val f = tempFile()
+        ChatStore.save(
+            listOf(
+                StoredNode(id = "auto", autoName = true),
+                StoredNode(id = "manual", autoName = false),
+            ),
+            f,
+        )
+        val leido = ChatStore.load(f)
+        assertEquals(true, leido[0].autoName)
+        assertEquals(false, leido[1].autoName)
+    }
+
+    @Test
+    fun `un chat viejo sin autoName se lee como null`() {
+        val f = tempFile()
+        Files.writeString(f, """[{"id":"c1","name":"Viejo"}]""")
+        val leido = ChatStore.load(f)
+        assertEquals(null, leido[0].autoName)
+    }
+
+    @Test
     fun `guardar crea la carpeta si no existe`() {
         val dir = Files.createTempDirectory("chatstore-test-")
         val f = dir.resolve("config").resolve("chats.json")

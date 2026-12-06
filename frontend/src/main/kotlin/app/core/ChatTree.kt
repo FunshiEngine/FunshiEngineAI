@@ -51,6 +51,11 @@ class ChatTree {
     private val tree = ArbolEnlazado<ChatNode>()
     private val pos = HashMap<String, Position<ChatNode>>()
     private val rootPos: Position<ChatNode>
+    /**
+     * Índice de búsqueda por chat: se reutiliza mientras no cambien el nombre,
+     * las carpetas ancestras ni la lista de mensajes (comparada por identidad).
+     */
+    private val cacheBusqueda = HashMap<String, IndiceBusqueda>()
 
     init {
         rootPos = tree.createRoot(ChatNode.Folder(ROOT_ID, ""))
@@ -103,7 +108,9 @@ class ChatTree {
     fun remove(id: String): ChatNode {
         val p = pos[id] ?: error("Nodo inexistente: $id")
         fun collect(x: Position<ChatNode>) {
-            pos.remove(x.getElement().id)
+            val n = x.getElement()
+            cacheBusqueda.remove(n.id)
+            pos.remove(n.id)
             tree.children(x).forEach { collect(it) }
         }
         collect(p)
@@ -159,33 +166,128 @@ class ChatTree {
     }
 
     /**
-     * Chats cuyo nombre o mensajes contienen [query] (sin distinguir
-     * mayúsculas ni tildes), como filas planas: el buscador de la barra
-     * lateral los muestra aunque estén dentro de carpetas cerradas.
+     * Chats que coinciden con [query] (sin distinguir mayúsculas ni tildes),
+     * como filas planas: el buscador de la barra lateral los muestra aunque
+     * estén dentro de carpetas cerradas. Compatibilidad: devuelve sólo las
+     * filas de [searchHits].
      */
-    fun search(query: String, activeChatId: String): List<ChatRow> {
-        val q = normalizar(query.trim())
-        if (q.isEmpty()) return emptyList()
-        val porNombre = ArrayList<ChatRow>()
-        val porContenido = ArrayList<ChatRow>()
-        fun walk(parent: Position<ChatNode>) {
+    fun search(query: String, activeChatId: String): List<ChatRow> =
+        searchHits(query, activeChatId).map { it.row }
+
+    /**
+     * Búsqueda tokenizada con AND, ranking y contexto (P9).
+     *
+     * Cada término debe aparecer en el nombre, en las carpetas ancestras o en
+     * algún mensaje; los términos valen como prefijo de palabra. Se ordena por
+     * relevancia (nombre exacto > prefijo > contiene > carpeta > contenido) y
+     * se devuelve el snippet que explica la coincidencia.
+     */
+    fun searchHits(query: String, activeChatId: String): List<ChatSearchHit> {
+        val tokens = tokensDeConsulta(query)
+        if (tokens.isEmpty()) return emptyList()
+        val consulta = tokens.joinToString(" ")
+        val out = ArrayList<ChatSearchHit>()
+        fun walk(parent: Position<ChatNode>, carpetas: List<String>) {
             for (c in tree.children(parent)) {
                 when (val n = c.getElement()) {
-                    is ChatNode.Folder -> walk(c)
-                    is ChatNode.Chat -> {
-                        val row = ChatRow(n.id, n.name, false, false, 0, n.id == activeChatId, false)
-                        when {
-                            normalizar(n.name).contains(q) -> porNombre += row
-                            n.messages.any { normalizar(it.text).contains(q) } -> porContenido += row
-                        }
-                    }
+                    is ChatNode.Folder -> walk(c, carpetas + n.name)
+                    is ChatNode.Chat -> buscar(n, carpetas, tokens, consulta, activeChatId)?.let { out += it }
                 }
             }
         }
-        walk(rootPos)
-        // Primero los que coinciden por nombre.
-        return porNombre + porContenido
+        walk(rootPos, emptyList())
+        return out.sortedWith(
+            compareByDescending<ChatSearchHit> { it.score }
+                .thenBy { it.row.name.length }
+                .thenBy { plegarConMapa(it.row.name).text },
+        )
     }
+
+    private fun buscar(
+        chat: ChatNode.Chat,
+        carpetas: List<String>,
+        tokens: List<String>,
+        consulta: String,
+        activeChatId: String,
+    ): ChatSearchHit? {
+        val idx = indiceDe(chat, carpetas)
+        val enNombre = BooleanArray(tokens.size)
+        val enCarpeta = BooleanArray(tokens.size)
+        val enMensaje = BooleanArray(tokens.size)
+        val hitsMensaje = ArrayList<Pair<Int, IntRange>>()
+        tokens.forEachIndexed { ti, token ->
+            if (idx.nombrePlegado.primerPrefijo(token) != null) enNombre[ti] = true
+            if (idx.carpetasPlegado.primerPrefijo(token) != null) enCarpeta[ti] = true
+            idx.mensajesPlegados.forEachIndexed { mi, m ->
+                m.primerPrefijo(token)?.let {
+                    enMensaje[ti] = true
+                    hitsMensaje += mi to it
+                }
+            }
+        }
+        if (!(0 until tokens.size).all { enNombre[it] || enCarpeta[it] || enMensaje[it] }) return null
+
+        val nombre = idx.nombrePlegado.text
+        val score = when {
+            nombre == consulta -> 1000
+            enNombre.all { it } || (consulta.isNotEmpty() && nombre.startsWith(consulta)) -> 600
+            consulta.isNotEmpty() && nombre.contains(consulta) -> 400
+            enCarpeta.any { it } -> 200
+            else -> 50 + 10 * minOf(hitsMensaje.size, 5)
+        }
+        val nombreRangos = tokens
+            .flatMap { t -> idx.nombrePlegado.prefijos(t).map(idx.nombrePlegado::aOriginal) }
+            .distinct()
+
+        // El snippet prefiere un mensaje del usuario: explica mejor por qué
+        // apareció el chat que un fragmento cualquiera de la respuesta.
+        val elegido = hitsMensaje.firstOrNull { idx.mensajes[it.first].role == "user" }
+            ?: hitsMensaje.firstOrNull()
+        val snippet = elegido?.let { (mi, _) ->
+            snippetDe(idx.mensajes[mi].text, idx.mensajesPlegados[mi], tokens)
+        } ?: carpetas.lastOrNull { carpeta -> tokens.any { plegarConMapa(carpeta).primerPrefijo(it) != null } }
+            ?.let { carpeta -> "En $carpeta" to listOf("En ".length until ("En ".length + carpeta.length)) }
+
+        return ChatSearchHit(
+            row = ChatRow(chat.id, chat.name, false, false, 0, chat.id == activeChatId, false),
+            score = score,
+            nameRanges = nombreRangos,
+            snippet = snippet?.first,
+            snippetRanges = snippet?.second.orEmpty(),
+        )
+    }
+
+    /** Índice plegado del chat, reconstruido sólo si cambió algo relevante. */
+    private fun indiceDe(chat: ChatNode.Chat, carpetas: List<String>): IndiceBusqueda {
+        val carpetaTxt = carpetas.joinToString(" / ")
+        val previo = cacheBusqueda[chat.id]
+        if (previo != null &&
+            previo.nombre == chat.name &&
+            previo.carpetas == carpetaTxt &&
+            previo.mensajes === chat.messages
+        ) {
+            return previo
+        }
+        val nuevo = IndiceBusqueda(
+            nombre = chat.name,
+            carpetas = carpetaTxt,
+            mensajes = chat.messages,
+            nombrePlegado = plegarConMapa(chat.name),
+            carpetasPlegado = plegarConMapa(carpetaTxt),
+            mensajesPlegados = chat.messages.map { plegarConMapa(it.text) },
+        )
+        cacheBusqueda[chat.id] = nuevo
+        return nuevo
+    }
+
+    private class IndiceBusqueda(
+        val nombre: String,
+        val carpetas: String,
+        val mensajes: List<StoredMessage>,
+        val nombrePlegado: FoldedText,
+        val carpetasPlegado: FoldedText,
+        val mensajesPlegados: List<FoldedText>,
+    )
 
     /** Primer chat en recorrido profundidad-primero (para activar tras borrar). */
     fun firstChatId(): String? {
@@ -209,6 +311,7 @@ class ChatTree {
                 name = n.name,
                 messages = n.messages,
                 grantedCats = n.grantedCats.map { it.name },
+                autoName = n.autoName,
             )
             is ChatNode.Folder -> StoredNode(
                 n.id,
@@ -230,13 +333,14 @@ class ChatTree {
                     s.id,
                     s.name.ifBlank { "Chat nuevo" },
                     s.messages,
-                    autoName = s.name.isBlank() || s.name == "Chat nuevo",
+                    autoName = s.autoName ?: (s.name.isBlank() || s.name == "Chat nuevo"),
                     grantedCats = s.grantedCats.mapNotNull { ToolCategory.fromName(it) }.toSet(),
                 )
             }
             addChild(parentId, n)
             if (s.folder) s.children.forEach { add(s.id, it) }
         }
+        cacheBusqueda.clear()
         nodes.forEach { add(null, it) }
     }
 

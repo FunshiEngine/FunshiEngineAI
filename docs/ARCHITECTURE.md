@@ -134,7 +134,7 @@ El módulo **no depende de ktor**: el HTTP es el `HttpClient` del JDK, igual que
 | `app` | `Main` (ventana: icono del gatito, tamaño/posición recordados, mínimo 900x600, atajos) |
 | `app.theme` | `AppTheme`: esquema claro/oscuro completo derivado del acento (superficies neutras, contraste WCAG comprobado en `ThemeTest`), tipografía y formas |
 | `app.shell` | `AppShell` (barra lateral + pantalla activa, banners globales), `Sidebar` (nuevo chat, buscador, árbol, navegación; colapsable con punto de estado del motor y sin marca duplicada: logo y título viven en la ventana), `ChatTreeList` (árbol de chats: drag & drop, menú contextual, búsqueda; la fila activa sólo se resalta en la pantalla del chat), `ShellUi` (atajos Ctrl+B/N/K) |
-| `app.core` | Tipos compartidos: `UiState.kt` (`Screen`, `UiMessage`, `UiToolCall`, `UiProgress`), `ChatTree.kt` (`ChatNode`, `ChatRow`, `ChatTree`), `ModelKinds.kt` (`ModelCatalogKind` y qué repos/modelos son de voz) |
+| `app.core` | Tipos compartidos: `UiState.kt` (`Screen`, `UiMessage`, `UiToolCall`, `UiProgress`), `ChatTree.kt` (`ChatNode`, `ChatRow`, `ChatTree`), `ChatSearch.kt` (`ChatSearchHit`, plegado con mapa de índices, tokens, snippets), `ModelKinds.kt` (`ModelCatalogKind` y qué repos/modelos son de voz) |
 | `app.ui` | Render de contenido: `Markdown.kt` (parser + `MarkdownText`), `CodeBlock.kt` (resaltado, copiar, guardar), `MathRender.kt` (F5: TeX → imagen con JLaTeXMath), `Scrollbar.kt` (scrollbar con el color del tema y control por teclado) |
 | `app/chat` | La pantalla de chat: `ChatViewModel` + áreas, `ChatCommands`, `ChatMessages`, `ChatPane` (cabecera, mensajes centrados, estado vacío), `ModelSelector` (cambio rápido de modelo), `MessageBubble`, `ToolCallCard`, `ComposerBar`, `ChatScrollbarAdapter`, `LoadingPane`, `ChatTools` (F7), `ChatVoice` + `VoiceBar` (V1), `ChatVoiceModels` (V2) |
 | `app.screens` | `ModelsScreen` (catálogos de texto y de voz), `ApisScreen`, `SettingsPane`, `SettingsComponents`, `ToolsSettings` (F7), `VoiceSettings` (V1), `VoiceModePane` + `GatitoAvatar` (P7) |
@@ -778,7 +778,8 @@ sobre el ViewModel** (Kotlin no tiene `partial class`):
 | Archivo | Área | Contenido |
 |---------|------|-----------|
 | `ChatViewModel.kt` | núcleo | Estado, tema y perfiles de color, flujo del chat (envío, cola, cancelación, regeneración, edición) |
-| `ChatLibrary.kt` | biblioteca | Árbol de chats y carpetas (crear, renombrar, mover, borrar) y persistencia en `config/chats.json` |
+| `ChatLibrary.kt` | biblioteca | Árbol de chats y carpetas (crear, renombrar, mover, borrar) y persistencia en `config/chats.json`; selección y apertura de resultados del buscador |
+| `ChatTitle.kt` | títulos | Heurístico por palabra sin Markdown, saneado del título del LLM, prompt acotado y disparo tras la primera respuesta (timeout 20 s, 2 intentos) |
 | `ChatEngine.kt` | motor | Arranque en segundo plano, reinicio del gateway, documentación por motor |
 | `ChatCatalog.kt` | catálogo | Modelos GGUF (descarga, búsqueda en Hugging Face, activación) y APIs remotas (alta, prueba de conexión) |
 | `ChatCommands.kt` | comandos | Comandos de barra (`/help`, `/model`, `/thinking`, `/power`, `/tools`, `/permitir-*`, `/revocar-*`, `/permisos`), registro de uso y ayuda generada del catálogo |
@@ -943,9 +944,34 @@ Archivo: `<app-home>/config/app-config.json`
 
 El árbol de chats vive aparte, en `<app-home>/config/chats.json` (esquema recursivo
 `StoredNode`: carpetas con hijos y chats con mensajes; las tarjetas de herramientas se guardan en
-`StoredMessage.toolCards`, los adjuntos en `StoredMessage.attachments` y los permisos concedidos
-en `StoredNode.grantedCats`). Los chats guardados antes de estas features se siguen leyendo: los
-campos ausentes toman su valor por defecto (sin tarjetas, sin adjuntos, sin permisos).
+`StoredMessage.toolCards`, los adjuntos en `StoredMessage.attachments`, los permisos concedidos
+en `StoredNode.grantedCats` y el estado del nombre automático en `StoredNode.autoName`). Los
+chats guardados antes de estas features se siguen leyendo: los campos ausentes toman su valor por
+defecto (sin tarjetas, sin adjuntos, sin permisos; `autoName` se infiere del nombre).
+
+### Títulos automáticos
+
+`ChatTitle.kt` separa dos caminos. El **heurístico** corre siempre al persistir: toma el primer
+mensaje del usuario, quita encabezados/viñetas/citas/backticks, se queda con la primera frase y
+recorta a ≤ 48 caracteres y ≤ 8 palabras en un espacio (elipsis sólo si se truncó). El **LLM**
+corre una vez por chat, después de la primera respuesta exitosa y sólo si `autoName` sigue
+activo: pide 3-6 palabras con un prompt acotado a ~1200 caracteres, con `withTimeoutOrNull(20 s)`
+y máximo 2 intentos por sesión. Al volver revalida que el nodo exista, conserve `autoName` y no
+haya cambiado de nombre; aplicar un título fija `autoName = false`. Los errores son silenciosos
+porque el heurístico ya dejó un nombre legible. "Regenerar título" reutiliza el mismo camino sin
+las condiciones de "primera respuesta".
+
+### Búsqueda de chats
+
+`ChatTree.searchHits()` recorre el árbol con el camino de carpetas y devuelve `ChatSearchHit`.
+La consulta se pliega (minúsculas + sin tildes) con un mapa carácter plegado → índice original,
+de modo que el resaltado cae bien con acentos. Todos los términos deben aparecer (AND) en
+nombre + carpetas ancestras + mensajes, como prefijo de palabra. El ranking es: nombre exacto
+1000, prefijo 600, nombre contiene 400, carpeta 200, contenido `50 + 10·hits` (tope 5); el
+desempate usa el largo y el nombre plegado. El snippet toma ±40 caracteres del primer match
+(prefiere un mensaje del usuario) o `En <carpeta>` si sólo coincidió la carpeta. El índice por
+chat se cachea y se invalida por nombre, camino de carpetas o identidad de la lista de mensajes,
+así tipear no renormaliza todo el historial en cada tecla.
 
 ---
 
@@ -989,9 +1015,9 @@ falta un motor externo (whisper.cpp, motor de voz del sistema).
 | `app/Main.kt` | Entry point, ventana (recuerda tamaño y posición), tema, atajos de teclado |
 | `app/theme/Theme.kt` | Esquema de colores completo a partir del acento, tipografía y formas |
 | `app/shell/AppShell.kt` | Layout raíz: barra lateral + pantalla activa + banners de error y progreso |
-| `app/shell/Sidebar.kt` | Barra lateral única (264/60 dp): nuevo chat, buscador, chats, navegación; el pie con el modelo ya no se muestra expandida (sólo el punto de estado al colapsar) |
-| `app/shell/ChatTreeList.kt` | Árbol de chats/carpetas (drag & drop, click derecho o "…", búsqueda plana); la fila activa se resalta sólo en la pantalla del chat. Durante el arrastre: fantasma con ícono, destino pintado (dentro/después/inválido), línea de inserción, ayuda al pie y auto-expansión de carpetas cerradas |
-| `app/chat/ChatPane.kt` | UI del chat: cabecera (título, modo General/Docs, menú ⋮), mensajes (columna de 860 dp centrada), redactor y línea de estado |
+| `app/shell/Sidebar.kt` | Barra lateral única (264/60 dp): nuevo chat, buscador (Ctrl+K; `Enter` abre, `↑↓` mueven, `Esc` limpia), chats, navegación; el pie con el modelo ya no se muestra expandida (sólo el punto de estado al colapsar) |
+| `app/shell/ChatTreeList.kt` | Árbol de chats/carpetas (drag & drop, click derecho o "…"); la fila activa se resalta sólo en la pantalla del chat. En la búsqueda: filas planas de dos líneas con ranking, snippet y coincidencia resaltada, selección visible y "Sin resultados". Durante el arrastre: fantasma con ícono, destino pintado (dentro/después/inválido), línea de inserción, ayuda al pie y auto-expansión de carpetas cerradas |
+| `app/chat/ChatPane.kt` | UI del chat: cabecera (título con tooltip, modo General/Docs, menú ⋮ con "Regenerar título"), mensajes (columna de 860 dp centrada), redactor y línea de estado |
 | `app/chat/ModelSelector.kt` | Selector de modelo de la franja inferior del redactor: etiqueta del motor activo y menú con modelos locales descargados + APIs guardadas (activo, insignia de visión); sin opciones lleva a Modelos |
 | `app/chat/MessageBubble.kt` | Mensaje: burbuja del usuario, respuesta de la IA a todo el ancho, acciones al pasar el mouse |
 | `app/chat/ToolCallCard.kt` | Tarjeta de herramienta: nombre, argumentos, estado y resultado |

@@ -10,7 +10,7 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -45,6 +45,10 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import app.chat.ChatViewModel
 import app.chat.deleteNode
@@ -55,11 +59,15 @@ import app.chat.nodeIsFolder
 import app.chat.nodeName
 import app.chat.openChat
 import app.chat.puedeSoltarEn
+import app.chat.regenerarTitulo
 import app.chat.renameNode
+import app.chat.setChatQuery
 import app.chat.subtreeCounts
 import app.chat.toggleFolder
+import app.chat.visibleChatHits
 import app.chat.visibleChatRows
 import app.core.ChatRow
+import app.core.ChatSearchHit
 import app.core.Screen
 import app.ui.ThemedVerticalScrollbar
 import kotlinx.coroutines.delay
@@ -73,8 +81,14 @@ import kotlinx.coroutines.delay
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 internal fun ChatTreeList(vm: ChatViewModel, modifier: Modifier = Modifier) {
-    val rows = vm.visibleChatRows()
     val buscando = vm.chatQuery.isNotBlank()
+    // chatRows cambia al renombrar o titular: invalida los resultados en vivo.
+    val versionFilas = vm.chatRows
+    val hits = remember(vm.chatQuery, versionFilas, vm.activeChatId) {
+        if (buscando) vm.visibleChatHits() else emptyList()
+    }
+    val rows = if (buscando) hits.map { it.row } else vm.visibleChatRows()
+    val hitPorId = remember(hits) { hits.associateBy { it.row.id } }
     /** Menú de click derecho: sobre qué fila (null = sobre el fondo vacío). */
     var menuRowId by remember { mutableStateOf<String?>(null) }
     var menuOnEmpty by remember { mutableStateOf(false) }
@@ -146,11 +160,18 @@ internal fun ChatTreeList(vm: ChatViewModel, modifier: Modifier = Modifier) {
 
         if (rows.isEmpty()) {
             Text(
-                if (buscando) "Ningún chat coincide con \"${vm.chatQuery.trim()}\"." else "Todavía no hay chats.",
+                if (buscando) "Sin resultados para «${vm.chatQuery.trim()}»" else "Todavía no hay chats.",
                 Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+
+        // La selección del teclado (↑/↓) siempre queda a la vista.
+        LaunchedEffect(vm.searchSel, vm.chatQuery, rows.size) {
+            if (buscando && rows.isNotEmpty()) {
+                listState.animateScrollToItem(vm.searchSel.coerceIn(0, rows.lastIndex))
+            }
         }
         LazyColumn(
             state = listState,
@@ -158,17 +179,26 @@ internal fun ChatTreeList(vm: ChatViewModel, modifier: Modifier = Modifier) {
             contentPadding = PaddingValues(start = 8.dp, end = 10.dp, bottom = 8.dp),
             verticalArrangement = Arrangement.spacedBy(1.dp),
         ) {
-            items(rows, key = { it.id }) { row ->
+            itemsIndexed(rows, key = { _, row -> row.id }) { index, row ->
                 ChatRowItem(
                     vm = vm,
                     row = row,
+                    hit = hitPorId[row.id],
+                    seleccionada = buscando && index == vm.searchSel,
                     isDragging = draggedId == row.id,
                     // Qué pasaría al soltar sobre esta fila (sólo con arrastre).
                     destino = if (hoverId == row.id) modoDestino else ModoDestino.NINGUNO,
                     // En la búsqueda no se arrastra: las filas no reflejan el árbol.
                     draggable = !buscando,
                     onClick = {
-                        if (row.isFolder) vm.toggleFolder(row.id) else vm.openChat(row.id)
+                        if (buscando) {
+                            vm.setChatQuery("")
+                            vm.openChat(row.id)
+                        } else if (row.isFolder) {
+                            vm.toggleFolder(row.id)
+                        } else {
+                            vm.openChat(row.id)
+                        }
                     },
                     onContextMenu = { posRoot -> openMenu(row.id, posRoot - boxOrigin) },
                     onBounds = { rect -> rowBounds[row.id] = rect },
@@ -309,6 +339,10 @@ internal fun ChatTreeList(vm: ChatViewModel, modifier: Modifier = Modifier) {
 
                 menuRow != null -> {
                     DropdownMenuItem(
+                        text = { Text("Regenerar título") },
+                        onClick = { menuRowId = null; vm.regenerarTitulo(menuRow.id) },
+                    )
+                    DropdownMenuItem(
                         text = { Text("Renombrar") },
                         onClick = { renameText = vm.nodeName(menuRow.id); renameId = menuRow.id; menuRowId = null },
                     )
@@ -378,6 +412,17 @@ internal fun ChatTreeList(vm: ChatViewModel, modifier: Modifier = Modifier) {
     }
 }
 
+/** Texto con los rangos coincidentes resaltados (búsqueda de chats, P9). */
+private fun resaltar(texto: String, rangos: List<IntRange>, color: Color): AnnotatedString =
+    buildAnnotatedString {
+        append(texto)
+        rangos.forEach { r ->
+            val ini = r.first.coerceIn(0, texto.length)
+            val fin = (r.last + 1).coerceIn(ini, texto.length)
+            if (fin > ini) addStyle(SpanStyle(color = color, fontWeight = FontWeight.SemiBold), ini, fin)
+        }
+    }
+
 /** Qué pasaría al soltar el nodo arrastrado sobre una fila. */
 private enum class ModoDestino { NINGUNO, DENTRO, DESPUES, INVALIDO }
 
@@ -387,6 +432,8 @@ private enum class ModoDestino { NINGUNO, DENTRO, DESPUES, INVALIDO }
 private fun ChatRowItem(
     vm: ChatViewModel,
     row: ChatRow,
+    hit: ChatSearchHit?,
+    seleccionada: Boolean,
     isDragging: Boolean,
     destino: ModoDestino,
     draggable: Boolean,
@@ -410,6 +457,7 @@ private fun ChatRowItem(
     val bg = when {
         destino == ModoDestino.DENTRO -> cs.primaryContainer
         destino == ModoDestino.INVALIDO -> cs.errorContainer
+        seleccionada -> cs.primaryContainer
         activo -> cs.secondaryContainer
         hovered -> cs.surfaceContainerHigh
         else -> Color.Transparent
@@ -417,6 +465,7 @@ private fun ChatRowItem(
     val fg = when {
         destino == ModoDestino.DENTRO -> cs.onPrimaryContainer
         destino == ModoDestino.INVALIDO -> cs.onErrorContainer
+        seleccionada -> cs.onPrimaryContainer
         activo -> cs.onSecondaryContainer
         else -> cs.onSurface
     }
@@ -432,7 +481,7 @@ private fun ChatRowItem(
     Box(
         Modifier
             .fillMaxWidth()
-            .height(34.dp)
+            .height(if (hit != null) 48.dp else 34.dp)
             .onGloballyPositioned { coords ->
                 val r = coords.boundsInRoot()
                 origin = r.topLeft
@@ -488,20 +537,37 @@ private fun ChatRowItem(
                 tint = when {
                     destino == ModoDestino.DENTRO -> cs.onPrimaryContainer
                     destino == ModoDestino.INVALIDO -> cs.onErrorContainer
+                    seleccionada -> cs.onPrimaryContainer
                     activo -> cs.onSecondaryContainer
                     else -> cs.onSurfaceVariant
                 },
             )
             Spacer(Modifier.width(10.dp))
-            Text(
-                row.name,
-                Modifier.weight(1f),
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = if (activo) androidx.compose.ui.text.font.FontWeight.Medium else null,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                color = fg,
-            )
+            Column(Modifier.weight(1f)) {
+                Atajo(row.name, null) {
+                    Text(
+                        resaltar(row.name, hit?.nameRanges.orEmpty(), if (seleccionada) cs.onPrimaryContainer else cs.primary),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = if (activo) FontWeight.Medium else null,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        color = fg,
+                    )
+                }
+                hit?.snippet?.let { texto ->
+                    Text(
+                        resaltar(
+                            texto,
+                            hit.snippetRanges,
+                            if (seleccionada) cs.onPrimaryContainer else cs.onSurfaceVariant,
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        color = if (seleccionada) cs.onPrimaryContainer else cs.onSurfaceVariant,
+                    )
+                }
+            }
             // Acciones al pasar el mouse: el mismo menú que el click derecho.
             if (hovered || activo) {
                 IconButton(

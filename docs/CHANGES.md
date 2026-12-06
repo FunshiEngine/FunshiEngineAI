@@ -1,5 +1,28 @@
 # Registro de Cambios - FunshiEngineAI
 
+## v0.21.7 (2026-12-06) — Títulos inteligentes y búsqueda de chats
+
+### ✨ Nuevas Características
+- **Títulos legibles para chats nuevos**: el nombre sale del primer mensaje, limpio de Markdown
+  (encabezados, viñetas, citas, backticks), cortado en límite de palabra (≤ 48 caracteres y ≤ 8
+  palabras) con `…` sólo si se recortó. El nombre completo se ve en un tooltip.
+- **Título por LLM una sola vez**: al terminar la primera respuesta, el modelo propone un título
+  de 3 a 6 palabras en el idioma del usuario (20 s de timeout, 2 intentos, errores silenciosos).
+  Si falla, queda el heurístico. Renombrar a mano o titular fija `autoName = false` y no se
+  vuelve a tocar.
+- **Búsqueda tokenizada** (Ctrl+K): todos los términos (AND) sobre nombre, carpetas ancestras y
+  mensajes, con prefijo de palabra, ranking y snippets de ±40 caracteres. Los resultados se
+  muestran en dos líneas con la coincidencia resaltada y `Enter`/`↑↓`/`Esc` funcionan desde el
+  buscador. Sin coincidencias se lee **"Sin resultados para «…»"**.
+- Acción **"Regenerar título"** en el menú de la barra lateral y en el ⋮ del chat.
+
+### 🔧 Cambios
+- `chats.json` guarda `autoName` por chat; los archivos viejos lo infieren (nombre por defecto =
+  automático, nombre propio = manual). No se toca `CURRENT_CONFIG_VERSION`.
+- El índice de búsqueda se cachea por chat y se invalida por nombre, carpetas o identidad de la
+  lista de mensajes: tipear en un árbol grande no renormaliza todo en cada tecla.
+- 599 tests verdes (17 nuevos de títulos, persistencia y búsqueda).
+
 ## v0.21.6 (2026-12-06) — Cambio rápido de modelo y redactor más limpio
 
 ### ✨ Nuevas Características

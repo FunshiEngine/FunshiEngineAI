@@ -282,6 +282,11 @@ class ChatViewModel {
     /** Texto del buscador de chats de la barra lateral ("" = árbol normal). */
     var chatQuery by mutableStateOf("")
         internal set
+    /** Resultado seleccionado del buscador (↑/↓ y Enter abren éste). */
+    var searchSel by mutableStateOf(0)
+        internal set
+    /** Intentos de título por LLM hechos por chat (máx. 2 por sesión). */
+    internal val titleAttempts = HashMap<String, Int>()
     /** Modo del chat: "GENERAL" (libre) u "DOCS" (RAG sobre documentación). */
     var chatMode by mutableStateOf(config.llm.chatMode)
         internal set
@@ -544,6 +549,8 @@ class ChatViewModel {
         val hayImagenes = imgsTurno.isNotEmpty() || history.any { it.images.isNotEmpty() }
         // Quién ve las imágenes: el motor, la API de visión o nadie (se quitan).
         val vision = if (hayImagenes) destinoVision() else null
+        // Sólo una respuesta útil habilita el título por LLM (P9).
+        var respuestaOk = false
         chatJob = scope.launch {
             try {
                 val useDocs = chatMode == "DOCS"
@@ -642,6 +649,7 @@ class ChatViewModel {
                         pending.deferred.complete("")
                     }
                 }
+                respuestaOk = answer.text.isNotBlank()
             } catch (e: CancellationException) {
                 // Si se cancela la generación, la voz no queda esperando.
                 voiceAnswer?.let { pending ->
@@ -658,6 +666,8 @@ class ChatViewModel {
                 // Sólo persiste si seguimos en el mismo chat; si no, el historial
                 // ajeno ya quedó guardado por quien lo cambió/borró.
                 if (activeChatId == originChatId) persistActiveChat()
+                // Título por LLM una sola vez (si el nombre sigue automático).
+                quizasGenerarTitulo(originChatId, respuestaOk)
                 // Si el usuario escribió mientras respondíamos, todo lo encolado
                 // se envía ahora como UN solo mensaje (uno debajo del otro).
                 flushSendQueue()

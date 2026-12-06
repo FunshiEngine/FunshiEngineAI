@@ -79,6 +79,11 @@ data class StoredNode(
     val children: List<StoredNode> = emptyList(),
     /** Sólo chats: categorías de herramientas concedidas (FILES, WEB…). */
     val grantedCats: List<String> = emptyList(),
+    /**
+     * Sólo chats: true mientras el nombre siga siendo automático (heurístico o
+     * por LLM). null en archivos viejos = se infiere al cargar.
+     */
+    val autoName: Boolean? = null,
 )
 
 /**

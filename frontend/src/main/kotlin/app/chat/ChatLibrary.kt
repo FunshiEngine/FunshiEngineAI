@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.core.ChatNode
 import app.core.ChatRow
+import app.core.ChatSearchHit
 import app.core.ChatTree
 import app.core.Screen
 import app.core.UiDocsFile
@@ -67,11 +68,12 @@ internal fun ChatViewModel.persistActiveChat() {
         .filter { (it.text.isNotBlank() || it.images.isNotEmpty()) && it.text != "…" }
         .map { ChatMessages.toStored(it) }
     // El nombre sigue derivándose del primer mensaje sólo si el usuario
-    // nunca lo renombró a mano.
+    // nunca lo renombró a mano. El LLM puede refinarlo después (ChatTitle).
     if (chat.autoName) {
         stored.firstOrNull { it.role == "user" }
-            ?.text?.lineSequence()?.firstOrNull()?.take(40)?.ifBlank { null }
-            ?.let { chat.name = it }
+            ?.text
+            ?.let(::tituloHeuristico)
+            ?.let { if (it != "Chat nuevo") chat.name = it }
     }
     chat.messages = stored
     persistTree()
@@ -167,6 +169,10 @@ internal fun ChatViewModel.nodeIsFolder(id: String): Boolean = tree.isFolder(id)
 
 internal fun ChatViewModel.nodeName(id: String): String = tree.nameOf(id)
 
+/** ¿El nombre del chat [id] sigue siendo automático (heurístico o por LLM)? */
+internal fun ChatViewModel.chatAutoName(id: String = activeChatId): Boolean =
+    (tree.nodeOf(id) as? ChatNode.Chat)?.autoName == true
+
 /**
  * Borra el subárbol [id]. Si el chat activo estaba ahí, salta a otro.
  * Mientras la IA responde SÓLO se corta la generación si el subárbol
@@ -221,11 +227,31 @@ internal fun ChatViewModel.changeChatMode(mode: String) {
 /** Filtra los chats de la barra lateral (vacío = árbol normal). */
 internal fun ChatViewModel.setChatQuery(q: String) {
     chatQuery = q
+    searchSel = 0
 }
+
+/** Coincidencias del buscador con ranking y contexto (vacío = no se busca). */
+internal fun ChatViewModel.visibleChatHits(): List<ChatSearchHit> =
+    if (chatQuery.isBlank()) emptyList() else tree.searchHits(chatQuery, activeChatId)
 
 /** Filas a mostrar: el árbol, o los resultados de la búsqueda. */
 internal fun ChatViewModel.visibleChatRows(): List<ChatRow> =
-    if (chatQuery.isBlank()) chatRows else tree.search(chatQuery, activeChatId)
+    if (chatQuery.isBlank()) chatRows else visibleChatHits().map { it.row }
+
+/** Mueve la selección del buscador (↑/↓), con vuelta circular. */
+internal fun ChatViewModel.moverSeleccionBusqueda(delta: Int) {
+    val n = visibleChatHits().size
+    if (n == 0) return
+    searchSel = Math.floorMod(searchSel + delta, n)
+}
+
+/** Enter en el buscador: abre el resultado seleccionado y limpia la consulta. */
+internal fun ChatViewModel.abrirSeleccionBusqueda() {
+    val hit = visibleChatHits().getOrNull(searchSel) ?: return
+    chatQuery = ""
+    searchSel = 0
+    openChat(hit.row.id)
+}
 
 /** Abre un chat desde cualquier pantalla (vuelve a la del chat). */
 internal fun ChatViewModel.openChat(id: String) {

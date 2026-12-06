@@ -42,6 +42,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import app.chat.ChatViewModel
+import app.chat.abrirSeleccionBusqueda
+import app.chat.moverSeleccionBusqueda
 import app.chat.newChatAndShow
 import app.chat.newFolder
 import app.chat.setChatQuery
@@ -252,9 +254,22 @@ private fun Buscador(vm: ChatViewModel, focus: FocusRequester, modifier: Modifie
                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = cs.onSurface),
                 cursorBrush = SolidColor(cs.primary),
                 modifier = Modifier.fillMaxWidth().focusRequester(focus).onPreviewKeyEvent { e ->
-                    if (e.type == KeyEventType.KeyDown && e.key == Key.Escape && vm.chatQuery.isNotEmpty()) {
-                        vm.setChatQuery(""); true
-                    } else false
+                    if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    when {
+                        e.key == Key.Escape && vm.chatQuery.isNotEmpty() -> {
+                            vm.setChatQuery(""); true
+                        }
+                        e.key == Key.DirectionDown && vm.chatQuery.isNotBlank() -> {
+                            vm.moverSeleccionBusqueda(1); true
+                        }
+                        e.key == Key.DirectionUp && vm.chatQuery.isNotBlank() -> {
+                            vm.moverSeleccionBusqueda(-1); true
+                        }
+                        e.key == Key.Enter && vm.chatQuery.isNotBlank() -> {
+                            vm.abrirSeleccionBusqueda(); true
+                        }
+                        else -> false
+                    }
                 },
             )
         }
