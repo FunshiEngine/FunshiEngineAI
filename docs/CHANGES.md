@@ -1,5 +1,19 @@
 # Registro de Cambios - FunshiEngineAI
 
+## v0.21.5 (2026-12-06) — Sugerencias de comandos en el redactor
+
+### ✨ Nuevas Características
+- Al escribir **`/…` en el redactor** aparece una **lista acotada de comandos** filtrada por las
+  letras tipeadas. Con sólo `/` se sugieren los **5 más usados**; sin historial, los 5 primeros
+  alfabéticos. Tras el primer uso, el orden va de más a menos usado.
+- **Teclado completo**: `↑↓` mueve la selección, `Tab`/`Enter` completan, `Esc` cierra; con el
+  comando exacto escrito, `Enter` lo ejecuta. El clic y el hover también eligen.
+- El `/help` ahora **se genera del catálogo** de comandos (una sola fuente de verdad).
+- El uso de comandos se persiste en la config (`ui.commandUsage`, esquema **v11**).
+
+### 🔧 Cambios
+- 580 tests verdes (6 nuevos de sugerencias).
+
 ## v0.21.4 (2026-12-06) — Barra lateral y citas más limpias
 
 ### 🔧 Cambios

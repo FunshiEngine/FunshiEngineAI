@@ -39,14 +39,14 @@ class ConfigMigrationTest {
     )
 
     @Test
-    fun `la version actual es la 8`() {
-        assertEquals(10, LlmConfig.CURRENT_CONFIG_VERSION)
+    fun `la version actual es la 11`() {
+        assertEquals(11, LlmConfig.CURRENT_CONFIG_VERSION)
     }
 
     @Test
-    fun `una config v3 se migra a la 8`() {
+    fun `una config v3 se migra a la actual`() {
         val migrada = configV3().migrated()
-        assertEquals(10, migrada.llm.configVersion)
+        assertEquals(11, migrada.llm.configVersion)
     }
 
     @Test

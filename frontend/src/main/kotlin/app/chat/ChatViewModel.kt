@@ -273,6 +273,9 @@ class ChatViewModel {
     /** Barra lateral colapsada a sólo iconos (P3, se recuerda). */
     var sidebarCollapsed by mutableStateOf(config.ui.sidebarCollapsed)
         internal set
+    /** Veces que se ejecutó cada comando (orden de las sugerencias del redactor). */
+    var commandUsage by mutableStateOf(config.ui.commandUsage)
+        internal set
     /** Imágenes adjuntas al mensaje que se está escribiendo (P4, rutas relativas). */
     var adjuntos by mutableStateOf(listOf<String>())
         internal set

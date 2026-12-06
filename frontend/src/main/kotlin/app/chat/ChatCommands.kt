@@ -23,6 +23,8 @@ internal fun ChatViewModel.handleCommand(raw: String) {
     val parts = raw.removePrefix("/").split(Regex("\\s+"))
     val cmd = parts.firstOrNull().orEmpty().lowercase()
     val arg = parts.getOrNull(1)?.lowercase().orEmpty()
+    // Sólo los comandos conocidos alimentan el orden de las sugerencias.
+    if (CHAT_COMMANDS.any { it.name == cmd }) recordCommandUse(cmd)
     val reply = when (cmd) {
         "help" -> cmdHelp()
         "model" -> cmdModel(arg)
@@ -57,30 +59,19 @@ internal fun ChatViewModel.handleCommand(raw: String) {
 }
 
 /** /help — lista de comandos disponibles y qué hace cada uno. */
-internal fun ChatViewModel.cmdHelp(): String = """
-    Comandos disponibles (se ejecutan al instante, sin tocar el modelo):
+internal fun ChatViewModel.cmdHelp(): String = buildString {
+    append("Comandos disponibles (se ejecutan al instante, sin tocar el modelo):\n\n")
+    CHAT_COMMANDS.forEach { c -> append("· `${c.uso()}` — ${c.help}\n") }
+    append("\nMientras el modelo responde podés seguir escribiendo: los mensajes\n")
+    append("se encolan y se envían juntos, uno debajo del otro, al terminar.")
+}
 
-    · `/help` — muestra esta ayuda.
-    · `/model` — lista los modelos del servicio activo.
-    · `/model <id>` — cambia el modelo activo al indicado.
-    · `/thinking [off|low|medium|high]` — nivel de razonamiento del modelo.
-    · `/power [low|medium|high]` — potencia de la respuesta (tokens de salida).
-    · `/tools` — lista las herramientas que el modelo puede usar.
-    · `/mcp` — estado de los servidores MCP declarados.
-    · `/voz` — arranca el chat por voz (escuchar → responder → hablar).
-    · `/dictar` — dicta un mensaje al redactor (no lo envía solo).
-    · `/voz-off` — corta el chat por voz o el dictado en curso.
-    · `/permisos` — estado de los permisos de herramientas de este chat.
-    · `/permitir-archivos` — concede permiso FILES en este chat.
-    · `/permitir-web` — concede permiso WEB en este chat.
-    · `/permitir-mcp` — concede permiso MCP en este chat.
-    · `/revocar-archivos` — quita el permiso FILES de este chat.
-    · `/revocar-web` — quita el permiso WEB de este chat.
-    · `/revocar-mcp` — quita el permiso MCP de este chat.
-
-    Mientras el modelo responde podés seguir escribiendo: los mensajes
-    se encolan y se envían juntos, uno debajo del otro, al terminar.
-""".trimIndent()
+/** Suma un uso del comando (ordena las sugerencias) y lo persiste. */
+internal fun ChatViewModel.recordCommandUse(nombre: String) {
+    val usos = commandUsage + (nombre to (commandUsage[nombre] ?: 0) + 1)
+    commandUsage = usos
+    config = config.copy(ui = config.ui.copy(commandUsage = usos)).save()
+}
 
 /** /model — lista modelos del servicio activo (o cambia con `/model <id>`). */
 internal fun ChatViewModel.cmdModel(arg: String): String {

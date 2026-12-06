@@ -251,8 +251,12 @@ data class LlmConfig(
          *    proveedor, con referencias `{env:}` / `{file:}`).
          * v9: visión (P4): se agregan al catálogo guardado los modelos con
          *    `mmproj` (Qwen3-VL) que no estén; nada más cambia.
+         * v10: fragmentos más grandes (1600/200) y documentación oficial de
+         *    FunshiEngine como fuente por defecto.
+         * v11: `ui.commandUsage` (contador de comandos para ordenar las
+         *    sugerencias del redactor) entra vacío.
          */
-        const val CURRENT_CONFIG_VERSION = 10
+        const val CURRENT_CONFIG_VERSION = 11
 
         /**
          * Catálogo inicial: el Phi-4-mini (el por defecto) + dos

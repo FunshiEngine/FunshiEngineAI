@@ -128,6 +128,11 @@ data class UiPrefs(
     val windowX: Int = -1,
     val windowY: Int = -1,
     val windowMaximized: Boolean = false,
+    /**
+     * Veces que se ejecutó cada comando `/…`: ordena las sugerencias del
+     * redactor (las más usadas primero; sin datos, alfabético).
+     */
+    val commandUsage: Map<String, Int> = emptyMap(),
 )
 
 @Serializable
@@ -217,6 +222,8 @@ Reglas:
      * v5 → v6: los modelos de texto pasan a `models/texto` (dejan de compartir
      * carpeta con los de voz, que viven en `models/voz`). Esta **sí** mueve
      * archivos: por eso [migrate] los mueve antes de guardar la config.
+     * v10 → v11: `ui.commandUsage` (contador de comandos del redactor) entra
+     * vacío: las sugerencias arrancan en orden alfabético hasta que se usen.
      * v7 → v8: las claves de API salen de la config (`llm.apiKey`, cada
      * `llm.apiPresets[].apiKey`, `voice.stt.apiKey`, `voice.tts.apiKey`) a
      * `config/credentials.json`, una por proveedor ([clavesAMigrar]).
@@ -296,6 +303,9 @@ Reglas:
             if (r.githubSources.isEmpty()) r = r.copy(githubSources = DOCS_FUNSHIENGINE)
             if (r.chunkSize == 1200 && r.chunkOverlap == 150) r = r.copy(chunkSize = 1600, chunkOverlap = 200)
         }
+        // v11: `ui.commandUsage` es nuevo y entra vacío (default del campo):
+        // no hay nada que mover ni reseedear, las sugerencias arrancan
+        // alfabéticas hasta que el usuario use comandos.
         l = l.copy(configVersion = LlmConfig.CURRENT_CONFIG_VERSION)
         return copy(llm = l, voice = v, rag = r)
     }
