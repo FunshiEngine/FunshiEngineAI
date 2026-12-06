@@ -254,6 +254,22 @@ internal fun ChatViewModel.startVoiceMode() {
     vozSubtituloGatito = ""
     val lector = LectorEnVoz(tts, JdkAudioPlayback())
     vozLector = lector
+    vozNivelJob = scope.launch {
+        while (isActive && vozModoActivo) {
+            val crudo = when (vozFase) {
+                VozFase.ESCUCHANDO -> session.nivel()
+                VozFase.HABLANDO -> lector.nivel()
+                else -> -1f
+            }
+            if (crudo >= 0f) {
+                val objetivo = (crudo * NIVEL_AMPLIFICACION).coerceIn(0f, 1f)
+                vozNivel = vozNivel * 0.65f + objetivo * 0.35f
+            } else {
+                vozNivel *= 0.8f
+            }
+            delay(NIVEL_POLL_MS)
+        }
+    }
     voiceJob = scope.launch {
         try {
             while (vozModoActivo && isActive) {
@@ -299,6 +315,8 @@ internal fun ChatViewModel.startVoiceMode() {
             voiceError = friendly(e)
             vozFase = VozFase.ERROR
         } finally {
+            vozNivelJob?.cancel()
+            vozNivelJob = null
             voiceListening = false
             voiceSpeaking = false
             vozNivel = 0f
@@ -314,6 +332,8 @@ internal fun ChatViewModel.startVoiceMode() {
 /** Cierra el modo voz y libera micrófono y altavoz. */
 internal fun ChatViewModel.stopVoiceMode() {
     vozModoActivo = false
+    vozNivelJob?.cancel()
+    vozNivelJob = null
     vozLecturaJob?.cancel()
     vozLecturaJob = null
     vozLector?.detener()
@@ -361,6 +381,12 @@ private const val MODO_VOZ_MINIMA_MS = 300L
 
 /** Tope de un turno de voz en el modo voz (ms). */
 private const val MODO_TOPE_MS = 20_000L
+
+/** Sondeo del nivel de audio para el avatar (ms). */
+private const val NIVEL_POLL_MS = 33L
+
+/** El RMS de voz normal ronda 0.02-0.2: se amplifica para el avatar. */
+private const val NIVEL_AMPLIFICACION = 6f
 
 /**
  * Respuesta que el chat por voz está esperando.

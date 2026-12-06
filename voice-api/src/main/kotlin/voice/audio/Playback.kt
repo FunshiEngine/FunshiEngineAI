@@ -29,9 +29,13 @@ interface AudioPlayback {
  * extra): el clip es PCM 16 bits mono, así que la línea de salida se abre
  * con ese mismo formato.
  */
-class JdkAudioPlayback : AudioPlayback {
+class JdkAudioPlayback : AudioPlayback, AudioLevelSource {
 
     private var line: SourceDataLine? = null
+    @Volatile
+    private var nivelActual = 0f
+
+    override fun nivel(): Float = nivelActual
 
     override suspend fun play(clip: AudioClip) = withContext(Dispatchers.IO) {
         if (clip.isEmpty) return@withContext
@@ -45,6 +49,8 @@ class JdkAudioPlayback : AudioPlayback {
                 cause = e,
             )
         }
+        // Bloques de ~64 ms: el nivel del avatar se actualiza mientras suena.
+        val bloque = (clip.sampleRate * 2 * 64 / 1000).coerceAtLeast(512)
         try {
             target.open(format, clip.pcm.size)
             target.start()
@@ -52,7 +58,9 @@ class JdkAudioPlayback : AudioPlayback {
             var offset = 0
             while (offset < clip.pcm.size) {
                 coroutineContext.ensureActive()
-                val written = target.write(clip.pcm, offset, clip.pcm.size - offset)
+                val fin = minOf(offset + bloque, clip.pcm.size)
+                nivelActual = SilenceDetector.rms(clip.pcm.copyOfRange(offset, fin))
+                val written = target.write(clip.pcm, offset, fin - offset)
                 if (written > 0) offset += written
             }
             target.drain()
@@ -66,6 +74,7 @@ class JdkAudioPlayback : AudioPlayback {
             )
         } finally {
             line = null
+            nivelActual = 0f
             try {
                 target.stop()
             } catch (_: Exception) {
@@ -80,6 +89,7 @@ class JdkAudioPlayback : AudioPlayback {
     }
 
     override fun stop() {
+        nivelActual = 0f
         val current = line ?: return
         try {
             current.stop()

@@ -364,6 +364,9 @@ class ChatViewModel {
     /** Lector en curso del modo (para cortar el audio, no sólo la corrutina). */
     internal var vozLector: LectorEnVoz? = null
 
+    /** Sondeo del nivel real de audio para el avatar (~30 Hz). */
+    internal var vozNivelJob: Job? = null
+
     /**
      * Respuesta que el chat por voz está esperando.
      *

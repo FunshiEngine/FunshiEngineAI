@@ -1,21 +1,13 @@
 package app.screens
 
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.outlined.ClosedCaption
 import androidx.compose.material.icons.outlined.Logout
 import androidx.compose.material.icons.outlined.RecordVoiceOver
@@ -24,13 +16,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -52,8 +41,8 @@ import kotlinx.coroutines.delay
  * Modo voz (P7): pantalla dedicada, sin chat visible.
  *
  * Al entrar arranca solo (`startVoiceMode`); al salir se liberan micrófono y
- * altavoz (`stopVoiceMode`). El gatito completo llega en F2; esta fase deja
- * la máquina de estados, los subtítulos y los controles.
+ * altavoz (`stopVoiceMode`). El gatito reacciona al audio real y el ánimo
+ * cambia con el contenido de la respuesta.
  */
 @Composable
 fun VoiceModePane(vm: ChatViewModel) {
@@ -69,7 +58,6 @@ fun VoiceModePane(vm: ChatViewModel) {
         onDispose { vm.stopVoiceMode() }
     }
     val fase = vm.vozFase
-    val escuchar = fase == VozFase.ESCUCHANDO
     Box(
         Modifier
             .fillMaxSize()
@@ -94,7 +82,7 @@ fun VoiceModePane(vm: ChatViewModel) {
             if (fase == VozFase.ERROR) {
                 PanelError(vm)
             } else {
-                Estado(vm, fase, escuchar)
+                Estado(vm, fase)
             }
             Spacer(Modifier.weight(0.5f))
             if (subtitulos) Subtitulos(vm)
@@ -132,36 +120,17 @@ private fun Cabecera(vm: ChatViewModel, subtitulos: Boolean, alternarSubtitulos:
     }
 }
 
-/** Círculo de estado con pulso; en F2 lo reemplaza el gatito. */
+/** Gatito + estado textual de la conversación. */
 @Composable
-private fun Estado(vm: ChatViewModel, fase: VozFase, escuchar: Boolean) {
+private fun Estado(vm: ChatViewModel, fase: VozFase) {
     val cs = MaterialTheme.colorScheme
-    val color = colorFase(fase)
-    val transicion = rememberInfiniteTransition(label = "latido")
-    val pulso by transicion.animateFloat(
-        initialValue = 0.92f,
-        targetValue = 1.06f,
-        animationSpec = infiniteRepeatable(tween(1400), RepeatMode.Reverse),
-        label = "escala",
+    GatitoAvatar(
+        fase = fase,
+        animo = vm.vozAnimo,
+        nivel = vm.vozNivel,
+        modifier = Modifier.size(300.dp),
     )
-    Box(contentAlignment = Alignment.Center) {
-        if (escuchar) {
-            Box(
-                Modifier
-                    .size(210.dp)
-                    .scale(pulso)
-                    .alpha(0.18f)
-                    .background(color, CircleShape),
-            )
-        }
-        Box(
-            Modifier.size(150.dp).background(color.copy(alpha = 0.16f), CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(iconoFase(fase), null, Modifier.size(56.dp), tint = color)
-        }
-    }
-    Spacer(Modifier.height(22.dp))
+    Spacer(Modifier.height(10.dp))
     Text(textoFase(fase), style = MaterialTheme.typography.headlineSmall, color = cs.onSurface)
     Spacer(Modifier.height(6.dp))
     Text(
@@ -304,26 +273,6 @@ private fun textoFase(fase: VozFase): String = when (fase) {
     VozFase.PENSANDO -> "Pensando…"
     VozFase.HABLANDO -> "Hablando…"
     VozFase.ERROR -> "Sin conexión de voz"
-}
-
-private fun iconoFase(fase: VozFase): ImageVector = when (fase) {
-    VozFase.INACTIVA -> Icons.Outlined.RecordVoiceOver
-    VozFase.ESCUCHANDO -> Icons.Filled.Mic
-    VozFase.PENSANDO -> Icons.Filled.Psychology
-    VozFase.HABLANDO -> Icons.Filled.VolumeUp
-    VozFase.ERROR -> Icons.Filled.ErrorOutline
-}
-
-@Composable
-private fun colorFase(fase: VozFase): Color {
-    val cs = MaterialTheme.colorScheme
-    return when (fase) {
-        VozFase.ESCUCHANDO -> cs.primary
-        VozFase.PENSANDO -> Color(0xFFD99A2B)
-        VozFase.HABLANDO -> Color(0xFF4CAF7D)
-        VozFase.ERROR -> cs.error
-        VozFase.INACTIVA -> cs.onSurfaceVariant
-    }
 }
 
 @Composable

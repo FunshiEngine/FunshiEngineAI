@@ -9,6 +9,7 @@ import kotlinx.coroutines.withContext
 import voice.api.AudioClip
 import voice.api.TextToSpeechGateway
 import voice.api.TtsOptions
+import voice.audio.AudioLevelSource
 import voice.audio.AudioPlayback
 import voice.tts.TextoParaVoz
 
@@ -53,6 +54,13 @@ class LectorEnVoz(
 
     /** Corta lo que esté sonando. */
     fun detener() = playback.stop()
+
+    /**
+     * Nivel del audio que está sonando (RMS 0..1), o -1 si la salida no
+     * expone amplitud (dobles de test): el avatar usa entonces su envolvente
+     * procedural.
+     */
+    fun nivel(): Float = (playback as? AudioLevelSource)?.nivel() ?: -1f
 
     companion object {
         /** Lee una sola frase (para "Probar" una voz). */

@@ -9,6 +9,7 @@ import voice.api.SpeechToTextGateway
 import voice.api.TextToSpeechGateway
 import voice.api.TtsOptions
 import voice.audio.AudioPlayback
+import voice.audio.AudioLevelSource
 import voice.audio.AudioResampler
 import voice.audio.MicrophoneCapture
 import voice.audio.SilenceDetector
@@ -157,6 +158,12 @@ class VoiceSession(
         playback.stop()
         capture.close()
     }
+
+    /**
+     * Nivel del micrófono del último tramo (RMS 0..1), o -1 si esta captura
+     * no expone amplitud (dobles de test).
+     */
+    fun nivel(): Float = (capture as? AudioLevelSource)?.nivel() ?: -1f
 
     /** Formato al que se lleva el audio antes de transcribir. */
     private fun targetFormat(): AudioFormat =
