@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Refresh
@@ -50,6 +51,7 @@ import voice.config.TtsProvider
 fun VoiceModePane(vm: ChatViewModel) {
     val cs = MaterialTheme.colorScheme
     var subtitulos by remember { mutableStateOf(true) }
+    var avisoVozLenta by remember { mutableStateOf(true) }
     val foco = remember { FocusRequester() }
     LaunchedEffect(Unit) {
         vm.startVoiceMode()
@@ -84,7 +86,7 @@ fun VoiceModePane(vm: ChatViewModel) {
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Cabecera(subtitulos) { subtitulos = !subtitulos }
-            if (vozLenta(vm)) AvisoVozLenta(vm)
+            if (avisoVozLenta && vozLenta(vm)) AvisoVozLenta(vm) { avisoVozLenta = false }
             Spacer(Modifier.weight(0.7f))
             if (fase == VozFase.ERROR) {
                 PanelError(vm)
@@ -137,7 +139,7 @@ private fun vozLenta(vm: ChatViewModel): Boolean =
         vm.config.voice.tts.sherpaVoz.startsWith("kokoro")
 
 @Composable
-private fun AvisoVozLenta(vm: ChatViewModel) {
+private fun AvisoVozLenta(vm: ChatViewModel, onCerrar: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     Surface(
         Modifier.padding(top = 12.dp).widthIn(max = 720.dp),
@@ -155,6 +157,9 @@ private fun AvisoVozLenta(vm: ChatViewModel) {
                 vm.stopVoiceMode()
                 vm.abrirCatalogo(ModelCatalogKind.SHERPA)
             }) { Text("Cambiar voz") }
+            IconButton(onClick = onCerrar, modifier = Modifier.size(28.dp)) {
+                Icon(Icons.Filled.Close, "Ocultar aviso", Modifier.size(16.dp), tint = cs.onSurfaceVariant)
+            }
         }
     }
 }

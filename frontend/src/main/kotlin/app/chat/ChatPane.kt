@@ -191,7 +191,7 @@ private val ANCHO_LECTURA = 860.dp
 
 /**
  * Cabecera del chat: título (doble clic o lápiz para renombrar), modo
- * General/Docs, chat por voz y el menú ⋮ (reindexar, permisos concedidos).
+ * General/Docs y el menú ⋮ (reindexar, permisos concedidos).
  */
 @Composable
 private fun ChatTopBar(vm: ChatViewModel) {
@@ -219,8 +219,6 @@ private fun ChatTopBar(vm: ChatViewModel) {
         Spacer(Modifier.width(12.dp))
         ChatModeToggle(vm)
         Spacer(Modifier.width(8.dp))
-        // Chat por voz (V1): escuchar → responder → hablar.
-        VoiceChatButton(vm)
         Box {
             IconButton(onClick = { menu = true }) {
                 Icon(Icons.Default.MoreVert, "Más opciones", tint = cs.onSurfaceVariant)

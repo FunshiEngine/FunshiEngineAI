@@ -89,26 +89,6 @@ internal fun VoiceBar(vm: ChatViewModel) {
     }
 }
 
-/**
- * Botón del chat por voz: arranca o corta el bucle
- * `escuchar → responder → hablar`.
- */
-@Composable
-internal fun VoiceChatButton(vm: ChatViewModel) {
-    TextButton(
-        onClick = { if (vm.voiceActive) vm.stopVoiceChat() else vm.startVoiceChat() },
-        enabled = vm.ready && !vm.busy,
-    ) {
-        Icon(
-            imageVector = if (vm.voiceActive) Icons.Filled.Stop else Icons.Filled.RecordVoiceOver,
-            contentDescription = null,
-            modifier = Modifier.size(16.dp),
-        )
-        Spacer(Modifier.width(6.dp))
-        Text(if (vm.voiceActive) "Terminar voz" else "Chat por voz", fontSize = 12.sp)
-    }
-}
-
 /** Botón de dictado: aparece junto al redactor. */
 @Composable
 internal fun DictationButton(vm: ChatViewModel) {
