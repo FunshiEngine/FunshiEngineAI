@@ -55,9 +55,10 @@ private val ANCHO = 264.dp
 private val ANCHO_COLAPSADA = 60.dp
 
 /**
- * Barra lateral única (P3): marca, "Nuevo chat", buscador, árbol de chats,
- * navegación y estado del motor. Colapsada queda en sólo iconos con tooltip
- * (Ctrl+B). Los chats se ven y se abren desde cualquier pantalla.
+ * Barra lateral única (P3): "Nuevo chat", buscador, árbol de chats, navegación
+ * y estado del motor. La marca vive en la barra de título de la ventana.
+ * Colapsada queda en sólo iconos con tooltip (Ctrl+B). Los chats se ven y se
+ * abren desde cualquier pantalla.
  */
 @Composable
 internal fun Sidebar(vm: ChatViewModel, shell: ShellUi) {
@@ -85,17 +86,9 @@ private fun ColumnScope.Expandida(vm: ChatViewModel, shell: ShellUi) {
     }
     Row(
         Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 12.dp, bottom = 8.dp),
+        horizontalArrangement = Arrangement.End,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Logo()
-        Spacer(Modifier.width(10.dp))
-        Text(
-            "FunshiEngineAI",
-            Modifier.weight(1f),
-            style = MaterialTheme.typography.titleMedium,
-            color = cs.onSurface,
-            maxLines = 1,
-        )
         Atajo("Ocultar barra lateral", "Ctrl+B") {
             IconButton(onClick = { vm.setSidebarCollapsed(true) }) {
                 Icon(Icons.AutoMirrored.Filled.MenuOpen, "Ocultar barra lateral", tint = cs.onSurfaceVariant)
@@ -272,18 +265,6 @@ private fun Buscador(vm: ChatViewModel, focus: FocusRequester, modifier: Modifie
                 Icon(Icons.Default.Close, "Limpiar búsqueda", Modifier.size(14.dp), tint = cs.onSurfaceVariant)
             }
         }
-    }
-}
-
-/** Marca: cuadrado redondeado con el acento y la inicial. */
-@Composable
-private fun Logo() {
-    val cs = MaterialTheme.colorScheme
-    Box(
-        Modifier.size(26.dp).background(cs.primary, RoundedCornerShape(7.dp)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text("F", color = cs.onPrimary, style = MaterialTheme.typography.titleSmall)
     }
 }
 
