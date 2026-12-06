@@ -1,5 +1,17 @@
 # Registro de Cambios - FunshiEngineAI
 
+## v0.21.4 (2026-12-06) — Barra lateral y citas más limpias
+
+### 🔧 Cambios
+- La **barra lateral expandida ya no muestra el pie con el modelo** ("Listo · local · modelo ·
+  visión"): la información del motor ya se ve en el chat. En la barra **colapsada** queda sólo
+  el **punto de estado** con su tooltip.
+- El **distintivo de citas sólo aparece cuando la respuesta trae citas**: las respuestas sin
+  citas ya no muestran "Sin citas".
+- Al entrar a **Modo voz, Modelos, Motor y proveedores o Ajustes**, la fila del **chat abierto
+  deja de quedar resaltada**: sólo se marca la opción enfocada, sin dos selecciones a la vez.
+- 574 tests verdes.
+
 ## v0.21.3 (2026-12-06) — Marca en la ventana y animaciones del gatito
 
 ### ✨ Nuevas Características

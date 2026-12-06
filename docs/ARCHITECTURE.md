@@ -133,7 +133,7 @@ El módulo **no depende de ktor**: el HTTP es el `HttpClient` del JDK, igual que
 |---------|-----------|
 | `app` | `Main` (ventana: icono del gatito, tamaño/posición recordados, mínimo 900x600, atajos) |
 | `app.theme` | `AppTheme`: esquema claro/oscuro completo derivado del acento (superficies neutras, contraste WCAG comprobado en `ThemeTest`), tipografía y formas |
-| `app.shell` | `AppShell` (barra lateral + pantalla activa, banners globales), `Sidebar` (nuevo chat, buscador, árbol, navegación, estado del motor; colapsable; sin marca duplicada: logo y título viven en la ventana), `ChatTreeList` (árbol de chats: drag & drop, menú contextual, búsqueda), `ShellUi` (atajos Ctrl+B/N/K) |
+| `app.shell` | `AppShell` (barra lateral + pantalla activa, banners globales), `Sidebar` (nuevo chat, buscador, árbol, navegación; colapsable con punto de estado del motor y sin marca duplicada: logo y título viven en la ventana), `ChatTreeList` (árbol de chats: drag & drop, menú contextual, búsqueda; la fila activa sólo se resalta en la pantalla del chat), `ShellUi` (atajos Ctrl+B/N/K) |
 | `app.core` | Tipos compartidos: `UiState.kt` (`Screen`, `UiMessage`, `UiToolCall`, `UiProgress`), `ChatTree.kt` (`ChatNode`, `ChatRow`, `ChatTree`), `ModelKinds.kt` (`ModelCatalogKind` y qué repos/modelos son de voz) |
 | `app.ui` | Render de contenido: `Markdown.kt` (parser + `MarkdownText`), `CodeBlock.kt` (resaltado, copiar, guardar), `MathRender.kt` (F5: TeX → imagen con JLaTeXMath), `Scrollbar.kt` (scrollbar con el color del tema y control por teclado) |
 | `app.chat` | La pantalla de chat: `ChatViewModel` + áreas, `ChatCommands`, `ChatMessages`, `ChatPane` (cabecera, mensajes centrados, estado vacío), `MessageBubble`, `ToolCallCard`, `ComposerBar`, `ChatScrollbarAdapter`, `LoadingPane`, `ChatTools` (F7), `ChatVoice` + `VoiceBar` (V1), `ChatVoiceModels` (V2) |
@@ -976,8 +976,8 @@ falta un motor externo (whisper.cpp, motor de voz del sistema).
 | `app/Main.kt` | Entry point, ventana (recuerda tamaño y posición), tema, atajos de teclado |
 | `app/theme/Theme.kt` | Esquema de colores completo a partir del acento, tipografía y formas |
 | `app/shell/AppShell.kt` | Layout raíz: barra lateral + pantalla activa + banners de error y progreso |
-| `app/shell/Sidebar.kt` | Barra lateral única (264/60 dp): nuevo chat, buscador, chats, navegación, estado del motor |
-| `app/shell/ChatTreeList.kt` | Árbol de chats/carpetas (drag & drop, click derecho o "…", búsqueda plana) |
+| `app/shell/Sidebar.kt` | Barra lateral única (264/60 dp): nuevo chat, buscador, chats, navegación; el pie con el modelo ya no se muestra expandida (sólo el punto de estado al colapsar) |
+| `app/shell/ChatTreeList.kt` | Árbol de chats/carpetas (drag & drop, click derecho o "…", búsqueda plana); la fila activa se resalta sólo en la pantalla del chat |
 | `app/chat/ChatPane.kt` | UI del chat: cabecera, mensajes (columna de 860 dp centrada), redactor y línea de estado |
 | `app/chat/MessageBubble.kt` | Mensaje: burbuja del usuario, respuesta de la IA a todo el ancho, acciones al pasar el mouse |
 | `app/chat/ToolCallCard.kt` | Tarjeta de herramienta: nombre, argumentos, estado y resultado |

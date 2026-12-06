@@ -39,7 +39,6 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import app.chat.ChatViewModel
@@ -55,10 +54,10 @@ private val ANCHO = 264.dp
 private val ANCHO_COLAPSADA = 60.dp
 
 /**
- * Barra lateral única (P3): "Nuevo chat", buscador, árbol de chats, navegación
- * y estado del motor. La marca vive en la barra de título de la ventana.
- * Colapsada queda en sólo iconos con tooltip (Ctrl+B). Los chats se ven y se
- * abren desde cualquier pantalla.
+ * Barra lateral única (P3): "Nuevo chat", buscador, árbol de chats y navegación.
+ * La marca vive en la barra de título de la ventana. Colapsada queda en sólo
+ * iconos con tooltip (Ctrl+B), con un punto de estado del motor. Los chats se
+ * ven y se abren desde cualquier pantalla.
  */
 @Composable
 internal fun Sidebar(vm: ChatViewModel, shell: ShellUi) {
@@ -140,7 +139,6 @@ private fun ColumnScope.Expandida(vm: ChatViewModel, shell: ShellUi) {
             NavItem(n.icono, n.titulo, vm.screen == n.screen) { vm.go(n.screen) }
         }
     }
-    EstadoMotor(vm, Modifier.padding(start = 20.dp, end = 12.dp, bottom = 12.dp, top = 2.dp))
 }
 
 @Composable
@@ -298,24 +296,6 @@ internal fun resumenMotor(vm: ChatViewModel): String {
     // P4: si el motor local entiende imágenes, se dice.
     val vision = if (l.mode == LlmMode.LOCAL && l.hfMmproj.isNotBlank()) " · visión" else ""
     return "$estado · $donde$vision"
-}
-
-@Composable
-private fun EstadoMotor(vm: ChatViewModel, modifier: Modifier = Modifier) {
-    Row(
-        modifier.fillMaxWidth().clickable { vm.go(Screen.APIS) },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(8.dp).background(colorEstado(vm), CircleShape))
-        Spacer(Modifier.width(8.dp))
-        Text(
-            resumenMotor(vm),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
 }
 
 /** Tooltip con el nombre de la acción y su atajo de teclado. */

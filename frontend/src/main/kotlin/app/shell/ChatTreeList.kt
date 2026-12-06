@@ -56,6 +56,7 @@ import app.chat.subtreeCounts
 import app.chat.toggleFolder
 import app.chat.visibleChatRows
 import app.core.ChatRow
+import app.core.Screen
 import app.ui.ThemedVerticalScrollbar
 
 // ---------------------------------------------------------------------------
@@ -331,17 +332,20 @@ private fun ChatRowItem(
     onDragCancel: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
+    // Fuera de la pantalla del chat nada queda marcado: la opción enfocada de
+    // la navegación es la única resaltada (evita dos selecciones a la vez).
+    val activo = row.active && vm.screen == Screen.CHAT
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     // Seleccionado: fondo tenue del acento con texto de contraste pleno
     // (antes era violeta sobre violeta y no se leía).
     val bg = when {
-        row.active -> cs.secondaryContainer
+        activo -> cs.secondaryContainer
         isHover -> cs.secondaryContainer.copy(alpha = 0.6f)
         hovered -> cs.surfaceContainerHigh
         else -> Color.Transparent
     }
-    val fg = if (row.active) cs.onSecondaryContainer else cs.onSurface
+    val fg = if (activo) cs.onSecondaryContainer else cs.onSurface
     // Origen de la fila en coordenadas de raíz: sirve para convertir la
     // posición local del gesto de arrastre a coordenadas globales.
     var origin by remember(row.id) { mutableStateOf(Offset.Zero) }
@@ -397,20 +401,20 @@ private fun ChatRowItem(
             icono,
             contentDescription = null,
             modifier = Modifier.size(16.dp),
-            tint = if (row.active) cs.onSecondaryContainer else cs.onSurfaceVariant,
+            tint = if (activo) cs.onSecondaryContainer else cs.onSurfaceVariant,
         )
         Spacer(Modifier.width(10.dp))
         Text(
             row.name,
             Modifier.weight(1f),
             style = MaterialTheme.typography.bodyMedium,
-            fontWeight = if (row.active) androidx.compose.ui.text.font.FontWeight.Medium else null,
+            fontWeight = if (activo) androidx.compose.ui.text.font.FontWeight.Medium else null,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             color = fg,
         )
         // Acciones al pasar el mouse: el mismo menú que el click derecho.
-        if (hovered || row.active) {
+        if (hovered || activo) {
             IconButton(
                 onClick = { onContextMenu(Offset(size.right - 8f, size.bottom)) },
                 modifier = Modifier.size(28.dp),
@@ -419,7 +423,7 @@ private fun ChatRowItem(
                     Icons.Default.MoreHoriz,
                     contentDescription = "Opciones",
                     modifier = Modifier.size(16.dp),
-                    tint = if (row.active) cs.onSecondaryContainer else cs.onSurfaceVariant,
+                    tint = if (activo) cs.onSecondaryContainer else cs.onSurfaceVariant,
                 )
             }
         }

@@ -172,10 +172,11 @@ private fun Accion(icono: ImageVector, titulo: String, onClick: () -> Unit, peli
  */
 @Composable
 private fun CitationBadge(c: UiCitation) {
+    // Sin citas no hay nada que verificar: no se muestra el distintivo.
+    if (c.total == 0) return
     val ok = c.ok
     val color = if (ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
     val texto = when {
-        c.total == 0 -> "Sin citas"
         ok -> "Citas verificadas (${c.total})"
         else -> buildString {
             append("${c.unsupported} cita${if (c.unsupported == 1) "" else "s"} sin respaldo")
