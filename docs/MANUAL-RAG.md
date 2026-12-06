@@ -103,15 +103,32 @@ En `app-config.json`, sección `rag.githubSources`:
 ## 4. Cómo se indexa (y cómo escribir para que se encuentre)
 
 1. Se leen los documentos y se **trocean** en fragmentos: primero por encabezados
-   Markdown (`#`, `##`…) y después por tamaño, con solapamiento.
-   - `chunkSize`: 1200 caracteres (configurable en `rag.chunkSize`).
-   - `chunkOverlap`: 150 caracteres (configurable en `rag.chunkOverlap`).
-   - Cada fragmento conserva el **encabezado** de su sección: es lo que se muestra en la
-     cita.
+   Markdown (`#`, `##`…) y después por bloques (párrafos, tablas, bloques de código), con
+   solapamiento. **Un bloque de código no se corta** salvo que solo no entre.
+   - `chunkSize`: 1600 caracteres (configurable en `rag.chunkSize`).
+   - `chunkOverlap`: 200 caracteres (configurable en `rag.chunkOverlap`).
+   - Cada fragmento conserva la **ruta de títulos** de su sección
+     (`14. Scripting C++ › 13.1 Plantilla`): es lo que se muestra en la cita y pesa más
+     en la búsqueda, así una subsección se encuentra también por el tema de su padre.
 2. Los fragmentos se indexan con **BM25** (sin embeddings, sin modelo): la recuperación
    es por coincidencia de términos, con normalización (minúsculas, sin acentos, camel
-   case partido) y una lista corta de palabras vacías.
-3. Cada pregunta recupera los `topK` fragmentos (5 por defecto) **más relevantes**.
+   case partido), una raíz simple (`script/scripts/scripting`, `aplico/aplicar`),
+   `C++` → `cplusplus` (distinto de los archivos `.cpp`), palabras vacías de los idiomas
+   de la documentación y sinónimos de dominio ("muevo" → `fijarPosicion`, "sonido" →
+   `reproducirSonido`, "¿cómo hago…?" → plantilla/ejemplo).
+3. Cada pregunta recupera los `topK` fragmentos (5 por defecto) **más relevantes**. En un
+   seguimiento ("¿y en C++?") la pregunta anterior aporta tema con menos peso.
+
+### Varios idiomas
+
+- El idioma de cada documento sale del sufijo del archivo (`MANUAL_DE_USO.en.md`,
+  `.ja.md`, `.eng.md`…); sin sufijo, del contenido. Se indexa cualquier alfabeto
+  (cirílico por palabras; japonés, chino y coreano por bigramas).
+- De cada documento traducido se usa **una sola versión**: la del idioma de la pregunta
+  si existe; si no, el original en español. El contexto no mezcla traducciones.
+- El idioma de la conversación se fija con la pregunta y no salta por un "ok" o un
+  bloque de código: el modelo recibe "Respondé siempre en <idioma>", aunque la
+  documentación recuperada esté en otro.
 
 ### Consejos para que el recuperación funcione
 
@@ -243,14 +260,16 @@ Lo que afecta al RAG:
 {
   "rag": {
     "githubSources": [
-      { "owner": "FunshiEngine", "repo": "FunshiEngineAI", "ref": "", "paths": [], "token": "" }
+      { "owner": "FunshiEngine", "repo": "FunshiEngineOpenGL", "ref": "", "paths": ["doc/", "README"], "token": "" },
+      { "owner": "FunshiEngine", "repo": "FunshiEngineCLI", "ref": "", "paths": ["doc/", "README"], "token": "" },
+      { "owner": "FunshiEngine", "repo": "FunshiEngineAssets", "ref": "", "paths": ["doc/", "README"], "token": "" }
     ],
     "internalDocsDirs": ["internal-docs"],
     "extensions": ["md", "mdx", "txt", "rst", "adoc"],
     "systemPromptFile": "config/system_prompt.md",
     "cacheDir": "data/cache",
-    "chunkSize": 1200,
-    "chunkOverlap": 150,
+    "chunkSize": 1600,
+    "chunkOverlap": 200,
     "topK": 5,
     "historyTurns": 6
   }
@@ -326,14 +345,15 @@ está, la tool lo dice con la guía de instalación en vez de devolver un archiv
 
 ## 11. Límites conocidos
 
-- **Sin embeddings**: la recuperación es léxica (BM25). No entiende parafraseos ni
-  sinónimos; sí funciona bien con los términos técnicos exactos.
+- **Sin embeddings**: la recuperación es léxica (BM25) con una raíz simple y una lista
+  corta de sinónimos de dominio. Parafraseos lejanos pueden no encontrarse; los términos
+  técnicos exactos funcionan bien.
 - **Sin OCR ni PDF**: el indexer lee texto plano. Los PDF hay que convertirlos (o
   bajar el texto y guardarlo como `.md`).
 - **La verificación no corrige**: informa. No regenera la respuesta ni la bloquea.
-- **Sin sinónimos ni expansión de consulta**: `chunkSize` y `topK` son las dos palancas.
-- **Sin multi-idioma en la cita**: la normalización quita acentos, así que un documento en
-  español y una pregunta en español funcionan bien; mezclarlos es lo normal y funciona.
+- **Una pregunta en un idioma sin traducción** de la documentación se busca en el original
+  en español: coinciden sobre todo los identificadores de código; la respuesta igual sale
+  en el idioma de la pregunta.
 
 ---
 

@@ -65,6 +65,19 @@ class RagEngineTest {
     }
 
     @Test
+    fun `la respuesta va en el idioma de la conversacion aunque la doc este en otro`() = runTest {
+        val (engine, _) = motor()
+        val en = engine.prepare("How do I render with Vulkan?", emptyList(), useDocs = true).messages.first().content
+        assertTrue("Respondé siempre en English" in en, en.takeLast(300))
+        // Un "ok" no cambia el idioma que venía usando el usuario.
+        val hist = listOf(ChatMessage("user", "How do I render with Vulkan?"), ChatMessage("assistant", "..."))
+        val ok = engine.prepare("ok", hist, useDocs = false).messages.first().content
+        assertTrue("Respondé siempre en English" in ok)
+        val es = engine.prepare("¿Cómo renderizo con Vulkan?", emptyList(), useDocs = false).messages.first().content
+        assertTrue("Respondé siempre en español" in es)
+    }
+
+    @Test
     fun `sin perfil el prompt de sistema es solo el del modo`() = runTest {
         val (engine, _) = motor()
         val system = engine.prepare("hola", emptyList(), useDocs = false).messages.first()

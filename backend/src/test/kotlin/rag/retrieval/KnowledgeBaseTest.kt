@@ -78,13 +78,13 @@ class KnowledgeBaseTest {
     fun `la busqueda respeta el limite de resultados`() = runTest {
         val base = kb(
             docs(
-                "a.md" to "# A\n\nmotor",
-                "b.md" to "# B\n\nmotor",
-                "c.md" to "# C\n\nmotor",
+                "a.md" to "# A\n\nrender",
+                "b.md" to "# B\n\nrender",
+                "c.md" to "# C\n\nrender",
             ),
         )
         base.sync { }
-        assertEquals(2, base.retrieve("motor", 2).size)
+        assertEquals(2, base.retrieve("render", 2).size)
     }
 
     @Test

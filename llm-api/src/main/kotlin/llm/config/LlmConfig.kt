@@ -252,7 +252,7 @@ data class LlmConfig(
          * v9: visión (P4): se agregan al catálogo guardado los modelos con
          *    `mmproj` (Qwen3-VL) que no estén; nada más cambia.
          */
-        const val CURRENT_CONFIG_VERSION = 9
+        const val CURRENT_CONFIG_VERSION = 10
 
         /**
          * Catálogo inicial: el Phi-4-mini (el por defecto) + dos

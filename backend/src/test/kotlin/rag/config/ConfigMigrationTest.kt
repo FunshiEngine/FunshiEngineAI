@@ -40,19 +40,19 @@ class ConfigMigrationTest {
 
     @Test
     fun `la version actual es la 8`() {
-        assertEquals(9, LlmConfig.CURRENT_CONFIG_VERSION)
+        assertEquals(10, LlmConfig.CURRENT_CONFIG_VERSION)
     }
 
     @Test
     fun `una config v3 se migra a la 8`() {
         val migrada = configV3().migrated()
-        assertEquals(9, migrada.llm.configVersion)
+        assertEquals(10, migrada.llm.configVersion)
     }
 
     @Test
     fun `una config v4 se migra a la 8`() {
         val migrada = configV4().migrated()
-        assertEquals(9, migrada.llm.configVersion)
+        assertEquals(LlmConfig.CURRENT_CONFIG_VERSION, migrada.llm.configVersion)
     }
 
     @Test
@@ -105,7 +105,7 @@ class ConfigMigrationTest {
 
     @Test
     fun `una config ya migrada no cambia`() {
-        val v7 = AppConfig(llm = LlmConfig(configVersion = 9))
+        val v7 = AppConfig(llm = LlmConfig(configVersion = LlmConfig.CURRENT_CONFIG_VERSION))
         val otra = v7.migrated()
         assertEquals(v7.llm.configVersion, otra.llm.configVersion)
         assertEquals(v7.tools, otra.tools)
@@ -117,7 +117,40 @@ class ConfigMigrationTest {
         val v1 = AppConfig(llm = LlmConfig(configVersion = 1))
         val migrada = v1.migrated()
         assertEquals(0L, migrada.llm.chatTimeoutMs, "v2 → v3 deja el timeout sin límite")
-        assertEquals(9, migrada.llm.configVersion)
+        assertEquals(LlmConfig.CURRENT_CONFIG_VERSION, migrada.llm.configVersion)
+    }
+
+    @Test
+    fun `la v10 agrega la documentacion de FunshiEngine y agranda los fragmentos`() {
+        val v9 = AppConfig(
+            llm = LlmConfig(configVersion = 9),
+            rag = RagConfig(githubSources = emptyList(), chunkSize = 1200, chunkOverlap = 150),
+        )
+        val m = v9.migrated()
+        assertEquals(DOCS_FUNSHIENGINE, m.rag.githubSources)
+        assertTrue(m.rag.githubSources.any { it.repo == "FunshiEngineOpenGL" && "doc/" in it.paths })
+        assertEquals(1600, m.rag.chunkSize)
+        assertEquals(200, m.rag.chunkOverlap)
+    }
+
+    @Test
+    fun `la v10 respeta las fuentes y el tamaño que el usuario eligio`() {
+        val propia = GithubSource(owner = "yo", repo = "docs")
+        val v9 = AppConfig(
+            llm = LlmConfig(configVersion = 9),
+            rag = RagConfig(githubSources = listOf(propia), chunkSize = 900, chunkOverlap = 100),
+        )
+        val m = v9.migrated()
+        assertEquals(listOf(propia), m.rag.githubSources)
+        assertEquals(900, m.rag.chunkSize)
+    }
+
+    @Test
+    fun `los prompts de Docs de fabrica viejos se reconocen y el nuevo prohibe inventar API`() {
+        assertEquals(2, AppConfig.PROMPTS_DOCS_VIEJOS.size)
+        val nuevo = AppConfig::class.java.getResourceAsStream("/default_system_prompt.md")!!.readBytes().toString(Charsets.UTF_8).trim()
+        assertFalse(nuevo in AppConfig.PROMPTS_DOCS_VIEJOS, "el prompt nuevo no puede estar en la lista de viejos")
+        assertTrue("Nunca inventes includes" in nuevo)
     }
 
     /** Una config v7 con claves en los cuatro lugares donde vivían. */
@@ -160,7 +193,7 @@ class ConfigMigrationTest {
         listOf("1111", "2222", "3333", "4444", "5555", "6666").forEach {
             assertFalse(json.contains(it), "quedó una clave en la config: …$it")
         }
-        assertEquals(9, migrada.llm.configVersion)
+        assertEquals(LlmConfig.CURRENT_CONFIG_VERSION, migrada.llm.configVersion)
         assertEquals(3, migrada.llm.apiPresets.size, "las APIs se conservan, sin clave")
     }
 

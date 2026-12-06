@@ -1,5 +1,6 @@
 package app.chat
 
+import rag.perfil.Perfil
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -60,7 +61,7 @@ internal fun ChatViewModel.restartGateway() {
     try {
         llmService.stop()
         val gw = llmService.remoteGateway(c.remoteBaseUrl, c.modelName)
-        engine = RagEngine(config.rag, kb, gw) { textoPerfil() }
+        engine = RagEngine(config.rag, kb, gw) { Perfil.texto }
         ready = true
     } catch (e: Exception) {
         error = friendly(e)
@@ -129,7 +130,7 @@ internal suspend fun ChatViewModel.boot() {
             },
         )
         progress = null
-        engine = RagEngine(config.rag, kb, llm) { textoPerfil() }
+        engine = RagEngine(config.rag, kb, llm) { Perfil.texto }
         ready = true
         // Servidores MCP: se buscan sus herramientas y se registran (F7).
         // Si no hay transporte todavía, el estado lo explica y el chat sigue.
