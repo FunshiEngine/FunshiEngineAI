@@ -1,5 +1,27 @@
 # Registro de Cambios - FunshiEngineAI
 
+## v0.21.1 (2026-12-06) — Gatito pixel-art en el color acento
+
+### 🔧 Cambios
+- El gatito del **Modo voz** pasa de dibujo con curvas y paleta crema/rosa/marrón a
+  **pixel-art arcade** en una grilla de **120 x 120** (5 veces más píxeles por lado): la silueta
+  son píxeles sólidos y los ojos, la nariz y la boca son huecos que muestran el fondo. Todo el
+  gato usa **un solo color: el acento configurado** por el usuario.
+- Ojos elípticos por ánimo (arcos felices, entornados, tamaños desparejos al curiosear), orejas
+  romas con base fundida en la cabeza y muesca interior, cola pegada al cuerpo que asoma por el
+  costado en ambas poses (nunca se esconde), boca kawaii en **ω** cuando está en reposo,
+  parpadeo, corchetes al escuchar y puntos al pensar. La boca crece con el nivel real del audio.
+- La silueta se dibuja aplanada en tramos por fila con un pequeño solape para que no queden
+  líneas de fondo entre filas. Geometría cubierta por `GatitoPixelTest` (574 tests en total).
+
+## v0.21.2 (2026-12-06) — Retoques del modo voz
+
+### 🔧 Cambios
+- El aviso de latencia ("Kokoro tarda ~5 s...") ahora se puede **cerrar con la ×** y no queda
+  fijo en pantalla durante toda la conversación; el botón **Cambiar voz** sigue disponible.
+- La cabecera del chat ya no muestra el botón **Chat por voz**: el **Modo voz** dedicado es la
+  vía para conversar hablando. El comando `/voz` del chat de texto sigue existiendo.
+
 ## v0.21.0 (2026-12-06) — P7: modo voz dedicado con gatito
 
 ### ✨ Nuevas Características

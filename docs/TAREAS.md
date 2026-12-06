@@ -146,9 +146,8 @@ Qué se hizo:
   voz entra **apagada** (`enabled: false`), así que la migración es invisible.
   `AppConfig.resolvedVoice()` hereda URL y clave del motor de inferencia activo si
   quedan vacías.
-- **UI**: botón de micrófono en `ComposerBar`, barra de voz (`VoiceBar`) con el
-  botón de chat por voz, comandos `/voz`, `/dictar` y `/voz-off`, y **Ajustes → Voz**
-  (`VoiceSettings`).
+- **UI**: botón de micrófono en `ComposerBar`, barra de voz (`VoiceBar`), comandos
+  `/voz`, `/dictar` y `/voz-off`, y **Ajustes → Voz** (`VoiceSettings`).
 - **Errores tipados**: `VoiceException` + `VoiceErrorCode` con código y `retryable`,
   igual que `LlmException`. Sin motor configurado, la UI lo dice y no falla en
   silencio.
@@ -222,10 +221,10 @@ Criterios de aceptación (del plan):
 
 ### 0.8 Modo voz dedicado con gatito (P7)
 
-**Estado:** IMPLEMENTADO F1-F4 (2026-12-06) — 568 tests en verde y verificado en la app:
+**Estado:** IMPLEMENTADO F1-F4 (2026-12-06) — 574 tests en verde y verificado en la app:
 entrar a **Modo voz** arranca solo, el gatito se dibuja y reacciona, la advertencia de Kokoro
-aparece y **Salir** vuelve al chat. Pendiente la conversación completa con micrófono real
-(hablar, respuesta hablada, interrumpir) y anotar la latencia end-to-end que muestra la
+se puede cerrar y **Salir** vuelve al chat. Pendiente la conversación completa con micrófono
+real (hablar, respuesta hablada, interrumpir) y anotar la latencia end-to-end que muestra la
 pantalla en esta máquina. Diseño completo en `.local/planes/P7-modo-voz.md`.
 
 - [x] `Screen.VOICE`, destino en la barra lateral, `VoiceModePane` y `GatitoAvatar`.
@@ -236,8 +235,10 @@ pantalla en esta máquina. Diseño completo en `.local/planes/P7-modo-voz.md`.
       Esc sin salir; Salir libera micrófono y altavoz. Historial en el chat activo.
 - [x] `AudioLevelSource` en `voice-api`: micrófono y reproducción exponen RMS; `VoiceSession` y
       `LectorEnVoz` lo publican; el ViewModel lo sondea a ~30 Hz y lo suaviza.
-- [x] Gatito Canvas: respiración, parpadeo, cola, orejas según fase, orejas/boca con el nivel
-      real, ojos/mejillas/boca por ánimo, anillos al escuchar y puntos al pensar.
+- [x] Gatito pixel-art arcade en Canvas: grilla de 120 x 120, un solo color acento, silueta en
+      tramos y ojos/nariz/boca como huecos. Parpadeo, cola pegada al cuerpo que asoma siempre,
+      orejas romas con muesca, boca kawaii en ω en reposo y boca con el nivel real, ojos por
+      ánimo, corchetes al escuchar y puntos al pensar. Geometría cubierta por `GatitoPixelTest`.
 - [x] Ánimos por reglas (`animoDe`) con histéresis de 2,5 s y tests de reglas.
 - [x] Latencia percibida: muletilla cacheada si el LLM tarda más de 1,2 s, medición del primer
       audio por turno en pantalla y aviso de Kokoro (~5 s) con acceso a Piper (~3 s).

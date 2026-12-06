@@ -542,7 +542,7 @@ La voz son **dos funciones sobre la misma maquinaria**:
 | Función | Qué hace | Dónde se dispara |
 |---------|----------|------------------|
 | **Dictado** | Se pulsa el micrófono, se habla y el texto transcrito **aparece en el redactor** | Botón de micrófono en `ComposerBar` (o `/dictar`) |
-| **Chat por voz** | Bucle `escuchar → enviar → responder → hablar` | `VoiceChatButton` en `VoiceBar` (o `/voz`) |
+| **Chat por voz** | Bucle `escuchar → enviar → responder → hablar` | `/voz` (el **Modo voz** dedicado es la vía principal) |
 
 La regla de oro: **el texto transcrito entra por `ChatViewModel.send()`**. El chat por voz
 **no es un segundo chat**: es el chat de siempre con otra entrada y otra salida. Por eso
@@ -718,16 +718,16 @@ muestra; la conversación se guarda igual en el chat activo.
 |-------|-------|----------|
 | `startVoiceMode` / `stopVoiceMode` / `interrumpirVoz` | `app.chat.ChatVoice` | Bucle `escuchar → pensar → hablar` sobre `send()`; endpointing de 850 ms sólo en este modo (`ajustesModoVoz`), TTS obligatorio (fail-fast), lectura por frases y corte sin salir. |
 | `VozFase` / `GatitoAnimo` | `app.core.UiState` | Estados de sesión (no persistidos): INACTIVA, ESCUCHANDO, PENSANDO, HABLANDO, ERROR; seis ánimos. |
-| `GatitoAvatar` | `app.screens` | Canvas puro (sin assets): respira, parpadea, mueve la cola; orejas y boca siguen el nivel de audio; ojos y boca por ánimo. |
+| `GatitoAvatar` | `app.screens` | Canvas puro (sin assets): pixel-art arcade en una grilla de 120 x 120, todo en el color acento del usuario. La silueta son píxeles sólidos aplanados en tramos por fila y ojos, nariz y boca son huecos (`BlendMode.Clear`) que muestran el fondo. Parpadea, mueve una cola pegada al cuerpo que asoma en ambas poses, tiene orejas romas fundidas en la cabeza y boca kawaii en ω en reposo; la boca crece con el nivel real del audio. Geometría y ánimos con tests (`GatitoPixelTest`). |
 | `VozAnimo.kt` | `app.chat` | `animoDe()` por reglas (error, pregunta, disculpa, entusiasmo, pensar) e `animoConHisteresis()` de 2,5 s. Determinista y testeado. |
 | `AudioLevelSource` | `voice-api` | Contrato opcional: `JdkMicrophoneCapture` y `JdkAudioPlayback` exponen el RMS del último bloque; `VoiceSession.nivel()` y `LectorEnVoz.nivel()` lo publican (o -1 si no hay dato). El ViewModel lo sondea a ~30 Hz. |
 
 Latencia percibida: la muletilla "Mmm, dejame ver." se sintetiza una vez al entrar y se
 reproduce si el LLM no empezó a responder en 1,2 s; la pantalla muestra el tiempo hasta el
 **primer audio del turno**. Con la voz Kokoro se avisa (~5 s) y se ofrece cambiar a Piper
-(~3 s). El modo es **semidúplex** a propósito: el micrófono se cierra mientras suena la
-respuesta. El barge-in por voz (micrófono abierto con cancelación de eco) queda como fase
-opcional fuera de P7.
+(~3 s); el aviso se puede cerrar con la ×. El modo es **semidúplex** a propósito: el micrófono
+se cierra mientras suena la respuesta. El barge-in por voz (micrófono abierto con cancelación
+de eco) queda como fase opcional fuera de P7.
 
 En la UI: destino **Modo voz** en la barra lateral, subtítulos de una línea (toggle, sin
 persistir), **Interrumpir** (botón o Esc) y **Salir**.
@@ -985,7 +985,7 @@ falta un motor externo (whisper.cpp, motor de voz del sistema).
 | `app/chat/PermissionDialog.kt` | Diálogo de permiso de herramienta (Permitir siempre / Una vez / Cancelar) |
 | `app/chat/ComposerBar.kt` | Redactor, cola de mensajes y botones enviar/detener (y el de micrófono) |
 | `app/chat/ChatVoice.kt` | Estado y operaciones de voz: dictado, chat por voz y mutadores de la config de voz |
-| `app/chat/VoiceBar.kt` | Barra de estado de voz, botón de chat por voz y botón de dictado |
+| `app/chat/VoiceBar.kt` | Barra de estado de voz y botón de dictado |
 | `app/chat/ChatScrollbarAdapter.kt` | Scrollbar de altura estable (no salta con respuestas largas) |
 | `app/chat/LoadingPane.kt` | Pantalla de carga completa (fallback + reintentar) |
 | `app/screens/ModelsScreen.kt` | Catálogo de modelos: descargar/activar, agregar repo de HF |
