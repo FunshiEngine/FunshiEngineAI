@@ -110,6 +110,17 @@ class ChatTree {
         return tree.remove(p)
     }
 
+    /** Ids de todos los chats del subárbol [id] (incluido él si es un chat). */
+    fun chatIdsIn(id: String): List<String> {
+        val out = ArrayList<String>()
+        fun walk(x: Position<ChatNode>) {
+            if (x.getElement() is ChatNode.Chat) out += x.getElement().id
+            tree.children(x).forEach { walk(it) }
+        }
+        pos[id]?.let { walk(it) }
+        return out
+    }
+
     /** (chats, carpetas) de todo el subárbol [id], incluido el propio nodo. */
     fun subtreeCounts(id: String): Pair<Int, Int> {
         var chats = 0
@@ -145,6 +156,35 @@ class ChatTree {
         }
         walk(rootPos, 0)
         return out
+    }
+
+    /**
+     * Chats cuyo nombre o mensajes contienen [query] (sin distinguir
+     * mayúsculas ni tildes), como filas planas: el buscador de la barra
+     * lateral los muestra aunque estén dentro de carpetas cerradas.
+     */
+    fun search(query: String, activeChatId: String): List<ChatRow> {
+        val q = normalizar(query.trim())
+        if (q.isEmpty()) return emptyList()
+        val porNombre = ArrayList<ChatRow>()
+        val porContenido = ArrayList<ChatRow>()
+        fun walk(parent: Position<ChatNode>) {
+            for (c in tree.children(parent)) {
+                when (val n = c.getElement()) {
+                    is ChatNode.Folder -> walk(c)
+                    is ChatNode.Chat -> {
+                        val row = ChatRow(n.id, n.name, false, false, 0, n.id == activeChatId, false)
+                        when {
+                            normalizar(n.name).contains(q) -> porNombre += row
+                            n.messages.any { normalizar(it.text).contains(q) } -> porContenido += row
+                        }
+                    }
+                }
+            }
+        }
+        walk(rootPos)
+        // Primero los que coinciden por nombre.
+        return porNombre + porContenido
     }
 
     /** Primer chat en recorrido profundidad-primero (para activar tras borrar). */
@@ -204,3 +244,8 @@ class ChatTree {
         const val ROOT_ID = "__raiz__"
     }
 }
+
+/** Minúsculas y sin tildes, para buscar "cancion" y encontrar "Canción". */
+internal fun normalizar(s: String): String =
+    java.text.Normalizer.normalize(s.lowercase(), java.text.Normalizer.Form.NFD)
+        .replace(Regex("\\p{M}+"), "")

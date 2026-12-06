@@ -26,7 +26,15 @@ import llm.local.LocalServerManager
  *
  * En modo REMOTE no se toca nada local: ni descarga, ni clonado, ni servidor.
  */
-class LlmService(private val state: () -> LlmConfig, private val baseDir: Path) {
+class LlmService(
+    private val state: () -> LlmConfig,
+    private val baseDir: Path,
+    /** Claves de API, una por proveedor (`<app-home>/config/credentials.json`). */
+    val credentials: llm.provider.CredentialStore = llm.provider.CredentialStore.inHome(baseDir),
+) {
+
+    /** Gestor del `llama-server` oficial (estado, variante, versiones); uno por servicio. */
+    val gestorMotor: binarios.GestorBinario = llm.local.gestorLlama(baseDir, state)
 
     /** Servidor de la sesión actual (null en REMOTE o antes del primer start). */
     private var server: LocalServerManager? = null
@@ -38,7 +46,8 @@ class LlmService(private val state: () -> LlmConfig, private val baseDir: Path) 
         onDownload: (downloaded: Long, total: Long) -> Unit = { _, _ -> },
     ): LlmGateway {
         val cfg = state()
-        val errors = cfg.validate()
+        val key = if (cfg.mode == LlmMode.REMOTE) credentials.keyFor(cfg.remoteBaseUrl) else ""
+        val errors = cfg.validate(keyAvailable = key.isNotBlank())
         if (errors.isNotEmpty()) {
             throw LlmException(
                 LlmErrorCode.NO_CONFIGURADO,
@@ -67,19 +76,63 @@ class LlmService(private val state: () -> LlmConfig, private val baseDir: Path) 
                         }
                     }
                 }
+                // Modelo con visión (P4): su proyector, que se pasa con --mmproj.
+                val mmproj = if (cfg.hfMmproj.isBlank()) null else {
+                    val destino = llm.catalog.ModelManager.mmprojPath(baseDir.resolve(cfg.modelsDir), cfg.hfRepo, cfg.hfMmproj)
+                    retryTransient("descarga del proyector de visión") {
+                        HuggingFaceDownloader(cfg.hfToken).ensureModel(cfg.hfRepo, cfg.hfMmproj, destino.parent) { done, total ->
+                            val now = System.currentTimeMillis()
+                            if (now - last > 300 || (total > 0 && done >= total)) {
+                                last = now
+                                onDownload(done, total)
+                            }
+                        }
+                    }
+                }
                 // Servidor por arranque: siempre con la config vigente.
                 server?.stop()
-                val srv = LocalServerManager(cfg, baseDir.resolve("logs"))
-                srv.start(model, onStatus, onSetup)
+                val srv = LocalServerManager(cfg, baseDir.resolve("logs"), gestorMotor)
+                srv.start(model, onStatus, onSetup, mmproj)
                 server = srv
                 // Puerto efectivo: el escaneo pudo moverlo si el configurado estaba ocupado.
                 "http://127.0.0.1:${srv.boundPort}/v1"
             }
         }
         return OpenAiCompatibleGateway(
-            baseUrl, cfg.apiKey, cfg.modelName, cfg.temperature, cfg.maxTokens, cfg.chatTimeoutMs,
+            baseUrl, key, cfg.modelName, cfg.temperature, cfg.maxTokens, cfg.chatTimeoutMs,
             cfg.thinking, cfg.power,
         ).also { gateway = it }
+    }
+
+    /**
+     * Gateway remoto con la clave del proveedor de [baseUrl] (o [keyOverride],
+     * p. ej. la que el usuario está escribiendo y todavía no guardó). Para
+     * probar conexiones, listar modelos o reiniciar sólo el gateway.
+     */
+    fun remoteGateway(
+        baseUrl: String,
+        model: String,
+        timeoutMs: Long = state().chatTimeoutMs,
+        keyOverride: String? = null,
+    ): LlmGateway {
+        val cfg = state()
+        val key = keyOverride?.trim()?.takeIf { it.isNotEmpty() }
+            ?.let { llm.provider.ConfigRefs.resolve(it, credentials.file.parent ?: baseDir) }
+            ?: credentials.keyFor(baseUrl)
+        return OpenAiCompatibleGateway(
+            baseUrl.trim(), key, model.trim(), cfg.temperature, cfg.maxTokens, timeoutMs, cfg.thinking, cfg.power,
+        )
+    }
+
+    /**
+     * Busca en segundo plano una versión nueva de `llama-server` (sólo en LOCAL
+     * con el binario oficial). Se descarga como pendiente y se aplica en el
+     * próximo arranque del motor; null si no corresponde.
+     */
+    suspend fun buscarActualizacionMotor(): binarios.Actualizacion? {
+        val c = state()
+        if (c.mode != llm.config.LlmMode.LOCAL || c.llamaServerPath.isNotBlank()) return null
+        return gestorMotor.buscarActualizacion()
     }
 
     fun stop() {

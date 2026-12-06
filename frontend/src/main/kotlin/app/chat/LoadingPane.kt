@@ -17,15 +17,16 @@ import app.core.humanSize
  */
 @Composable
 fun LoadingPane(vm: ChatViewModel) {
+    val cs = MaterialTheme.colorScheme
     val p = vm.progress
     Column(
         Modifier.fillMaxSize().padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Text("Preparando el asistente…", style = MaterialTheme.typography.headlineSmall)
+        Text("Preparando el asistente…", style = MaterialTheme.typography.headlineSmall, color = cs.onSurface)
         Spacer(Modifier.height(12.dp))
-        Text(vm.status, fontSize = 13.sp, textAlign = TextAlign.Center)
+        Text(vm.status, fontSize = 13.sp, textAlign = TextAlign.Center, color = cs.onSurfaceVariant)
 
         Spacer(Modifier.height(20.dp))
         if (p?.percent != null) {
@@ -35,7 +36,11 @@ fun LoadingPane(vm: ChatViewModel) {
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(8.dp))
-            Text("${p.label} — $pct%${sizeSuffix(p.doneBytes, p.totalBytes)}", fontSize = 12.sp)
+            Text(
+                "${p.label} — $pct%${sizeSuffix(p.doneBytes, p.totalBytes)}",
+                fontSize = 12.sp,
+                color = cs.onSurfaceVariant,
+            )
         } else {
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             Spacer(Modifier.height(8.dp))
@@ -43,6 +48,7 @@ fun LoadingPane(vm: ChatViewModel) {
             Text(
                 listOfNotNull(p?.label, detail).joinToString(" — ").ifBlank { "Trabajando…" },
                 fontSize = 12.sp,
+                color = cs.onSurfaceVariant,
             )
         }
 

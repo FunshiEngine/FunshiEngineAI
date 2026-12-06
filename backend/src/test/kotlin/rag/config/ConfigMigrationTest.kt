@@ -1,11 +1,16 @@
 package rag.config
 
+import java.nio.file.Files
+import java.nio.file.Path
 import kotlinx.serialization.encodeToString
 import llm.config.LlmConfig
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import voice.config.SttConfig
+import voice.config.VoiceConfig
 import voice.config.SttProvider
 import voice.config.TtsProvider
 
@@ -34,20 +39,20 @@ class ConfigMigrationTest {
     )
 
     @Test
-    fun `la version actual es la 6`() {
-        assertEquals(6, LlmConfig.CURRENT_CONFIG_VERSION)
+    fun `la version actual es la 8`() {
+        assertEquals(10, LlmConfig.CURRENT_CONFIG_VERSION)
     }
 
     @Test
-    fun `una config v3 se migra a la 6`() {
+    fun `una config v3 se migra a la 8`() {
         val migrada = configV3().migrated()
-        assertEquals(6, migrada.llm.configVersion)
+        assertEquals(10, migrada.llm.configVersion)
     }
 
     @Test
-    fun `una config v4 se migra a la 6`() {
+    fun `una config v4 se migra a la 8`() {
         val migrada = configV4().migrated()
-        assertEquals(6, migrada.llm.configVersion)
+        assertEquals(LlmConfig.CURRENT_CONFIG_VERSION, migrada.llm.configVersion)
     }
 
     @Test
@@ -100,20 +105,166 @@ class ConfigMigrationTest {
 
     @Test
     fun `una config ya migrada no cambia`() {
-        val v6 = AppConfig(llm = LlmConfig(configVersion = 6))
-        val otra = v6.migrated()
-        assertEquals(v6.llm.configVersion, otra.llm.configVersion)
-        assertEquals(v6.tools, otra.tools)
-        assertEquals(v6.voice, otra.voice)
+        val v7 = AppConfig(llm = LlmConfig(configVersion = LlmConfig.CURRENT_CONFIG_VERSION))
+        val otra = v7.migrated()
+        assertEquals(v7.llm.configVersion, otra.llm.configVersion)
+        assertEquals(v7.tools, otra.tools)
+        assertEquals(v7.voice, otra.voice)
     }
 
     @Test
     fun `la migracion desde la version 1 conserva los arreglo viejos`() {
-        val v1 = AppConfig(llm = LlmConfig(configVersion = 1, buildFromSource = false))
+        val v1 = AppConfig(llm = LlmConfig(configVersion = 1))
         val migrada = v1.migrated()
-        assertTrue(migrada.llm.buildFromSource, "v1 → v2 activa buildFromSource")
         assertEquals(0L, migrada.llm.chatTimeoutMs, "v2 → v3 deja el timeout sin límite")
-        assertEquals(6, migrada.llm.configVersion)
+        assertEquals(LlmConfig.CURRENT_CONFIG_VERSION, migrada.llm.configVersion)
+    }
+
+    @Test
+    fun `la v10 agrega la documentacion de FunshiEngine y agranda los fragmentos`() {
+        val v9 = AppConfig(
+            llm = LlmConfig(configVersion = 9),
+            rag = RagConfig(githubSources = emptyList(), chunkSize = 1200, chunkOverlap = 150),
+        )
+        val m = v9.migrated()
+        assertEquals(DOCS_FUNSHIENGINE, m.rag.githubSources)
+        assertTrue(m.rag.githubSources.any { it.repo == "FunshiEngineOpenGL" && "doc/" in it.paths })
+        assertEquals(1600, m.rag.chunkSize)
+        assertEquals(200, m.rag.chunkOverlap)
+    }
+
+    @Test
+    fun `la v10 respeta las fuentes y el tamaño que el usuario eligio`() {
+        val propia = GithubSource(owner = "yo", repo = "docs")
+        val v9 = AppConfig(
+            llm = LlmConfig(configVersion = 9),
+            rag = RagConfig(githubSources = listOf(propia), chunkSize = 900, chunkOverlap = 100),
+        )
+        val m = v9.migrated()
+        assertEquals(listOf(propia), m.rag.githubSources)
+        assertEquals(900, m.rag.chunkSize)
+    }
+
+    @Test
+    fun `los prompts de Docs de fabrica viejos se reconocen y el nuevo prohibe inventar API`() {
+        assertEquals(2, AppConfig.PROMPTS_DOCS_VIEJOS.size)
+        val nuevo = AppConfig::class.java.getResourceAsStream("/default_system_prompt.md")!!.readBytes().toString(Charsets.UTF_8).trim()
+        assertFalse(nuevo in AppConfig.PROMPTS_DOCS_VIEJOS, "el prompt nuevo no puede estar en la lista de viejos")
+        assertTrue("Nunca inventes includes" in nuevo)
+    }
+
+    /** Una config v7 con claves en los cuatro lugares donde vivían. */
+    private fun configV7ConClaves() = AppConfig(
+        llm = LlmConfig(
+            configVersion = 7,
+            mode = llm.config.LlmMode.REMOTE,
+            remoteBaseUrl = "https://api.openai.com/v1",
+            apiKey = "sk-activa-1111",
+            apiPresets = listOf(
+                llm.config.ApiPreset("a", "OpenAI", "https://api.openai.com/v1", apiKey = "sk-otra-2222", model = "gpt-4o-mini"),
+                llm.config.ApiPreset("b", "Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", apiKey = "AIza-3333", model = "gemini-3.8-flash"),
+                llm.config.ApiPreset("c", "vLLM", "http://mi-vllm.lan:8000/v1", apiKey = "tok-4444", model = "qwen"),
+            ),
+        ),
+        voice = VoiceConfig(
+            stt = SttConfig(baseUrl = "https://api.groq.com/openai/v1", apiKey = "gsk-5555"),
+            tts = voice.config.TtsConfig(apiKey = "sk-tts-6666"),
+        ),
+    )
+
+    @Test
+    fun `la migracion a la v8 junta las claves por proveedor`() {
+        val claves = configV7ConClaves().clavesAMigrar()
+        assertEquals(
+            mapOf(
+                "openai" to "sk-activa-1111", // gana la de la API activa
+                "google" to "AIza-3333",
+                "custom:mi-vllm.lan:8000" to "tok-4444",
+                "groq" to "gsk-5555",
+            ),
+            claves,
+        )
+    }
+
+    @Test
+    fun `la migracion a la v8 no deja ninguna clave en la config`(@TempDir home: Path) {
+        val migrada = configV7ConClaves().migrated(home)
+        val json = AppJson.encodeToString(migrada)
+        listOf("1111", "2222", "3333", "4444", "5555", "6666").forEach {
+            assertFalse(json.contains(it), "quedó una clave en la config: …$it")
+        }
+        assertEquals(LlmConfig.CURRENT_CONFIG_VERSION, migrada.llm.configVersion)
+        assertEquals(3, migrada.llm.apiPresets.size, "las APIs se conservan, sin clave")
+    }
+
+    @Test
+    fun `la v9 agrega al catalogo guardado los modelos con vision sin tocar los del usuario`() {
+        val propio = llm.config.ModelPreset("mio", "Mi modelo", "yo/repo-GGUF", "mio.gguf")
+        // Un preset del usuario con el mismo id que uno con visión: se respeta.
+        val mismoId = llm.config.ModelPreset("qwen3-vl-2b", "Mi Qwen", "yo/qwen-GGUF", "q.gguf")
+        val v8 = AppConfig(llm = LlmConfig(configVersion = 8, modelCatalog = listOf(propio, mismoId)))
+        val cat = v8.migrated().llm.modelCatalog
+        assertEquals(listOf("mio", "qwen3-vl-2b", "qwen3-vl-4b", "qwen3-vl-8b"), cat.map { it.id })
+        assertEquals("Mi Qwen", cat.first { it.id == "qwen3-vl-2b" }.label)
+        assertTrue(cat.first { it.id == "qwen3-vl-4b" }.vision)
+        assertFalse(cat.first { it.id == "mio" }.vision)
+    }
+
+    @Test
+    fun `una config ya en v8 no tiene claves que migrar`() {
+        assertTrue(AppConfig(llm = LlmConfig(configVersion = 8, apiKey = "x")).clavesAMigrar().isEmpty())
+    }
+
+    @Test
+    fun `la migracion a la v7 olvida los binarios de los clones viejos`(@TempDir home: Path) {
+        val v6 = AppConfig(
+            llm = LlmConfig(configVersion = 6, llamaServerPath = "/viejo/app-home/llama.cpp/build/bin/llama-server"),
+            voice = VoiceConfig(stt = SttConfig(whisperCliPath = "C:\\x\\whisper.cpp\\build\\bin\\Release\\whisper-cli.exe")),
+        )
+        val migrada = v6.migrated(home)
+        assertEquals("", migrada.llm.llamaServerPath)
+        assertEquals("", migrada.voice.stt.whisperCliPath)
+        assertEquals("auto", migrada.llm.llamaVariante)
+        assertTrue(migrada.llm.autoActualizarBinarios)
+    }
+
+    @Test
+    fun `la migracion a la v7 respeta los binarios propios`(@TempDir home: Path) {
+        val v6 = AppConfig(
+            llm = LlmConfig(configVersion = 6, llamaServerPath = "/usr/local/bin/llama-server"),
+            voice = VoiceConfig(stt = SttConfig(whisperCliPath = "/opt/whisper/whisper-cli")),
+        )
+        val migrada = v6.migrated(home)
+        assertEquals("/usr/local/bin/llama-server", migrada.llm.llamaServerPath)
+        assertEquals("/opt/whisper/whisper-cli", migrada.voice.stt.whisperCliPath)
+    }
+
+    @Test
+    fun `la migracion a la v7 deja el modelo de voz relativo al app-home`(@TempDir home: Path) {
+        val modelo = home.resolve("models/voz/ggml-tiny.bin")
+        val v6 = AppConfig(
+            llm = LlmConfig(configVersion = 6),
+            voice = VoiceConfig(stt = SttConfig(whisperModelPath = modelo.toString())),
+        )
+        assertEquals("models/voz/ggml-tiny.bin", v6.migrated(home).voice.stt.whisperModelPath)
+    }
+
+    @Test
+    fun `si el proyecto se movio el modelo de voz se busca en la carpeta nueva`(@TempDir home: Path) {
+        Files.createDirectories(home.resolve("models/voz"))
+        Files.writeString(home.resolve("models/voz/ggml-tiny.bin"), "x")
+        val v6 = AppConfig(
+            llm = LlmConfig(configVersion = 6),
+            voice = VoiceConfig(stt = SttConfig(whisperModelPath = "/otro/lugar/app-home/models/voz/ggml-tiny.bin")),
+        )
+        assertEquals("models/voz/ggml-tiny.bin", v6.migrated(home).voice.stt.whisperModelPath)
+    }
+
+    @Test
+    fun `un modelo de voz fuera del app-home que existe queda igual`(@TempDir home: Path, @TempDir fuera: Path) {
+        val modelo = Files.writeString(fuera.resolve("ggml-base.bin"), "x").toString()
+        val v6 = AppConfig(llm = LlmConfig(configVersion = 6), voice = VoiceConfig(stt = SttConfig(whisperModelPath = modelo)))
+        assertEquals(modelo, v6.migrated(home).voice.stt.whisperModelPath)
     }
 
     @Test

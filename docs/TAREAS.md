@@ -146,9 +146,8 @@ Qué se hizo:
   voz entra **apagada** (`enabled: false`), así que la migración es invisible.
   `AppConfig.resolvedVoice()` hereda URL y clave del motor de inferencia activo si
   quedan vacías.
-- **UI**: botón de micrófono en `ComposerBar`, barra de voz (`VoiceBar`) con el
-  botón de chat por voz, comandos `/voz`, `/dictar` y `/voz-off`, y **Ajustes → Voz**
-  (`VoiceSettings`).
+- **UI**: botón de micrófono en `ComposerBar`, barra de voz (`VoiceBar`), comandos
+  `/voz`, `/dictar` y `/voz-off`, y **Ajustes → Voz** (`VoiceSettings`).
 - **Errores tipados**: `VoiceException` + `VoiceErrorCode` con código y `retryable`,
   igual que `LlmException`. Sin motor configurado, la UI lo dice y no falla en
   silencio.
@@ -182,6 +181,146 @@ Pendiente (fuera de V1, ideas):
       proyecto).
 
 ---
+
+### 0.7 Voces sintéticas locales (P5)
+
+**Estado:** IMPLEMENTADO (2026-12-05) — código, tests (557 en verde) y compilación de la app.
+Verificado a nivel de sistema en esta máquina (**sin `espeak-ng`**): sherpa-onnx **v1.13.8**
+(`linux-x64-shared`) + Piper `es_ES-carlfm-x_low-int8` (0.37 s para 3.1 s de audio, RTF 0.12)
++ Kokoro int8 con Dora en español (`--sid=28`, 2.5 s para 3.5 s de audio, RTF 0.71), ambos WAV
+PCM 16 mono. Pendiente la verificación **dentro de la app** (descarga desde la UI y escucha) y
+el criterio de "primera frase ~2 s": con Kokoro y la carga del modelo tardó ~3.3 s en esta
+máquina (Piper sí está por debajo). Diseño completo en `.local/planes/P5-voces-sinteticas.md`.
+
+- [x] `DescriptorSherpa` (release 1.x, variante `cpu`), `SherpaManager` y `SherpaTextToSpeech`
+      (Kokoro y VITS/Piper): un proceso `sherpa-onnx-offline-tts` por síntesis, con `--sid`,
+      hilos y velocidad; errores tipados y respaldo de versión como en P1.
+- [x] Catálogo `voice.sherpa.CatalogoVoces` (Kokoro int8/completa + 7 voces Piper en español,
+      con sus hablantes y tamaños) y `GestorVoces` (descarga reanudable y verificada a
+      `models/voces/<id>`, extracción atómica, borrado).
+- [x] Limpieza del texto y **lectura por frases** (`TextoParaVoz`, `LectorEnVoz`), con la
+      siguiente frase sintetizada mientras suena la actual.
+- [x] UI: **Modelos → Voces para leer** (descargar, probar, usar, quitar, estado del binario),
+      **Ajustes → Voz → Locución → Local (voces neuronales)** (voz, hablante, velocidad, hilos)
+      y botón **"Leer en voz alta"** en cada respuesta del asistente.
+- [ ] Tool `speak` (el modelo pide hablar): sigue como pendiente de V1; la voz la enciende el
+      usuario.
+- [ ] Runtime con descarga real de Kokoro y una voz Piper, y chat por voz completo
+      (dictado whisper + respuesta sherpa).
+- [ ] JNI (si cargar el modelo por proceso demora demasiado): detrás de la misma interfaz
+      `TextToSpeechGateway`.
+
+Criterios de aceptación (del plan):
+
+- [x] En Linux sin `espeak-ng`, la locución local funciona tras descargar sherpa-onnx y una voz
+      (verificado con el binario y dos voces desde la línea de comandos; falta dentro de la app).
+- [ ] Probar una voz antes de usarla; elegir voz dentro de Kokoro (implementado; falta probarlo
+      en la UI).
+- [ ] Cualquier respuesta puede leerse en voz alta; la primera frase suena en ~2 s o menos
+      (~3.3 s con Kokoro en esta máquina; la carga del modelo se paga una vez por frase).
+
+### 0.8 Modo voz dedicado con gatito (P7)
+
+**Estado:** IMPLEMENTADO F1-F4 (2026-12-06) — 574 tests en verde y verificado en la app:
+entrar a **Modo voz** arranca solo, el gatito se dibuja y reacciona, la advertencia de Kokoro
+se puede cerrar y **Salir** vuelve al chat. Pendiente la conversación completa con micrófono
+real (hablar, respuesta hablada, interrumpir) y anotar la latencia end-to-end que muestra la
+pantalla en esta máquina. Diseño completo en `.local/planes/P7-modo-voz.md`.
+
+- [x] `Screen.VOICE`, destino en la barra lateral, `VoiceModePane` y `GatitoAvatar`.
+- [x] Bucle `startVoiceMode`/`stopVoiceMode` sobre `send()`: arranque automático, endpointing de
+      850 ms sólo en este modo (`ajustesModoVoz` con test), tope de 20 s y TTS obligatorio
+      (fail-fast con guía a Ajustes/Modelos). Dictado y chat por voz siguen igual.
+- [x] Subtítulos de una línea (entendido y frase que suena) con toggle; Interrumpir con botón o
+      Esc sin salir; Salir libera micrófono y altavoz. Historial en el chat activo.
+- [x] `AudioLevelSource` en `voice-api`: micrófono y reproducción exponen RMS; `VoiceSession` y
+      `LectorEnVoz` lo publican; el ViewModel lo sondea a ~30 Hz y lo suaviza.
+- [x] Gatito pixel-art arcade en Canvas: grilla de 120 x 120, un solo color acento, silueta en
+      tramos y ojos/nariz/boca como huecos. Parpadeo, cola pegada al cuerpo que asoma siempre,
+      orejas romas con muesca, boca kawaii en ω en reposo y boca con el nivel real, ojos por
+      ánimo; al hablar rebota con destellos y cola al ritmo, al pensar se balancea con burbujas
+      que crecen y ondulan. Sin marco de escucha y con gato/cola/sombra centrados. Geometría
+      cubierta por `GatitoPixelTest`.
+- [x] Icono de ventana con el gatito (`icon.png`) y barra lateral sin logo/título duplicados;
+      la marca queda en la barra de título de la ventana.
+- [x] Ánimos por reglas (`animoDe`) con histéresis de 2,5 s y tests de reglas.
+- [x] Latencia percibida: muletilla cacheada si el LLM tarda más de 1,2 s, medición del primer
+      audio por turno en pantalla y aviso de Kokoro (~5 s) con acceso a Piper (~3 s).
+- [ ] Runtime completo hablando por micrófono (respuesta hablada, interrupción, salida) y
+      latencia end-to-end anotada.
+- [ ] F5 opcional: barge-in por voz con cancelación de eco (o proveedor speech-to-speech).
+
+Mediciones de etapa (esta máquina, 2026-12-06, CPU 4 hilos; ver el plan):
+
+| Etapa | Medición |
+|---|---|
+| Silencio de endpointing (modo voz) | 850 ms (decisión de producto) |
+| STT `whisper-cli` + `ggml-tiny`, clip de ~4 s | 480-510 ms |
+| TTS Piper `carlfm` int8, frase de ~4 s | 370 ms |
+| TTS Kokoro int8 (Dora), frase de ~4 s | ~1.9-2.5 s |
+| Presupuesto a primer audio (LLM ~1.5 s a la primera frase) | ~3.3 s con Piper; ~4.7 s con Kokoro |
+
+Criterios de aceptación (del plan):
+
+- [x] Entrar al modo inicia la conversación sin pulsar nada más.
+- [x] No se muestra el chat: sólo gatito, estado y subtítulo de una línea.
+- [x] Boca y orejas siguen el audio real; el ánimo cambia con el contenido y no parpadea.
+- [x] Interrumpir corta la voz; Salir libera micrófono y altavoz.
+- [ ] Verificación de runtime completa con voz del usuario.
+
+### 0.6 Imágenes en el chat (P4)
+
+**Estado:** IMPLEMENTADO (2026-12-04) — 511 tests en verde y verificado en la app con
+Qwen3-VL-4B local (`--mmproj`, "loaded multimodal model"): pegar con Ctrl+V, el aviso previo
+con Phi-4-mini, la descripción de una imagen de prueba (texto "PRUEBA 42", formas y colores) y
+una pregunta de seguimiento que usa la misma imagen. Sin probar en runtime: un proveedor
+remoto real (sin claves; el formato está cubierto por tests contra un servidor HTTP local) y la
+API de visión alternativa.
+
+- [x] `ChatMessage.images` → `content` por partes; `llm.vision.ImagePrep` (escala, tope de bytes, girar).
+- [x] `ModelPreset.mmproj`, descarga del par, `--mmproj`; Qwen3-VL en el catálogo (config v9).
+- [x] Adjuntar por botón, arrastrar y Ctrl+V; miniaturas y visor; imágenes guardadas con el chat.
+- [x] API de visión alternativa y aviso previo si nadie puede ver la imagen.
+
+### 0.5 Barra lateral única y tema (P3)
+
+**Estado:** IMPLEMENTADO (2026-12-03) — 498 tests en verde y revisado en la app: barra
+expandida y colapsada, Ctrl+B/N/K, búsqueda sin resultados, estado vacío, menú "…" y click
+derecho, tema claro y oscuro, borrado de un chat (con `chats.json.bak` creado).
+
+- [x] `app.shell` (AppShell, Sidebar, ChatTreeList) y `app.theme`; fuera `NavigationRail` y `ChatScreen`.
+- [x] Cabecera del chat, columna de lectura, acciones al pasar el mouse, estado vacío.
+- [x] Atajos y modo colapsado recordado; ventana recordada (`ui` en `app-config.json`).
+- [x] Guardado atómico + respaldo de `chats.json`; guardado atómico de `app-config.json`.
+
+### 0.4 Proveedores y claves de API (P2)
+
+**Estado:** IMPLEMENTADO (2026-12-03) — 478 tests en verde y verificado en runtime con un
+`llama-server` de prueba que exige `--api-key`: sin clave → HTTP 401; con la clave cargada
+como `{file:…}` desde la app → "Guardar y activar" pasa a REMOTE y el chat responde.
+`credentials.json` queda con permisos 600 y `app-config.json` sin ninguna clave.
+
+- [x] `llm.provider`: catálogo, proveedor por URL, `{env:}`/`{file:}`, `CredentialStore`.
+- [x] Chat, prueba de conexión, `/modelo` y voz toman la clave del proveedor.
+- [x] Migración v8 (claves de los 4 lugares → `credentials.json`).
+- [x] Pantalla Proveedores y campos de clave enmascarados.
+
+### 0.3 Binarios oficiales de llama.cpp y whisper.cpp (P1)
+
+**Estado:** IMPLEMENTADO (2026-12-03) — 461 tests en verde y verificado en runtime:
+instalación limpia que baja `llama-server` b12973 en variante **vulkan** (Radeon
+integrada), la valida y responde al chat; "Buscar actualización" informa "al día";
+`whisper-cli` b5907 (cpu) se descarga desde Ajustes → Voz y transcribe.
+
+- [x] Módulo `binarios`: hardware, releases, variantes, clasificación de fallos,
+      registro con rutas relativas, descarga reanudable con sha256, extracción.
+- [x] Política de versiones: pendiente → siguiente arranque, respaldo, rotas
+      (nunca respaldo ni reinstalación), versión más vieja si la rota era la única,
+      cambio de variante si falla la GPU.
+- [x] `LocalServerManager` reintenta con lo que decide el gestor; `LlamaManager`
+      eliminado. `WhisperManager` y `WhisperCliSpeechToText` usan el mismo gestor.
+- [x] Config v7 y migración (rutas viejas de clones, modelo de voz relativo).
+- [x] UI: tarjetas del binario en Motor y en Ajustes → Voz.
 
 ### 0.2 Modelos de voz: descarga de whisper desde Hugging Face (V2)
 

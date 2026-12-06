@@ -1,0 +1,172 @@
+[
+ {
+  "tag_name": "v1.9.6",
+  "draft": false,
+  "prerelease": false,
+  "assets": []
+ },
+ {
+  "tag_name": "b5907",
+  "draft": false,
+  "prerelease": true,
+  "assets": [
+   {
+    "name": "whisper-b5907-xcframework.zip",
+    "browser_download_url": "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-b5907-xcframework.zip",
+    "size": 67242929,
+    "digest": "sha256:2482ad38f3c8f25a0521d284c9ad3e5838aaa812f57c936f32624b9b7b1bc36c"
+   },
+   {
+    "name": "whisper-bin-ubuntu-arm64.tar.gz",
+    "browser_download_url": "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-ubuntu-arm64.tar.gz",
+    "size": 4623550,
+    "digest": "sha256:da2e86ac058e1db0281167355428665b82c0d92e4506d186a3894bec55ceefef"
+   },
+   {
+    "name": "whisper-bin-ubuntu-x64.tar.gz",
+    "browser_download_url": "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-ubuntu-x64.tar.gz",
+    "size": 10413708,
+    "digest": "sha256:a6199027fe5b4239c84171d2bca4c0ff44ec86a515494d5a39b237b212d429bd"
+   },
+   {
+    "name": "whisper-bin-win-cpu-arm64.zip",
+    "browser_download_url": "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-win-cpu-arm64.zip",
+    "size": 4379517,
+    "digest": "sha256:4e522946827dcbc517d3cd7ee8d6cfe760e8143076924ac8513622694aa3ccfd"
+   },
+   {
+    "name": "whisper-bin-win-cuda-11.8.0-x64.zip",
+    "browser_download_url": "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-win-cuda-11.8.0-x64.zip",
+    "size": 766166703,
+    "digest": "sha256:0ac127220f4f2f97b93a183327a67d177cdbd8c755f0d5c91b56fda7196eff77"
+   },
+   {
+    "name": "whisper-bin-win-cuda-12.4.0-x64.zip",
+    "browser_download_url": "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-win-cuda-12.4.0-x64.zip",
+    "size": 735571214,
+    "digest": "sha256:34f872ce724ca1ff0a4afca481853e5ee74250f8cb22153e499f953562846039"
+   },
+   {
+    "name": "whisper-bin-win-cuda-13.5-arm64.zip",
+    "browser_download_url": "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-win-cuda-13.5-arm64.zip",
+    "size": 437734473,
+    "digest": "sha256:4414eb6fc3e6b15fa1035bf4d51283b09c42f2e1db0243dd812edee1cfc0426a"
+   },
+   {
+    "name": "whisper-bin-win-opencl-adreno-arm64.zip",
+    "browser_download_url": "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-win-opencl-adreno-arm64.zip",
+    "size": 5142074,
+    "digest": "sha256:570835f6b58fec40b8199f38c26362264c676a4cf7e291d3910d266fdcf3619c"
+   },
+   {
+    "name": "whisper-bin-Win32.zip",
+    "browser_download_url": "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-Win32.zip",
+    "size": 5742070,
+    "digest": "sha256:6758a64559eaf8a83e74b50040a234fb9a690c6e97190c1576216c90bbd8f7ec"
+   },
+   {
+    "name": "whisper-bin-x64.zip",
+    "browser_download_url": "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-x64.zip",
+    "size": 9168428,
+    "digest": "sha256:ecca07b277d943e9b9f4712856a144b857271a6b333104e511e1988e80db582b"
+   },
+   {
+    "name": "whisper-blas-bin-Win32.zip",
+    "browser_download_url": "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-blas-bin-Win32.zip",
+    "size": 12773696,
+    "digest": "sha256:218b546b6b5fd7dbca50e9c06c66c77876dd229a5c7631f0e561126b245e2537"
+   },
+   {
+    "name": "whisper-blas-bin-x64.zip",
+    "browser_download_url": "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-blas-bin-x64.zip",
+    "size": 21955392,
+    "digest": "sha256:98a4691eb23a3a2afe91b0773bea5b2b4bcd5e7432a49e588724e84268711f11"
+   }
+  ]
+ },
+ {
+  "tag_name": "v1.9.5",
+  "draft": false,
+  "prerelease": false,
+  "assets": []
+ },
+ {
+  "tag_name": "b5454",
+  "draft": false,
+  "prerelease": true,
+  "assets": [
+   {
+    "name": "whisper-b5454-xcframework.zip",
+    "browser_download_url": "https://github.com/ggml-org/whisper.cpp/releases/download/b5454/whisper-b5454-xcframework.zip",
+    "size": 65816082,
+    "digest": "sha256:e57f8c48933000acabc13bb913fbe82805d483a2deff692cc6738836bd92393b"
+   },
+   {
+    "name": "whisper-bin-ubuntu-arm64.tar.gz",
+    "browser_download_url": "https://github.com/ggml-org/whisper.cpp/releases/download/b5454/whisper-bin-ubuntu-arm64.tar.gz",
+    "size": 4608377,
+    "digest": "sha256:6b95ebfc60447df48e70ef00a73bdc3f41679ed2d01ef465827206a2ff325149"
+   },
+   {
+    "name": "whisper-bin-ubuntu-x64.tar.gz",
+    "browser_download_url": "https://github.com/ggml-org/whisper.cpp/releases/download/b5454/whisper-bin-ubuntu-x64.tar.gz",
+    "size": 10364195,
+    "digest": "sha256:a72becf15d7917f990f6313867a52638b82b7f9ef237fb0c980dac56a135781c"
+   },
+   {
+    "name": "whisper-bin-win-cpu-arm64.zip",
+    "browser_download_url": "https://github.com/ggml-org/whisper.cpp/releases/download/b5454/whisper-bin-win-cpu-arm64.zip",
+    "size": 4371193,
+    "digest": "sha256:28c37e7b598c3d9bbfef94f3bd67f2ee6f12b7c86f3da5edcf5e4308d615ff6d"
+   },
+   {
+    "name": "whisper-bin-win-cuda-11.8.0-x64.zip",
+    "browser_download_url": "https://github.com/ggml-org/whisper.cpp/releases/download/b5454/whisper-bin-win-cuda-11.8.0-x64.zip",
+    "size": 284761231,
+    "digest": "sha256:e81c86c542be6e3d7b7245392d4e1c52ab6e5c61dbe38721754bc0ab59d4d027"
+   },
+   {
+    "name": "whisper-bin-win-cuda-12.4.0-x64.zip",
+    "browser_download_url": "https://github.com/ggml-org/whisper.cpp/releases/download/b5454/whisper-bin-win-cuda-12.4.0-x64.zip",
+    "size": 684913404,
+    "digest": "sha256:afef0b881c500958921c3f5523b50e59ee2ec9b6f5cbd25b324c51ed308a957a"
+   },
+   {
+    "name": "whisper-bin-win-cuda-13.4-arm64.zip",
+    "browser_download_url": "https://github.com/ggml-org/whisper.cpp/releases/download/b5454/whisper-bin-win-cuda-13.4-arm64.zip",
+    "size": 291157544,
+    "digest": "sha256:6184ae8887d38ea9add68e883b9c846e7bf562ba1bf619ffc7ee9f8ec7e1699c"
+   },
+   {
+    "name": "whisper-bin-win-opencl-adreno-arm64.zip",
+    "browser_download_url": "https://github.com/ggml-org/whisper.cpp/releases/download/b5454/whisper-bin-win-opencl-adreno-arm64.zip",
+    "size": 4944716,
+    "digest": "sha256:915b48289f362c5f4cf33f3ffdd30f1f43de68f6103a3088858e346635719007"
+   },
+   {
+    "name": "whisper-bin-Win32.zip",
+    "browser_download_url": "https://github.com/ggml-org/whisper.cpp/releases/download/b5454/whisper-bin-Win32.zip",
+    "size": 5523979,
+    "digest": "sha256:b6cb078ee5d4df0f9dcdb4f820210c59bd6534c84fdb13c35bc8a51d1233451f"
+   },
+   {
+    "name": "whisper-bin-x64.zip",
+    "browser_download_url": "https://github.com/ggml-org/whisper.cpp/releases/download/b5454/whisper-bin-x64.zip",
+    "size": 8928640,
+    "digest": "sha256:6ba69e3482d7826214f90a6a9c84ca07782aec1e1d0c6a7c30c994fd5d816ccb"
+   },
+   {
+    "name": "whisper-blas-bin-Win32.zip",
+    "browser_download_url": "https://github.com/ggml-org/whisper.cpp/releases/download/b5454/whisper-blas-bin-Win32.zip",
+    "size": 12555466,
+    "digest": "sha256:d53f98a031ae73f5f4fff8e134c0c0b5eafe3361f69c660d9fb1c85d102db34a"
+   },
+   {
+    "name": "whisper-blas-bin-x64.zip",
+    "browser_download_url": "https://github.com/ggml-org/whisper.cpp/releases/download/b5454/whisper-blas-bin-x64.zip",
+    "size": 21715607,
+    "digest": "sha256:b1158bd10edf92c9799149a6fc5d3e58da3f495241d6fb3423088130e88ffbf3"
+   }
+  ]
+ }
+]

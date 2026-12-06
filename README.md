@@ -16,8 +16,9 @@ información** — si no hay una referencia que lo respalde, lo dice.
   apuntar a cualquier API compatible (Ollama, LM Studio, vLLM, OpenAI…).
 - **`voice-api/`** — Fachada de voz: captura el micrófono, detecta el fin de la frase y
   transcribe (dictado) o sintetiza la respuesta (locución). Motores remotos compatibles con
-  OpenAI o **locales** (whisper.cpp, motor de voz del sistema). Sin SDK de voz y sin ktor.
-  También el catálogo de modelos de voz y el instalador/detector de `whisper-cli`.
+  OpenAI o **locales** (whisper.cpp, motor de voz del sistema, voces neuronales de
+  sherpa-onnx). Sin SDK de voz y sin ktor. También los catálogos de modelos de voz y de voces,
+  y los instaladores de `whisper-cli` y `sherpa-onnx-offline-tts`.
 - **`estructuras/`** — Estructuras de datos reutilizables (árboles, colas, pilas).
 
 Cada módulo está dividido en paquetes por área (`llm.api`, `rag.agent`, `app.chat`…) — el mapa
@@ -89,6 +90,21 @@ referencia de API. |
   con barra de progreso y reanudación, y "Usar para el dictado" los deja activos. El binario
   `whisper-cli` se detecta o se instala desde Ajustes → Voz. Los modelos de voz van en un
   catálogo **aparte** del de los LLM: nunca se confunden ni activan el motor equivocado.
+- **Voces neuronales locales** (sherpa-onnx): en **Modelos → Voces para leer** se descargan
+  voces de **Kokoro** (multilingüe, 54 voces con tres en español) o voces **Piper en español**
+  livianas; **Probar** lee una frase y "Usar" elige la voz de la locución. Suenan en el equipo
+  sin internet y sin `espeak-ng`; el binario oficial `sherpa-onnx-offline-tts` se gestiona como
+  los de P1 (se actualiza solo y vuelve atrás si una versión falla). Cada respuesta del
+  asistente tiene un botón **"Leer en voz alta"** que la lee por frases: la siguiente se
+  sintetiza mientras suena la actual.
+- **Modo voz dedicado**: en la barra lateral hay una pantalla sólo para conversar hablando.
+  No muestra el chat: al entrar arranca solo y alterna escucha y respuesta sin tocar nada; un
+  **gatito pixel-art** (arcade y minimalista, todo en tu color acento) se anima con el audio
+  real del micrófono y del altavoz y cambia de ánimo según lo que se dice: al hablar rebota y
+  destella, al pensar balancea burbujas. Tiene **subtítulos de una línea**, **Interrumpir**
+  (botón o Esc) y **Salir** que libera el micrófono. Lo dicho y lo respondido queda en el chat
+  activo. Conviene una voz Piper (primera frase en ~3 s); con Kokoro la pantalla avisa (se
+  cierra con la × o tras el primer audio) y ofrece cambiarla.
 
 ## Regla central: no inventar sin referencia
 
@@ -120,10 +136,10 @@ Todo se configura en `app-home/config/app-config.json` (se crea solo en el prime
 ```jsonc
 {
   "llm": {
-    "configVersion": 5,
+    "configVersion": 10,
     "mode": "LOCAL",                  // LOCAL (llama-server) | REMOTE (API compatible OpenAI)
     "remoteBaseUrl": "http://localhost:11434/v1",
-    "apiKey": "",
+    // Las claves NO van acá: viven en config/credentials.json (ver "Claves de API").
     "modelName": "phi-4-mini",
     "hfRepo": "unsloth/Phi-4-mini-instruct-GGUF",
     "hfFile": "Phi-4-mini-instruct-Q4_K_M.gguf",
@@ -133,14 +149,11 @@ Todo se configura en `app-home/config/app-config.json` (se crea solo en el prime
     "maxTokens": 1024,
     "chatTimeoutMs": 0,               // 0 = sin límite de tiempo por respuesta
     "loadTimeoutMs": 180000,          // espera máxima a llama-server
-    "llamaServerPath": "",            // vacío = autodetecta (clon compilado → PATH)
-    "llamaRepoUrl": "https://github.com/ggml-org/llama.cpp.git",
-    "llamaRepoVersion": "",           // rama/tag (vacío = HEAD)
-    "llamaRepoDir": "",               // vacío = <app-home>/llama.cpp
-    "gitBin": "git",
-    "buildFromSource": true,          // true = clona y compila llama-server con cmake
+    "llamaServerPath": "",            // vacío = el llama-server oficial que baja la app
+    "llamaVariante": "auto",          // auto | cpu | vulkan | cuda-12 | cuda-13 | rocm
+    "autoActualizarBinarios": true,   // busca versiones nuevas (se aplican al siguiente arranque)
     "localPort": 8081,                // si está ocupado, prueba los 19 siguientes
-    "modelsDir": "models",
+    "modelsDir": "models/texto",
     "hfToken": "",                    // solo si el repo de HF lo exige
     "modelCatalog": [ … ],            // catálogo de modelos (pantalla Modelos)
     "apiPresets": [ … ]               // colección de APIs (pantalla Motor)
@@ -149,7 +162,7 @@ Todo se configura en `app-home/config/app-config.json` (se crea solo en el prime
     "githubSources": [ { "owner": "…", "repo": "…", "ref": "", "paths": ["docs/"] } ],
     "internalDocsDirs": ["internal-docs"],
     "systemPromptFile": "config/system_prompt.md",
-    "chunkSize": 1200,
+    "chunkSize": 1600,
     "topK": 5
   },
   "tools": {
@@ -178,21 +191,24 @@ Todo se configura en `app-home/config/app-config.json` (se crea solo en el prime
     "stt": {
       "provider": "NONE",            // NONE | OPENAI | WHISPER_CLI
       "baseUrl": "",                 // vacío = hereda la del motor de inferencia activo
-      "apiKey": "",                  // vacío = hereda la del motor de inferencia activo
-      "model": "whisper-1",
+      "model": "whisper-1",          // la clave es la del proveedor de la URL (credentials.json)
       "language": "es",              // vacío = que lo detecte el motor
       "whisperCliPath": "",          // vacío = autodetectar en el PATH (con WHISPER_CLI)
       "whisperModelPath": "",        // modelo GGML de whisper (con WHISPER_CLI)
       "timeoutMs": 60000
     },
     "tts": {
-      "provider": "NONE",            // NONE | OPENAI | SYSTEM
+      "provider": "NONE",            // NONE | OPENAI | SYSTEM | SHERPA (voces neuronales locales)
       "baseUrl": "",                 // vacío = hereda la del motor de inferencia activo
-      "apiKey": "",
       "model": "tts-1",
       "voice": "alloy",
       "speed": 1.0,
-      "timeoutMs": 60000
+      "timeoutMs": 60000,
+      "sherpaVoz": "kokoro-int8-multi-lang-v1_0",  // id del catálogo de voces
+      "sherpaHablante": -1,          // --sid dentro de Kokoro; -1 = el de español por defecto
+      "sherpaHilos": 0,              // 0 = automático
+      "sherpaPath": "",              // vacío = el binario oficial que descarga la app
+      "sherpaVelocidad": 1.0
     },
     "capture": {
       "sampleRate": 16000,           // 16 kHz es lo que pide whisper
@@ -204,14 +220,33 @@ Todo se configura en `app-home/config/app-config.json` (se crea solo en el prime
     "speakAnswers": true,            // leer en voz alta la respuesta del chat por voz
     "maxSpeakChars": 1200,           // tope de caracteres hablados
     "models": [ … ],                 // catálogo de modelos de voz (los .bin de whisper.cpp)
-    "modelsDir": "models/voz"        // dónde se guardan los modelos de voz descargados
+    "modelsDir": "models/voz",       // dónde se guardan los modelos de voz descargados
+    "vocesDir": "models/voces"       // dónde se guardan las voces de sherpa-onnx
   }
 }
 ```
 
+### Claves de API
+
+Una clave **por proveedor** (Google Gemini, OpenAI, NVIDIA NIM, OpenRouter, Groq, xAI, servidores
+propios), compartida por todas sus APIs guardadas y por la voz. Se cargan en **Motor → API remota →
+Proveedores** y se guardan aparte, en `app-home/config/credentials.json` (permisos `600`), nunca en
+`app-config.json`: así compartir la config no lleva secretos. La UI sólo las muestra enmascaradas.
+
+```json
+{ "version": 1,
+  "keys": { "google": "{env:GEMINI_API_KEY}", "openai": "sk-…", "custom:mi-vllm.lan:8000": "{file:~/.secrets/vllm}" } }
+```
+
+- `{env:VAR}` lee una variable de entorno y `{file:ruta}` un archivo (`~/` y rutas relativas a
+  `config/`): la clave no queda escrita en ningún archivo de la app.
+- Sin nada guardado, se usa la variable estándar del proveedor (`OPENAI_API_KEY`,
+  `GEMINI_API_KEY`/`GOOGLE_API_KEY`, `NVIDIA_API_KEY`, `OPENROUTER_API_KEY`, `GROQ_API_KEY`, `XAI_API_KEY`).
+- El proveedor se deduce de la URL; un servidor propio tiene su clave por host (`custom:<host:puerto>`).
+
 Las secciones `tools`, `outputs`, `latex` y `mcp` se editan también desde **Ajustes →
 Herramientas** (la app las guarda al instante). La sección `voice` se edita desde **Ajustes →
-Voz**. Una config v3 se migra sola a la v5 y queda exactamente igual de comportamiento.
+Voz**. Una config vieja se migra sola a la v10 (la actual) sin cambiar de comportamiento.
 
 Los chats (carpetas, mensajes, tarjetas de herramientas y adjuntos) se guardan aparte, en
 `app-home/config/chats.json`. Los archivos que crea o descarga el modelo van a
@@ -221,12 +256,16 @@ Los chats (carpetas, mensajes, tarjetas de herramientas y adjuntos) se guardan a
 (`https://huggingface.co/unsloth/Phi-4-mini-instruct-GGUF/resolve/main/Phi-4-mini-instruct-Q4_K_M.gguf`,
 ~2.4 GB) — rápido y bueno en español; se descarga solo al primer arranque, con reanudación si se corta.
 
-**Requisitos**: JDK 21, Gradle, y `llama-server` de llama.cpp en el PATH (o indicar la ruta en
-`llm.llamaServerPath`). Opcional: **TeX Live o MiKTeX** en el PATH, sólo para la tool
+**Requisitos**: un JDK 17 o más nuevo para lanzar Gradle (sirve el del sistema, incluido el 25). El
+proyecto compila y corre con **JDK 21** vía toolchain de Gradle: si no está instalado, Gradle lo
+descarga solo. No hace falta instalar Gradle (se usa `./gradlew`). Tampoco llama.cpp: la app baja el
+`llama-server` oficial de sus releases en la variante de tu equipo (CPU, Vulkan, CUDA o ROCm) y lo
+mantiene actualizado (sin red, sirve uno del PATH o el de `llm.llamaServerPath`). Opcional: **TeX Live o MiKTeX** en el PATH, sólo para la tool
 `latex_compile` (la matemática del chat funciona sin él). Opcional para la voz: **whisper.cpp**
-(`whisper-cli` + su modelo GGML) para el dictado local, y un motor de voz del sistema
-(`powershell`/`say`/`espeak-ng`) para la locución local; si falta alguno, la app lo dice con
-una guía de instalación.
+(la app baja el `whisper-cli` oficial; el modelo GGML se elige en Modelos) para el dictado local, y
+para la locución local **sherpa-onnx** (la app baja el binario y las voces; no necesita
+`espeak-ng`) o un motor de voz del sistema (`powershell`/`say`/`espeak-ng`); si falta alguno, la
+app lo dice con una guía de instalación.
 
 ## Pantallas
 
@@ -237,7 +276,9 @@ La barra lateral (colapsable) tiene cuatro secciones:
   herramientas, adjuntos descargables, el estado de permisos del chat y la **barra de voz**
   (dictado y chat por voz).
 - **Modelos**: catálogo con Descargar (barra + Cancelar), Usar (reinicia el motor con ese
-  modelo), agregar repo/archivo de HF (con "Listar .gguf").
+  modelo), agregar repo/archivo de HF (con "Listar .gguf"). El segmentado tiene **Texto**,
+  **Modelos de voz** (dictado) y **Voces para leer** (locución con sherpa-onnx: descargar,
+  probar y usar).
 - **Motor**: segmentado LOCAL/REMOTE, colección de APIs compatibles con OpenAI
   (Ollama/LM Studio de ejemplo) con "Probar conexión", documentación propia por API y
   "Volver a modelo local".
@@ -249,6 +290,9 @@ La barra lateral (colapsable) tiene cuatro secciones:
 ```bash
 ./gradlew :frontend:run
 ```
+
+No hace falta `JAVA_HOME`: Gradle 9 corre con el JDK que tengas y la app se ejecuta con el JDK 21
+del toolchain (`build.gradle.kts`, `jdkDelProyecto`).
 
 En desarrollo todo (config, modelos, docs internas) vive en `<raíz>/app-home`.
 
@@ -281,8 +325,27 @@ En desarrollo todo (config, modelos, docs internas) vive en `<raíz>/app-home`.
 - [x] **V2 — modelos de voz**: descarga de los modelos de whisper desde Hugging Face (con
       progreso y reanudación), binario `whisper-cli` detectable o instalable, y catálogo de
       voz **separado** del de los LLM (nunca activan el motor equivocado).
+- [x] **P1 — binarios oficiales**: `llama-server` y `whisper-cli` se descargan de las releases
+      oficiales en la variante del equipo, se actualizan en el siguiente arranque y una versión
+      rota se revierte sola (módulo `binarios`). Ya no se clona ni se compila nada.
+- [x] **P2 — proveedores y claves**: una clave por proveedor en `credentials.json` (600), con
+      `{env:}`/`{file:}` y variable estándar de respaldo; pantalla Proveedores con prueba y
+      listado de modelos; ninguna clave en `app-config.json`.
+- [x] **P3 — barra lateral única**: chats y navegación en una sola barra (colapsable, Ctrl+B),
+      buscador de chats (Ctrl+K), tema derivado del acento con contraste comprobado, mensajes en
+      columna centrada y `chats.json` con guardado atómico y respaldo.
+- [x] **P4 — imágenes en el chat**: adjuntar (botón, arrastrar, Ctrl+V), modelos locales con
+      visión (Qwen3-VL + `mmproj`) o una API multimodal, y API de visión alternativa.
+- [x] **P5 — voces neuronales locales**: sherpa-onnx con Kokoro (3 voces en español) y Piper,
+      catálogo con descarga y prueba, locución por frases y botón "Leer en voz alta" en cada
+      respuesta; funciona en Linux sin `espeak-ng`.
+- [x] **Perfil Silvy**: el asistente se presenta como Silvy, asistente de desarrollo de
+      FunshiEngine, en todos los modos (`config/perfil.md`, Ajustes → Perfil del asistente).
+- [x] **Documentación multilingüe al día**: `doc/` de FunshiEngineOpenGL, CLI y Assets
+      desde GitHub en sus 6 idiomas; se usa la versión del idioma de la pregunta y la
+      respuesta no salta de idioma. Búsqueda que entiende C++, plantillas y seguimientos.
 - [x] **Arquitectura modular**: un paquete por área en los tres módulos.
-- [x] **Tests**: 402 tests deterministas con JUnit 5 (`./gradlew test`), reglas en
+- [x] **Tests**: 557 tests deterministas con JUnit 5 (`./gradlew test`), reglas en
       `docs/TESTING.md`.
 - [x] **Verificador determinista de citas**: cada `[n]` de la respuesta se comprueba contra su
       fuente; la respuesta muestra si está respaldada.

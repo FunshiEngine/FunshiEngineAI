@@ -24,6 +24,10 @@ import voice.tts.SystemTextToSpeech
  */
 class VoiceService(
     private val configProvider: () -> VoiceConfig,
+    /** whisper-cli oficial (P1); null = sólo ruta propia o PATH. */
+    private val whisper: voice.local.WhisperManager? = null,
+    /** sherpa-onnx oficial (P5); null = sin voces neuronales. */
+    private val sherpa: voice.local.SherpaManager? = null,
 ) {
 
     /** Config de voz actual. */
@@ -69,6 +73,9 @@ class VoiceService(
                     modelPath = model,
                     language = cfg.stt.language,
                     timeoutMs = cfg.stt.timeoutMs,
+                    baseDir = whisper?.baseDir,
+                    gestionado = { whisper?.gestor?.listo() },
+                    seguimiento = whisper?.gestor?.seguimiento,
                 )
             }
         }
@@ -99,7 +106,29 @@ class VoiceService(
                 )
             }
             TtsProvider.SYSTEM -> SystemTextToSpeech(timeoutMs = cfg.tts.timeoutMs)
+            TtsProvider.SHERPA -> sherpaTts(cfg.tts.sherpaVoz, cfg.tts.sherpaHablante)
         }
+    }
+
+    /**
+     * Motor de sherpa-onnx para una voz concreta (también para "Probar" una
+     * voz sin cambiar la configuración).
+     */
+    fun sherpaTts(vozId: String, hablante: Int = -1): voice.tts.SherpaTextToSpeech {
+        val cfg = config()
+        val gestor = sherpa ?: throw VoiceException(VoiceErrorCode.CONFIG_INVALIDA, "sherpa-onnx no está disponible en esta instalación.")
+        val voz = voice.sherpa.CatalogoVoces.porId(vozId)
+            ?: throw VoiceException(VoiceErrorCode.CONFIG_INVALIDA, "Elegí una voz en Modelos → Voces.")
+        return voice.tts.SherpaTextToSpeech(
+            binario = { gestor.ensureReady() },
+            vozDir = gestor.baseDir.resolve(cfg.vocesDir).resolve(voz.id),
+            voz = voz,
+            hablante = hablante,
+            velocidad = cfg.tts.sherpaVelocidad,
+            hilos = cfg.tts.sherpaHilos,
+            timeoutMs = maxOf(cfg.tts.timeoutMs, 120_000),
+            seguimiento = if (gestor.esOficial()) gestor.gestor.seguimiento else null,
+        )
     }
 
     /** Problemas de la configuración de voz (vacío = todo bien). */

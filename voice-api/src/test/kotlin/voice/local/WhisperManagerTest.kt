@@ -1,63 +1,68 @@
 package voice.local
 
+import binarios.Instalada
+import binarios.Registro
 import java.nio.file.Files
 import java.nio.file.Path
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import voice.config.SttConfig
 import voice.config.VoiceConfig
 
 /**
- * El binario de whisper.cpp se busca en el clon local: varias rutas, porque
- * cmake deja el ejecutable en sitios distintos según el generador (MSVC lo
- * mete en `build/bin/Release`).
+ * whisper-cli: ruta propia → binario oficial instalado en `<app-home>/bin/whisper`
+ * → PATH. Ya no se clona ni se compila nada.
  */
 class WhisperManagerTest {
 
-    private fun manager(home: Path, cfg: VoiceConfig = VoiceConfig()) =
-        WhisperManager({ cfg }, home)
+    private fun manager(home: Path, cfg: VoiceConfig = VoiceConfig()) = WhisperManager({ cfg }, home)
 
-    @Test
-    fun `los candidatos incluyen el binario del build de cmake`(@TempDir home: Path) {
-        val cands = manager(home).candidateRepoBinaries()
-        val esperado = home.resolve("whisper.cpp").resolve("build/bin")
-        assertTrue(cands.any { it.startsWith(esperado) }, "candidates: $cands")
+    /** Simula una instalación oficial (lo que deja el gestor tras descargar). */
+    private fun instalarOficial(home: Path): Path {
+        val base = home.resolve("bin/whisper")
+        val exe = Files.createDirectories(base.resolve("b5907-cpu/build/bin")).resolve("whisper-cli")
+        Files.writeString(exe, "#!/bin/sh")
+        Files.writeString(exe.resolveSibling("libwhisper.so"), "")
+        Registro.escribir(
+            base,
+            Registro(activa = Instalada("b5907", "cpu", dir = "b5907-cpu", ejecutable = "b5907-cpu/build/bin/whisper-cli")),
+        )
+        return exe
     }
 
     @Test
-    fun `los candidatos incluyen la variante de MSVC`(@TempDir home: Path) {
-        val cands = manager(home).candidateRepoBinaries()
-        assertTrue(cands.any { it.toString().contains("Release") }, "candidates: $cands")
+    fun `una ruta propia que no existe no devuelve nada`(@TempDir home: Path) {
+        val cfg = VoiceConfig(stt = SttConfig(whisperCliPath = home.resolve("no-existe").toString()))
+        assertEquals(null, manager(home, cfg).findBinary())
     }
 
     @Test
-    fun `el nombre viejo del ejecutable tambien es candidato`(@TempDir home: Path) {
-        val cands = manager(home).candidateRepoBinaries()
-        assertTrue(cands.any { it.fileName.toString().startsWith("main") }, "candidates: $cands")
+    fun `una ruta propia válida manda sobre el oficial`(@TempDir home: Path) {
+        instalarOficial(home)
+        val propio = Files.writeString(home.resolve("mi-whisper"), "x")
+        val m = manager(home, VoiceConfig(stt = SttConfig(whisperCliPath = propio.toString())))
+        assertEquals(propio.toString(), m.findBinary())
+        assertFalse(m.esOficial())
     }
 
     @Test
-    fun `sin binario no se encuentra ninguno`(@TempDir home: Path) {
+    fun `sin ruta propia se usa el oficial instalado, con sus librerías en el entorno`(@TempDir home: Path) {
+        val exe = instalarOficial(home)
         val m = manager(home)
-        assertTrue(m.findBinary() == null || Files.isRegularFile(Path.of(m.findBinary()!!)))
+        val listo = m.listo()!!
+        assertEquals(exe.toAbsolutePath().normalize(), listo.ejecutable.toAbsolutePath().normalize())
+        assertTrue(m.esOficial())
+        val libs = listo.entorno.values.single()
+        assertTrue(libs.startsWith(exe.parent.toAbsolutePath().toString()), libs)
     }
 
     @Test
-    fun `una ruta explicita que no existe no devuelve nada`(@TempDir home: Path) {
-        val cfg = VoiceConfig(
-            stt = voice.config.SttConfig(whisperCliPath = home.resolve("no-existe.exe").toString()),
-        )
-        assertTrue(manager(home, cfg).findBinary() == null)
-    }
-
-    @Test
-    fun `una ruta explicita valida se usa`(@TempDir home: Path) {
-        val bin = home.resolve("whisper-cli.exe")
-        Files.writeString(bin, "x")
-        val cfg = VoiceConfig(
-            stt = voice.config.SttConfig(whisperCliPath = bin.toString()),
-        )
-        val encontrado = manager(home, cfg).findBinary()
-        assertTrue(encontrado != null && encontrado.endsWith("whisper-cli.exe"), "encontrado: $encontrado")
+    fun `el registro guarda la ruta relativa al app-home`(@TempDir home: Path) {
+        instalarOficial(home)
+        val texto = Files.readString(home.resolve("bin/whisper/installed.json"))
+        assertFalse(texto.contains(home.toString()))
     }
 }

@@ -5,6 +5,10 @@ pluginManagement {
         mavenCentral()
     }
 }
+plugins {
+    // Descarga el JDK del toolchain (21) si no está instalado.
+    id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0"
+}
 dependencyResolutionManagement {
     repositories {
         google()
@@ -12,4 +16,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "docs-chatbot"
-include(":llm-api", ":voice-api", ":backend", ":frontend", ":estructuras")
+include(":binarios", ":llm-api", ":voice-api", ":backend", ":frontend", ":estructuras")

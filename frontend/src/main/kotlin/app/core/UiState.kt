@@ -1,7 +1,28 @@
 package app.core
 
 /** Pantalla visible del asistente. */
-enum class Screen { LOADING, CHAT, MODELS, APIS, SETTINGS }
+enum class Screen { LOADING, CHAT, VOICE, MODELS, APIS, SETTINGS }
+
+/** Fase del modo voz dedicado (P7). */
+enum class VozFase {
+    /** Se entró a la pantalla pero el bucle todavía no arrancó. */
+    INACTIVA,
+
+    /** El micrófono está abierto esperando la frase. */
+    ESCUCHANDO,
+
+    /** Se transcribió: el modelo está respondiendo. */
+    PENSANDO,
+
+    /** La respuesta se está leyendo en voz alta. */
+    HABLANDO,
+
+    /** No se pudo seguir (micrófono, motor o configuración). */
+    ERROR,
+}
+
+/** Ánimo visible del gatito (P7): seis grupos, sin modelo de emociones. */
+enum class GatitoAnimo { NEUTRA, FELIZ, CURIOSA, PENSATIVA, TRISTE }
 
 /** Progreso de una operación en curso (descarga, clonado, compilado). */
 data class UiProgress(
@@ -69,6 +90,8 @@ data class UiMessage(
     val attachments: List<UiAttachment> = emptyList(),
     /** Verificación de citas (sólo en modo Docs). */
     val citation: UiCitation? = null,
+    /** Imágenes adjuntas (P4): rutas relativas al `app-home`. */
+    val images: List<String> = emptyList(),
 )
 
 /** Archivo documental cargado en un motor (para el panel "Documentación"). */

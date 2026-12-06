@@ -27,7 +27,7 @@ fun themeOption(
     Card(
         modifier = modifier
             // Llamada DIRECTA al ViewModel: antes pasaba por la cadena
-            // SettingsPane → ChatScreen → Main (onThemeChange) y si un eslabón
+            // SettingsPane → AppShell → Main (onThemeChange) y si un eslabón
             // no estaba conectado el click no hacía nada visible.
             .clickable { vm.setTheme(isDark, vm.accentColor) }
             .border(borderWidth, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp)),

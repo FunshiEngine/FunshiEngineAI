@@ -6,7 +6,10 @@ import androidx.compose.runtime.setValue
 import app.core.ChatNode
 import app.core.ChatRow
 import app.core.ChatTree
+import app.core.GatitoAnimo
+import app.core.ModelCatalogKind
 import app.core.Screen
+import app.core.VozFase
 import app.core.UiAttachment
 import app.core.UiCitation
 import app.core.UiDocsFile
@@ -47,8 +50,12 @@ import rag.store.StoredMessage
 import rag.store.StoredToolCall
 import rag.voice.VoiceModelManager
 import voice.catalog.VoiceModelEntry
+import voice.local.SherpaManager
 import voice.local.WhisperManager
 import voice.service.VoiceService
+import voice.session.LectorEnVoz
+import voice.sherpa.EstadoVoz
+import voice.sherpa.GestorVoces
 
 /**
  * Estado y flujo del chat: qué se ve en pantalla y qué se le pide al modelo.
@@ -64,6 +71,12 @@ import voice.service.VoiceService
  */
 class ChatViewModel {
     internal val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    /** Lectura en voz alta pedida desde un mensaje (se cancela al pedir otra). */
+    internal var lecturaVozJob: Job? = null
+    /** Prueba de una voz del catálogo (Modelos → Voces). */
+    internal var pruebaVozJob: Job? = null
+    /** Lector en curso: permite cortar el audio además de la corrutina. */
+    internal var lectorVozActual: LectorEnVoz? = null
     /**
      * Config de la app.
      *
@@ -96,7 +109,27 @@ class ChatViewModel {
      * Voz (V1): elige los motores de dictado y locución según la config.
      * La config se lee en cada llamada (lambda), como en `LlmService`.
      */
-    internal val voiceService = VoiceService({ config.resolvedVoice() })
+    /**
+     * whisper-cli oficial (P1): se descarga de las releases de whisper.cpp en la
+     * variante del hardware, igual que `llama-server`. Nada se compila.
+     */
+    internal val whisper = WhisperManager(
+        { config.voice },
+        AppPaths.home,
+        autoActualizar = { config.llm.autoActualizarBinarios },
+    )
+    /**
+     * sherpa-onnx oficial (P5): voces neuronales locales (Kokoro/Piper), sin
+     * depender de espeak-ng. Se descarga y actualiza como whisper y llama.
+     */
+    internal val sherpa = SherpaManager(
+        { config.voice },
+        AppPaths.home,
+        autoActualizar = { config.llm.autoActualizarBinarios },
+    )
+    /** Voces neuronales descargadas en `<app-home>/models/voces`. */
+    internal val vocesSherpa = GestorVoces({ AppPaths.home.resolve(config.voice.vocesDir) })
+    internal val voiceService = VoiceService({ config.resolvedVoice(llmService.credentials) }, whisper, sherpa)
     /**
      * Modelos de **voz** (V2): catálogo, descarga y activación de los
      * `.bin` de whisper.cpp.
@@ -108,11 +141,6 @@ class ChatViewModel {
     internal val voiceModels = VoiceModelManager({ config.voice }, AppPaths.home) { updated ->
         config = config.copy(voice = updated).save()
     }
-    /**
-     * Binario de whisper.cpp (V2): lo detecta o lo instala (clona + compila),
-     * igual que la app hace con `llama-server`.
-     */
-    internal val whisper = WhisperManager({ config.voice }, AppPaths.home)
     internal var chatJob: Job? = null
     /** Cola de mensajes pendientes mientras no hay engine listo. */
     internal val pendingMessages = mutableListOf<Pair<String, List<ChatMessage>>>()
@@ -156,8 +184,59 @@ class ChatViewModel {
     /** Puerto del servidor local (editable desde la pestaña Motor). */
     var localPort by mutableStateOf(config.llm.localPort)
         internal set
-    /** Compilar llama.cpp si falta el binario (editable desde la pestaña Motor). */
-    var buildFromSource by mutableStateOf(config.llm.buildFromSource)
+    /** Buscar versiones nuevas de llama.cpp/whisper.cpp al arrancar (pestaña Motor). */
+    var autoActualizarBinarios by mutableStateOf(config.llm.autoActualizarBinarios)
+        internal set
+    /** Estado del `llama-server` oficial (versiones, variante, hardware); null = sin leer. */
+    var binarioLlama by mutableStateOf<UiBinario?>(null)
+        internal set
+    /** Estado del `whisper-cli` oficial. */
+    var binarioWhisper by mutableStateOf<UiBinario?>(null)
+        internal set
+    /** Estado del `sherpa-onnx-offline-tts` oficial (P5). */
+    var binarioSherpa by mutableStateOf<UiBinario?>(null)
+        internal set
+    /** Resultado de la última búsqueda de versiones o cambio de variante de llama.cpp. */
+    var mensajeLlama by mutableStateOf("")
+        internal set
+    /** Lo mismo para whisper.cpp (cada tarjeta muestra sólo lo suyo). */
+    var mensajeWhisper by mutableStateOf("")
+        internal set
+    /** Lo mismo para sherpa-onnx (P5). */
+    var mensajeSherpa by mutableStateOf("")
+        internal set
+    /** Voces neuronales del catálogo y su estado en disco (P5). */
+    var estadosVozSherpa by mutableStateOf(listOf<EstadoVoz>())
+        internal set
+    /** Voz que se está descargando (null = ninguna). */
+    var vozSherpaDescargando by mutableStateOf<String?>(null)
+        internal set
+    /** Porcentaje de la descarga en curso (null = indeterminado). */
+    var vozSherpaProgreso by mutableStateOf<Int?>(null)
+        internal set
+    /** Voz que se está escuchando en "Probar" (null = ninguna). */
+    var vozSherpaProbando by mutableStateOf<String?>(null)
+        internal set
+    /** Catálogo de Modelos que se muestra: texto, dictado o voces (P5). */
+    var modelsKind by mutableStateOf(ModelCatalogKind.TEXT)
+        internal set
+    /** ¿Suena una lectura pedida desde el botón de un mensaje? */
+    var leyendoRespuesta by mutableStateOf(false)
+        internal set
+    /** true mientras se buscan versiones a pedido del usuario. */
+    var buscandoBinario by mutableStateOf(false)
+        internal set
+    /** Proveedores de API con su clave enmascarada (pantalla Motor → Proveedores). */
+    var proveedores by mutableStateOf(listOf<UiProveedor>())
+        internal set
+    /** Último mensaje por proveedor: (keyId, texto). */
+    var mensajeProveedor by mutableStateOf<Pair<String, String>?>(null)
+        internal set
+    /** Modelos listados por proveedor (keyId → nombres). */
+    var modelosProveedor by mutableStateOf(mapOf<String, List<String>>())
+        internal set
+    /** keyId del proveedor que se está consultando (null = ninguno). */
+    var proveedorOcupado by mutableStateOf<String?>(null)
         internal set
     /** true mientras se prueba una conexión de API ("Probar conexión"). */
     var testing by mutableStateOf(false)
@@ -190,6 +269,15 @@ class ChatViewModel {
         internal set
     /** Id del chat activo. */
     var activeChatId by mutableStateOf("")
+        internal set
+    /** Barra lateral colapsada a sólo iconos (P3, se recuerda). */
+    var sidebarCollapsed by mutableStateOf(config.ui.sidebarCollapsed)
+        internal set
+    /** Imágenes adjuntas al mensaje que se está escribiendo (P4, rutas relativas). */
+    var adjuntos by mutableStateOf(listOf<String>())
+        internal set
+    /** Texto del buscador de chats de la barra lateral ("" = árbol normal). */
+    var chatQuery by mutableStateOf("")
         internal set
     /** Modo del chat: "GENERAL" (libre) u "DOCS" (RAG sobre documentación). */
     var chatMode by mutableStateOf(config.llm.chatMode)
@@ -240,6 +328,51 @@ class ChatViewModel {
 
     /** Corrutina del dictado o del chat por voz. */
     internal var voiceJob: Job? = null
+
+    // ---- modo voz (P7) ----
+    //
+    // Todo vive sólo en memoria: el modo no tiene preferencias persistidas
+    // (config v11 queda para cuando haga falta).
+
+    /** El modo voz dedicado está abierto y con el bucle en marcha. */
+    var vozModoActivo by mutableStateOf(false)
+        internal set
+
+    /** Fase visible (escuchando, pensando, hablando, error). */
+    var vozFase by mutableStateOf(VozFase.INACTIVA)
+        internal set
+
+    /** Ánimo del gatito (reglas locales sobre el texto). */
+    var vozAnimo by mutableStateOf(GatitoAnimo.NEUTRA)
+        internal set
+
+    /** Cuándo cambió el ánimo por última vez (histéresis, ms epoch). */
+    internal var vozAnimoDesdeMs: Long = 0L
+
+    /** Nivel de audio 0..1 (micrófono al escuchar, salida al hablar). */
+    var vozNivel by mutableStateOf(0f)
+        internal set
+
+    /** Lo que se entendió del usuario (subtítulo de una línea). */
+    var vozSubtituloUsuario by mutableStateOf("")
+        internal set
+
+    /** Frase que está sonando (subtítulo de una línea). */
+    var vozSubtituloGatito by mutableStateOf("")
+        internal set
+
+    /** Fin de la escucha -> primer audio del último turno (ms); null = sin dato. */
+    var vozLatenciaMs by mutableStateOf<Long?>(null)
+        internal set
+
+    /** Lectura del turno actual: se cancela sola al interrumpir. */
+    internal var vozLecturaJob: Job? = null
+
+    /** Lector en curso del modo (para cortar el audio, no sólo la corrutina). */
+    internal var vozLector: LectorEnVoz? = null
+
+    /** Sondeo del nivel real de audio para el avatar (~30 Hz). */
+    internal var vozNivelJob: Job? = null
 
     /**
      * Respuesta que el chat por voz está esperando.
@@ -335,39 +468,62 @@ class ChatViewModel {
         if (target == Screen.MODELS || target == Screen.APIS || target == Screen.SETTINGS) refreshLists()
     }
 
+    /** Abre Modelos en el catálogo indicado (texto, dictado o voces). */
+    fun abrirCatalogo(kind: ModelCatalogKind) {
+        modelsKind = kind
+        go(Screen.MODELS)
+    }
+
     fun dismissError() {
         error = ""
         testResult = ""
     }
 
-    fun send(text: String) {
-        if (text.isBlank()) return
-        val trimmed = text.trim()
+    /**
+     * Envía [text]. [imagenes] null = las adjuntas en el redactor (y las
+     * consume); regenerar y editar pasan las del mensaje original.
+     */
+    fun send(text: String, imagenes: List<String>? = null) {
+        val imgs = imagenes ?: adjuntos
+        if (text.isBlank() && imgs.isEmpty()) return
+        // Sólo imágenes: una pregunta por defecto (el mensaje no queda vacío).
+        val trimmed = text.trim().ifEmpty { "¿Qué hay en esta imagen?" }
         // La IA está respondiendo: el texto se encola y se enviará junto con
         // los demás en un solo mensaje (uno debajo del otro) al terminar.
         if (busy) {
+            // Las imágenes no se encolan: quedan en el redactor hasta el próximo envío.
+            if (imagenes == null && adjuntos.isNotEmpty()) {
+                status = "Esperá a que termine la respuesta para enviar imágenes."
+                return
+            }
             queuedMessages = queuedMessages + trimmed
             status = "${queuedMessages.size} mensaje(s) en cola — se enviarán juntos al terminar la respuesta."
             return
         }
         // Comandos de chat: se procesan localmente, sin tocar el modelo.
-        if (trimmed.startsWith("/")) {
+        if (trimmed.startsWith("/") && imgs.isEmpty()) {
             handleCommand(trimmed)
             return
         }
-        val history = messages.filter { it.text.isNotEmpty() }.map { ChatMessage(it.role, it.text) }
+        if (imgs.isNotEmpty() && !puedeVerImagenes()) {
+            error = motivoSinVision()
+            return
+        }
+        if (imagenes == null) adjuntos = emptyList()
+        // Historial: el último mensaje con imágenes las conserva (P4).
+        val history = historialConImagenes(messages)
         // Añadir mensaje del usuario + placeholder del asistente inmediatamente
-        messages = messages + UiMessage("user", text) + UiMessage("assistant", "…")
+        messages = messages + UiMessage("user", trimmed, images = imgs) + UiMessage("assistant", "…")
         
         if (engine == null || !ready) {
             // Encolar para cuando el modelo esté listo
-            pendingMessages.add(text to history)
+            pendingMessages.add(trimmed to history)
             queued = true
             status = "Mensaje encolado — el modelo se está cargando…"
             return
         }
         
-        sendInternal(text, history)
+        sendInternal(trimmed, history)
     }
 
     /** Lógica interna de envío (engine garantizado no-nulo y ready=true). */
@@ -380,15 +536,28 @@ class ChatViewModel {
         error = ""
         testResult = ""
         chatJob?.cancel()
+        // Imágenes del turno (P4): las del mensaje del usuario que se responde.
+        val imgsTurno = messages.lastOrNull { it.role == "user" }?.images.orEmpty()
+        val hayImagenes = imgsTurno.isNotEmpty() || history.any { it.images.isNotEmpty() }
+        // Quién ve las imágenes: el motor, la API de visión o nadie (se quitan).
+        val vision = if (hayImagenes) destinoVision() else null
         chatJob = scope.launch {
             try {
                 val useDocs = chatMode == "DOCS"
-                val prepared = withContext(Dispatchers.IO) { eng.prepare(text, history, useDocs) }
+                val prepared = withContext(Dispatchers.IO) {
+                    val p = eng.prepare(text, history, useDocs)
+                    val conTurno = p.messages.toMutableList().also { ms ->
+                        val i = ms.indexOfLast { it.role == "user" }
+                        if (i >= 0 && imgsTurno.isNotEmpty()) ms[i] = ms[i].copy(images = imgsTurno)
+                    }
+                    p.copy(messages = conImagenes(conTurno, vision?.baseUrl.orEmpty(), ve = vision != null))
+                }
                 val sourceLabels = prepared.sources.map { it.label }.distinct()
                 // Camino nativo (`tool_calls` del protocolo OpenAI) sólo REMOTO;
-                // LOCAL usa catálogo por prompt con bloque delimitado.
-                val native = config.llm.mode == LlmMode.REMOTE
-                val loop = AgentLoop(eng.gateway, tools, native, config.tools.timeoutMs)
+                // LOCAL usa catálogo por prompt con bloque delimitado. Si
+                // responde la API de visión, también es remoto.
+                val native = config.llm.mode == LlmMode.REMOTE || vision?.gateway != null
+                val loop = AgentLoop(vision?.gateway ?: eng.gateway, tools, native, config.tools.timeoutMs)
                 var cards = listOf<UiToolCall>()
                 var attachments = listOf<UiAttachment>()
                 val sb = StringBuilder()
@@ -450,6 +619,11 @@ class ChatViewModel {
                         null
                     }
                     updateLast(answer.text, sourceLabels, cards, attachments, citation)
+                } else {
+                    // El usuario cambió de chat (o creó otro) mientras respondíamos:
+                    // la respuesta va igual a SU chat. Antes se perdía y el chat
+                    // quedaba con la pregunta sola.
+                    guardarRespuestaEn(originChatId, UiMessage("assistant", answer.text, sourceLabels, cards, attachments))
                 }
                 // El chat por voz espera esta respuesta para leerla en voz
                 // alta: se le entrega por el único punto de enganche que hay
@@ -474,7 +648,9 @@ class ChatViewModel {
                 if (activeChatId == originChatId) updateLast("(cancelado)")
             } catch (e: Exception) {
                 if (activeChatId == originChatId) updateLast("⚠ ${friendly(e)}")
+                else guardarRespuestaEn(originChatId, UiMessage("assistant", "⚠ ${friendly(e)}"))
             } finally {
+                vision?.gateway?.close()
                 busy = false
                 // Sólo persiste si seguimos en el mismo chat; si no, el historial
                 // ajeno ya quedó guardado por quien lo cambió/borró.
@@ -495,7 +671,7 @@ class ChatViewModel {
         if (queuedMessages.isEmpty()) return
         val combined = queuedMessages.joinToString("\n\n")
         queuedMessages = emptyList()
-        send(combined)
+        send(combined, imagenes = emptyList())
     }
 
     /** Cancela la generación en curso (botón Detener) o desencola mensajes pendientes. */
@@ -544,8 +720,9 @@ class ChatViewModel {
         val userIndex = (index - 1 downTo 0).firstOrNull { messages[it].role == "user" } ?: return
         val userText = messages[userIndex].text
         if (userText.isBlank() || userText == "…") return
+        val imgs = messages[userIndex].images
         messages = messages.take(userIndex)
-        send(userText)
+        send(userText, imgs)
     }
 
     /**
@@ -574,8 +751,9 @@ class ChatViewModel {
         if (index !in messages.indices || messages[index].role != "user") return
         // Corta el historial en ese punto y vuelve a enviar: la respuesta anterior
         // y los turnos posteriores quedan descartados (como en los chats típicos).
+        val imgs = messages[index].images
         messages = messages.take(index)
-        send(text)
+        send(text, imgs)
     }
 
     internal fun updateLast(

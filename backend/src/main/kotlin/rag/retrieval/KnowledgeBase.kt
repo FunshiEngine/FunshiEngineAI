@@ -47,8 +47,17 @@ class KnowledgeBase(private val cfg: RagConfig) {
         val chunks = docs.flatMap { Chunker.split(it, cfg.chunkSize, cfg.chunkOverlap) }
         index = Bm25Index(chunks)
         val warn = if (warnings.isEmpty()) "" else " · ⚠ ${warnings.joinToString("; ")}"
-        onStatus("Índice listo: ${docs.size} docs / ${chunks.size} fragmentos$warn")
+        val idiomas = index.idiomas().takeIf { it.size > 1 }?.joinToString(", ", prefix = " · idiomas: ").orEmpty()
+        onStatus("Índice listo: ${docs.size} docs / ${chunks.size} fragmentos$idiomas$warn")
     }
 
-    fun retrieve(query: String, k: Int): List<Chunk> = index.search(query, k).map { it.first }
+    fun retrieve(query: String, k: Int, idioma: String? = null): List<Chunk> =
+        index.search(query, k, idioma).map { it.first }
+
+    /** Búsqueda con consultas ponderadas y la versión de cada documento en [idioma]. */
+    fun retrieve(consultas: List<Pair<String, Double>>, k: Int, idioma: String?): List<Chunk> =
+        index.search(consultas, k, idioma).map { it.first }
+
+    /** Idiomas presentes en la documentación indexada (para la UI). */
+    fun idiomas(): Set<String> = index.idiomas()
 }

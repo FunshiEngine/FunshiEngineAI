@@ -49,7 +49,7 @@ class GithubDocsSource(
         Files.move(tmp, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
     }
 
-    private fun readZip(zip: Path): List<Doc> {
+    internal fun readZip(zip: Path): List<Doc> {
         val docs = mutableListOf<Doc>()
         ZipInputStream(Files.newInputStream(zip)).use { zin ->
             var e = zin.nextEntry

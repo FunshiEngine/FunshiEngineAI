@@ -101,4 +101,31 @@ class ChunkerTest {
         val chunks = Chunker.split(doc("#\ncontenido"), 1000, 0)
         assertEquals(1, chunks.size)
     }
+
+    @Test
+    fun `una plantilla de codigo no se corta aunque el chunk se llene`() {
+        val codigo = "```cpp\n" + (1..30).joinToString("\n") { "    linea_de_codigo_$it();" } + "\n```"
+        val texto = "## Plantilla\n\n" + "Texto de introducción. ".repeat(20) + "\n\n" + codigo + "\n\nNotas finales."
+        val chunks = Chunker.split(doc(texto), 1000, 100)
+        val conCodigo = chunks.filter { "linea_de_codigo_1()" in it.text }
+        assertEquals(1, conCodigo.size)
+        assertTrue("linea_de_codigo_30()" in conCodigo[0].text, "el bloque tiene que quedar entero en un chunk")
+    }
+
+    @Test
+    fun `la seccion lleva la ruta de titulos sin el titulo del documento`() {
+        val texto = "# Manual\n\nintro\n\n## 14. Scripting C++\n\nx\n\n### 13.1 Plantilla\n\ncodigo"
+        val c = Chunker.split(doc(texto), 1000, 0).last()
+        assertEquals("13.1 Plantilla", c.heading)
+        assertEquals("14. Scripting C++ › 13.1 Plantilla", c.seccion)
+    }
+
+    @Test
+    fun `el idioma y la base salen del nombre del archivo`() {
+        val c = Chunker.split(doc("# Manual\n\nThe engine renders with Vulkan.", "doc/MANUAL_DE_USO.en.md"), 1000, 0).single()
+        assertEquals("en", c.idioma)
+        assertEquals("doc/MANUAL_DE_USO.md", c.base)
+        val es = Chunker.split(doc("# Manual\n\nEl motor dibuja con Vulkan y es rápido.", "doc/MANUAL_DE_USO.md"), 1000, 0).single()
+        assertEquals("es", es.idioma)
+    }
 }

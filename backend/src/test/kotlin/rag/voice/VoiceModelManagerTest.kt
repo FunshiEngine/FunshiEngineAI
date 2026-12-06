@@ -35,13 +35,12 @@ class VoiceModelManagerTest {
     }
 
     @Test
-    fun `activar un modelo escribe su ruta absoluta`(@TempDir home: Path) {
+    fun `activar un modelo escribe su ruta relativa al app-home`(@TempDir home: Path) {
         var guardada = VoiceConfig()
         val m = manager(home, guardada) { guardada = it }
         val preset = guardada.models.first()
         m.activate(preset)
-        val esperado = home.resolve(guardada.modelsDir).resolve(preset.file).toAbsolutePath().normalize()
-        assertEquals(esperado.toString(), guardada.stt.whisperModelPath)
+        assertEquals("${guardada.modelsDir}/${preset.file}", guardada.stt.whisperModelPath)
     }
 
     @Test

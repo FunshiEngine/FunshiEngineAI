@@ -64,7 +64,7 @@ internal fun ChatViewModel.persistTree() {
 internal fun ChatViewModel.persistActiveChat() {
     val chat = tree.nodeOf(activeChatId) as? ChatNode.Chat ?: return
     val stored = messages
-        .filter { it.text.isNotBlank() && it.text != "…" }
+        .filter { (it.text.isNotBlank() || it.images.isNotEmpty()) && it.text != "…" }
         .map { ChatMessages.toStored(it) }
     // El nombre sigue derivándose del primer mensaje sólo si el usuario
     // nunca lo renombró a mano.
@@ -175,7 +175,10 @@ internal fun ChatViewModel.deleteNode(id: String) {
         // la cola y el finally del job pone busy=false solo.
         cancel()
     }
+    val borrados = tree.chatIdsIn(id)
     tree.remove(id)
+    // Las imágenes adjuntas de esos chats (P4) se van con ellos.
+    scope.launch(Dispatchers.IO) { borrarImagenesDe(borrados) }
     // Garantiza que siempre quede al menos un chat visible.
     if (tree.firstChatId() == null) {
         tree.addChild(null, ChatNode.Chat(newChatId(), "Chat nuevo"))
@@ -208,4 +211,52 @@ internal fun ChatViewModel.changeChatMode(mode: String) {
     val m = if (mode == "DOCS") "DOCS" else "GENERAL"
     chatMode = m
     config = config.copy(llm = config.llm.copy(chatMode = m)).save()
+}
+
+/** Filtra los chats de la barra lateral (vacío = árbol normal). */
+internal fun ChatViewModel.setChatQuery(q: String) {
+    chatQuery = q
+}
+
+/** Filas a mostrar: el árbol, o los resultados de la búsqueda. */
+internal fun ChatViewModel.visibleChatRows(): List<ChatRow> =
+    if (chatQuery.isBlank()) chatRows else tree.search(chatQuery, activeChatId)
+
+/** Abre un chat desde cualquier pantalla (vuelve a la del chat). */
+internal fun ChatViewModel.openChat(id: String) {
+    switchChat(id)
+    if (screen != Screen.CHAT && screen != Screen.LOADING) go(Screen.CHAT)
+}
+
+/** Chat nuevo desde cualquier pantalla (botón o Ctrl+N). */
+internal fun ChatViewModel.newChatAndShow() {
+    if (busy) return
+    chatQuery = ""
+    newChat(null)
+    if (screen != Screen.LOADING) go(Screen.CHAT)
+}
+
+/** Colapsa o expande la barra lateral y lo recuerda. */
+internal fun ChatViewModel.setSidebarCollapsed(collapsed: Boolean) {
+    sidebarCollapsed = collapsed
+    config = config.copy(ui = config.ui.copy(sidebarCollapsed = collapsed)).save()
+}
+
+/** Guarda tamaño y posición de la ventana (al cerrar). */
+internal fun ChatViewModel.saveWindow(width: Int, height: Int, x: Int, y: Int, maximized: Boolean) {
+    val ui = config.ui
+    val nuevo = if (maximized) ui.copy(windowMaximized = true)
+    else ui.copy(windowWidth = width, windowHeight = height, windowX = x, windowY = y, windowMaximized = false)
+    if (nuevo != ui) config = config.copy(ui = nuevo).save()
+}
+
+/**
+ * Agrega una respuesta a un chat que **no** es el activo (el usuario se fue a
+ * otro mientras la IA respondía). Si el chat se borró, no hace nada.
+ */
+internal fun ChatViewModel.guardarRespuestaEn(chatId: String, m: UiMessage) {
+    val chat = tree.nodeOf(chatId) as? ChatNode.Chat ?: return
+    if (m.text.isBlank()) return
+    chat.messages = chat.messages + ChatMessages.toStored(m)
+    persistTree()
 }

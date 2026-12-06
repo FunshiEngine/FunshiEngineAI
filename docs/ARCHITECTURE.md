@@ -44,6 +44,39 @@ declararlos dos veces. `estructuras` es una biblioteca independiente; la usa el 
 Cada módulo agrupa su código en sub-paquetes por responsabilidad. Los nombres de archivo y de
 paquete cuentan la historia: no hace falta buscarlos en un mapa mental de "frontend".
 
+### `binarios` — binarios oficiales por release (P1)
+
+| Archivo | Contenido |
+|---------|-----------|
+| `Plataforma.kt` | SO y arquitectura; `Sistema` (comandos y archivos, falso en tests) |
+| `Hardware.kt` | `DetectorHardware`: GPUs (vulkaninfo, lspci, ICD), driver NVIDIA, runtime CUDA, ROCm → `PerfilHardware` |
+| `Releases.kt` | API de releases de GitHub; `DescriptorLlama` y `DescriptorWhisper`: variantes posibles por equipo y assets de cada una |
+| `Fallos.kt` | `clasificarFallo`: ¿el fallo es culpa de la versión (binario), de la variante de GPU, del modelo, de recursos, del puerto o de la config? |
+| `Registro.kt` | `installed.json` con rutas relativas: activa, anterior, pendiente, rotas y variantes descartadas |
+| `Red.kt` | descarga reanudable con verificación sha256; caché de releases |
+| `Instalacion.kt` | extracción (`tar`), búsqueda del ejecutable, entorno de lanzamiento (`LD_LIBRARY_PATH` / `PATH`) |
+| `GestorBinario.kt` | la política: instalar, aplicar la pendiente al arrancar, validar, revertir, marcar rotas, cambiar de variante |
+
+Política (la misma para llama.cpp y whisper.cpp):
+
+- **Variante según el equipo**, detectado **antes** de descargar: llama.cpp en Linux prueba
+  `cuda-13` / `cuda-12` (según el driver NVIDIA), `vulkan`, `rocm` y `cpu`; whisper.cpp en Linux
+  sólo publica `cpu` (en Windows también `cuda-12`). Se puede fijar a mano (`llm.llamaVariante`,
+  `voice.stt.whisperVariante`).
+- **Actualizaciones en el siguiente arranque**: con el motor ya andando se busca una versión
+  nueva y se descarga como *pendiente*; el próximo arranque la activa y guarda la anterior como
+  respaldo (sólo si había arrancado bien alguna vez).
+- **Fallo propio de la versión** (librerías que faltan, instrucción ilegal, segfault sin otra
+  causa…): se marca **rota**, se vuelve a la anterior y nunca se reinstala ni se guarda como
+  respaldo; cuando sale la siguiente, la reemplaza. Si la rota era la única, se baja una
+  versión **más vieja** (hasta 5 hacia atrás).
+- **Fallo de la variante de GPU** (sin dispositivo Vulkan, driver CUDA viejo): se descarta la
+  variante en este equipo y se baja la siguiente (p. ej. `cpu`) del mismo tag.
+- **Fallo ajeno** (modelo roto, memoria, puerto, opciones): no se toca la versión.
+- **Fallo dudoso**: se prueba la anterior; si ella sí arranca, la nueva queda rota.
+- llama.cpp publica todos sus builds como *prerelease* y whisper.cpp sus `bNNNN` con binarios:
+  para esos repos se aceptan (`DescriptorRelease.aceptaPrerelease`); los borradores nunca.
+
 ### `llm-api` — capa de inferencia
 
 | Paquete | Contenido |
@@ -51,9 +84,13 @@ paquete cuentan la historia: no hace falta buscarlos en un mapa mental de "front
 | `llm.api` | `LlmGateway` (interfaz), `OpenAiCompatibleGateway` (SSE), `ToolSpec`, `LlmChunk` |
 | `llm.config` | `LlmConfig`, `ApiPreset`, `ModelPreset`, `ChatMessage`, `LlmMode` |
 | `llm.error` | `LlmException`, `LlmErrorCode` (errores tipados con código y `retryable`) |
-| `llm.local` | `LlamaManager` (clone/build de llama.cpp), `LocalServerManager` (proceso, puerto, health) |
+| `llm.local` | `LlamaSetup` (gestor del `llama-server` oficial y su progreso), `LocalServerManager` (proceso, puerto, health, reintento con otra versión) |
 | `llm.catalog` | `ModelManager`, `HuggingFaceDownloader`, entradas de catálogo (`ModelEntry`, `HfGgufFile`…) |
-| `llm.service` | `LlmService`: fachada que une gateway + modelo local y decide LOCAL/REMOTE |
+| `llm.service` | `LlmService`: fachada que une gateway + modelo local y decide LOCAL/REMOTE; `remoteGateway` arma cualquier gateway remoto con la clave del proveedor |
+| `rag.idioma` | `Idioma`: idioma de un documento (sufijo `.en.md`…) y de una pregunta (alfabeto + palabras funcionales); idioma fijo de la conversación |
+| `rag.perfil` | `Perfil` + `PerfilConfig`: capa de identidad (Silvy) desde `config/perfil.md`; `RagEngine` la antepone al prompt de cada modo |
+| `llm.vision` | `ImagePrep`: JPEG de lado ≤ 1600 px recomprimido hasta el tope del proveedor, girar 90°, data URL |
+| `llm.provider` | `Providers` (catálogo, proveedor por URL, id de clave), `ConfigRefs` (`{env:}`/`{file:}`), `CredentialStore` (`config/credentials.json`, 600, una clave por proveedor, enmascarado) |
 
 `ToolSpec` vive en `llm-api` (y no en `backend`) porque es el gateway quien serializa el catálogo
 en el request `tools[]`; la dependencia va en un solo sentido.
@@ -80,11 +117,12 @@ en el request `tools[]`; la dependencia va en un solo sentido.
 | `voice.audio` | `WavCodec` (WAV PCM 16), `AudioResampler` (downmix + remuestreo, puro), `SilenceDetector` (RMS, puro), `Microphone`/`Playback` (captura y reproducción con `javax.sound.sampled`) |
 | `voice.net` | Cliente HTTP del JDK (el módulo **no** depende de ktor) |
 | `voice.stt` | `OpenAiSpeechToText` (API compatible con OpenAI), `WhisperCliSpeechToText` (whisper.cpp local) |
-| `voice.tts` | `OpenAiTextToSpeech` (API compatible con OpenAI), `SystemTextToSpeech` (motor del sistema) |
+| `voice.tts` | `OpenAiTextToSpeech` (API compatible con OpenAI), `SystemTextToSpeech` (motor del sistema), `SherpaTextToSpeech` (sherpa-onnx local), `TextoParaVoz` (limpieza y troceado en frases) |
 | `voice.catalog` | `VoiceModelPreset` (catálogo de modelos de voz), `VoiceModelEntry`, `VoiceModels` (qué archivos son modelos de voz y catálogo por defecto) |
-| `voice.local` | `WhisperManager`: detecta el binario `whisper-cli` o lo instala (clona + compila), gemelo de `llm.local.LlamaManager` |
+| `voice.sherpa` | `CatalogoVoces` (Kokoro + Piper en español, puro) y `GestorVoces` (descarga/extracción/borrado de voces) |
+| `voice.local` | `WhisperManager` y `SherpaManager`: binarios oficiales `whisper-cli` y `sherpa-onnx-offline-tts` (propio, oficial de `binarios` o del PATH) |
 | `voice.service` | `VoiceService`: fachada que elige los motores según la config (equivalente a `llm.service.LlmService`) |
-| `voice.session` | `VoiceSession`: el ciclo escuchar → transcribir → hablar |
+| `voice.session` | `VoiceSession`: el ciclo escuchar → transcribir → hablar; `LectorEnVoz`: lectura por frases |
 
 El módulo **no depende de ktor**: el HTTP es el `HttpClient` del JDK, igual que en
 `rag/retrieval/Sources.kt`.
@@ -93,11 +131,13 @@ El módulo **no depende de ktor**: el HTTP es el `HttpClient` del JDK, igual que
 
 | Paquete | Contenido |
 |---------|-----------|
-| `app` | `Main` (ventana, tema), `NavigationRail` (sidebar colapsable) |
+| `app` | `Main` (ventana: icono del gatito, tamaño/posición recordados, mínimo 900x600, atajos) |
+| `app.theme` | `AppTheme`: esquema claro/oscuro completo derivado del acento (superficies neutras, contraste WCAG comprobado en `ThemeTest`), tipografía y formas |
+| `app.shell` | `AppShell` (barra lateral + pantalla activa, banners globales), `Sidebar` (nuevo chat, buscador, árbol, navegación; colapsable con punto de estado del motor y sin marca duplicada: logo y título viven en la ventana), `ChatTreeList` (árbol de chats: drag & drop, menú contextual, búsqueda; la fila activa sólo se resalta en la pantalla del chat), `ShellUi` (atajos Ctrl+B/N/K) |
 | `app.core` | Tipos compartidos: `UiState.kt` (`Screen`, `UiMessage`, `UiToolCall`, `UiProgress`), `ChatTree.kt` (`ChatNode`, `ChatRow`, `ChatTree`), `ModelKinds.kt` (`ModelCatalogKind` y qué repos/modelos son de voz) |
 | `app.ui` | Render de contenido: `Markdown.kt` (parser + `MarkdownText`), `CodeBlock.kt` (resaltado, copiar, guardar), `MathRender.kt` (F5: TeX → imagen con JLaTeXMath), `Scrollbar.kt` (scrollbar con el color del tema y control por teclado) |
-| `app.chat` | La pantalla de chat: `ChatViewModel` + áreas, `ChatCommands`, `ChatMessages`, `ChatPane`, `ChatSidebar`, `MessageBubble`, `ToolCallCard`, `ComposerBar`, `ChatScreen`, `ChatScrollbarAdapter`, `LoadingPane`, `ChatTools` (F7), `ChatVoice` + `VoiceBar` (V1), `ChatVoiceModels` (V2) |
-| `app.screens` | `ModelsScreen` (catálogos de texto y de voz), `ApisScreen`, `SettingsPane`, `SettingsComponents`, `ToolsSettings` (F7), `VoiceSettings` (V1) |
+| `app.chat` | La pantalla de chat: `ChatViewModel` + áreas, `ChatCommands`, `ChatMessages`, `ChatPane` (cabecera, mensajes centrados, estado vacío), `MessageBubble`, `ToolCallCard`, `ComposerBar`, `ChatScrollbarAdapter`, `LoadingPane`, `ChatTools` (F7), `ChatVoice` + `VoiceBar` (V1), `ChatVoiceModels` (V2) |
+| `app.screens` | `ModelsScreen` (catálogos de texto y de voz), `ApisScreen`, `SettingsPane`, `SettingsComponents`, `ToolsSettings` (F7), `VoiceSettings` (V1), `VoiceModePane` + `GatitoAvatar` (P7) |
 
 ---
 
@@ -502,7 +542,7 @@ La voz son **dos funciones sobre la misma maquinaria**:
 | Función | Qué hace | Dónde se dispara |
 |---------|----------|------------------|
 | **Dictado** | Se pulsa el micrófono, se habla y el texto transcrito **aparece en el redactor** | Botón de micrófono en `ComposerBar` (o `/dictar`) |
-| **Chat por voz** | Bucle `escuchar → enviar → responder → hablar` | `VoiceChatButton` en `VoiceBar` (o `/voz`) |
+| **Chat por voz** | Bucle `escuchar → enviar → responder → hablar` | `/voz` (el **Modo voz** dedicado es la vía principal) |
 
 La regla de oro: **el texto transcrito entra por `ChatViewModel.send()`**. El chat por voz
 **no es un segundo chat**: es el chat de siempre con otra entrada y otra salida. Por eso
@@ -599,7 +639,7 @@ catálogo aparte**.
 | `voice.catalog.defaultVoiceModels()` | `voice-api` | Catálogo por defecto: los 6 modelos oficiales de whisper.cpp |
 | `voice.catalog.isWhisperModelFile()` | `voice-api` | Qué archivos del repo son modelos (`ggml-*.bin`; ni los `.gguf` de otros proyectos ni los baselines de los tests) |
 | `rag.voice.VoiceModelManager` | `backend` | Catálogo, descarga con progreso y cancelación, y **activación** |
-| `voice.local.WhisperManager` | `voice-api` | Detecta el binario o lo instala (clona + compila) |
+| `voice.local.WhisperManager` | `voice-api` | Binario `whisper-cli`: propio, oficial (lo descarga `GestorBinario`) o del PATH |
 
 **Por qué el gestor vive en el backend**: es el único módulo que ve `llm-api` (el
 downloader con streaming y reanudación) **y** `voice-api` (los tipos). Así `voice-api`
@@ -631,29 +671,81 @@ de archivos, el catálogo y el alta manual. Además:
 
 #### El binario whisper.cpp
 
-`WhisperManager` es el gemelo de `llm.local.LlamaManager` (el que clona y compila
-llama.cpp): detecta primero, instala sólo si falta, y comprueba git/cmake **antes** de
-empezar.
+`WhisperManager` usa el mismo `GestorBinario` que `llama-server` (módulo `binarios`):
+ya no se clona ni se compila nada.
 
 | Orden | Dónde busca |
 |-------|-------------|
-| 1 | `voice.stt.whisperCliPath` (lo que puso el usuario) |
-| 2 | el clon local: `<app-home>/whisper.cpp/build/bin/whisper-cli[.exe]` (+ las variantes `Release`/`Debug` de MSVC y el nombre viejo `main`) |
+| 1 | `voice.stt.whisperCliPath` (un binario propio: la app no lo actualiza) |
+| 2 | el oficial: `<app-home>/bin/whisper/<tag>-<variante>/…/whisper-cli[.exe]` |
 | 3 | el PATH: `whisper-cli`, `whisper`, `whisper-cpp` |
 
-Si no aparece, se puede **instalar** desde Ajustes → Voz ("Instalar whisper.cpp"):
-clona el repo y lo compila con cmake, con el log en `logs/whisper-build.log`. Sin git o
-sin cmake, el error lo dice (fail-fast, con guía).
+Si no está, se **descarga** desde Ajustes → Voz ("Descargar whisper.cpp"). Si el oficial
+falla al transcribir, el gestor decide (versión anterior, otra variante o una más vieja) y
+la transcripción se reintenta en el acto (`WhisperCliSpeechToText`).
+
+### Voces neuronales locales con sherpa-onnx (P5)
+
+La locución local dejó de depender de `espeak-ng` (el motor del sistema en Linux): ahora hay
+**voces neuronales** que corren en el equipo, sin internet.
+
+| Pieza | Dónde | Qué hace |
+|-------|-------|----------|
+| `voice.sherpa.CatalogoVoces` | `voice-api` | Catálogo fijo: Kokoro multilingüe (54 voces, tres en español) y 7 voces Piper en español, con hablantes (`--sid`), calidad y tamaño. Puro: sin red ni disco. |
+| `voice.sherpa.GestorVoces` | `voice-api` | Descarga reanudable y verificada (SHA-256 de la release `tts-models`) y extrae a `<app-home>/models/voces/<id>/`; la extracción va a una carpeta temporal y se mueve al terminar (una extracción a medias nunca queda como "descargada"). |
+| `voice.tts.SherpaTextToSpeech` | `voice-api` | Un proceso `sherpa-onnx-offline-tts` por síntesis. Kokoro usa `--kokoro-*` y `--sid`; Piper/VITS usa `--vits-*` y `--vits-length-scale`. Reintenta con la versión de respaldo si el binario oficial falla. |
+| `voice.local.SherpaManager` | `voice-api` | Binario propio (`voice.tts.sherpaPath`) u oficial (`binarios.DescriptorSherpa`, releases **1.x**). Las 2.x quitaron espeak-ng y no traen voces en español: no se usan. |
+| `voice.tts.TextoParaVoz` | `voice-api` | Limpia el markdown (bloques de código → "(código)") y parte en frases. |
+| `voice.session.LectorEnVoz` | `voice-api` | Lee por frases: sintetiza la siguiente mientras suena la actual (la primera empieza enseguida). |
+
+Por qué **proceso y no JNI**: comparte la instalación y la política de versiones de P1, y un
+crash nativo no tumba la app. El costo es que cada llamada carga el modelo; si la latencia
+molesta, un JNI detrás de la misma interfaz `TextToSpeechGateway` es la fase siguiente.
+
+En la UI: **Modelos → Voces para leer** (descargar, **Probar** con una frase, Usar, Quitar y
+el estado del binario) y **Ajustes → Voz → Locución → Local (voces neuronales)** (voz,
+hablante dentro de Kokoro, velocidad e hilos). Cada respuesta del asistente muestra el botón
+**"Leer en voz alta"**; el chat por voz usa el mismo `LectorEnVoz` cuando `speakAnswers` está
+encendido.
+
+### Modo voz dedicado con gatito (P7)
+
+`Screen.VOICE` es una pantalla propia: al entrar arranca la conversación sola
+(`startVoiceMode`) y al salir se liberan micrófono y altavoz (`stopVoiceMode`). El chat no se
+muestra; la conversación se guarda igual en el chat activo.
+
+| Pieza | Dónde | Qué hace |
+|-------|-------|----------|
+| `startVoiceMode` / `stopVoiceMode` / `interrumpirVoz` | `app.chat.ChatVoice` | Bucle `escuchar → pensar → hablar` sobre `send()`; endpointing de 850 ms sólo en este modo (`ajustesModoVoz`), TTS obligatorio (fail-fast), lectura por frases y corte sin salir. |
+| `VozFase` / `GatitoAnimo` | `app.core.UiState` | Estados de sesión (no persistidos): INACTIVA, ESCUCHANDO, PENSANDO, HABLANDO, ERROR; seis ánimos. |
+| `GatitoAvatar` | `app.screens` | Canvas puro (sin assets): pixel-art arcade en una grilla de 120 x 120, todo en el color acento del usuario. La silueta son píxeles sólidos aplanados en tramos por fila y ojos, nariz y boca son huecos (`BlendMode.Clear`) que muestran el fondo. Parpadea, mueve una cola pegada al cuerpo que asoma en ambas poses, tiene orejas romas fundidas en la cabeza y boca kawaii en ω en reposo; la boca crece con el nivel real del audio. Al hablar rebota con dos destellos y la cola al ritmo; al pensar se balancea y las burbujas ondulan. Sin marco alrededor: gato, cola y sombra centrados en el lienzo. Geometría y ánimos con tests (`GatitoPixelTest`). |
+| `VozAnimo.kt` | `app.chat` | `animoDe()` por reglas (error, pregunta, disculpa, entusiasmo, pensar) e `animoConHisteresis()` de 2,5 s. Determinista y testeado. |
+| `AudioLevelSource` | `voice-api` | Contrato opcional: `JdkMicrophoneCapture` y `JdkAudioPlayback` exponen el RMS del último bloque; `VoiceSession.nivel()` y `LectorEnVoz.nivel()` lo publican (o -1 si no hay dato). El ViewModel lo sondea a ~30 Hz. |
+
+Latencia percibida: la muletilla "Mmm, dejame ver." se sintetiza una vez al entrar y se
+reproduce si el LLM no empezó a responder en 1,2 s; la pantalla muestra el tiempo hasta el
+**primer audio del turno**. Con la voz Kokoro se avisa (~5 s) y se ofrece cambiar a Piper
+(~3 s); el aviso se cierra con la × o desaparece al medirse el primer audio. El modo es
+**semidúplex** a propósito: el micrófono se cierra mientras suena la respuesta. El barge-in por
+voz (micrófono abierto con cancelación de eco) queda como fase opcional fuera de P7.
+
+En la UI: destino **Modo voz** en la barra lateral, subtítulos de una línea (toggle, sin
+persistir), **Interrumpir** (botón o Esc) y **Salir**.
 
 ### Dónde se ve
 
 - **Micrófono** en el redactor (`ComposerBar`) y barra de estado de voz (`VoiceBar`).
+- **Modo voz** (`VoiceModePane`): pantalla dedicada con el gatito, subtítulos, Interrumpir y
+  Salir.
 - Comandos `/voz`, `/dictar` y `/voz-off`.
 - **Ajustes → Voz** (`VoiceSettings`): motores, URL, clave, modelo, voz, velocidad,
   formato de captura, umbral de silencio, topes, y el estado del binario y del modelo
   del dictado local.
 - **Modelos → Modelos de voz (Whisper)**: buscar, listar, descargar y activar los
   modelos de voz.
+- **Modelos → Voces para leer**: descargar y probar voces de sherpa-onnx y elegir la de la
+  locución.
+- El botón **"Leer en voz alta"** de cada respuesta del asistente.
 - La sección `voice` de `app-config.json`.
 
 ---
@@ -668,9 +760,11 @@ Usuario escribe -> ChatViewModel.send()
               boot() en background (corrutina) — por fases con % en UiProgress
     |- Fase 1: KnowledgeBase.sync() -> indexa docs (globales + del motor activo)
     |- Fase 2: descarga modelo (%, MB/MB)
-    |- Fase 3: clonar/compilar llama.cpp si falta (%, sólo LOCAL y sólo si no está)
+    |- Fase 3: llama-server oficial (sólo LOCAL): aplica la pendiente o, si no hay ninguno,
+    |          descarga la variante del equipo (%); si arranca mal, el gestor revierte y reintenta
     |- Fase 4: LlmService.start() -> LocalServerManager.start() -> llama-server en puerto libre
     |- RagEngine creado -> ready = true -> processPendingMessages()
+    |- En segundo plano: buscar versiones nuevas de llama.cpp/whisper.cpp (próximo arranque)
 ```
 
 ---
@@ -729,7 +823,7 @@ recomposición granular.
 | `ChatViewModel.scope` | Dispatchers.Main (Swing) | Estado UI, corrutinas de vida larga |
 | `KnowledgeBase.sync` | Dispatchers.IO | I/O disco + red (GitHub) |
 | `HuggingFaceDownloader` | Dispatchers.IO | Streaming HTTP chunks -> archivo |
-| `LlamaManager` | Dispatchers.IO | git clone, cmake build, procesos |
+| `GestorBinario` | Dispatchers.IO | releases de GitHub, descarga + sha256, extracción |
 | `LocalServerManager` | Dispatchers.IO | ProcessBuilder, health polling |
 | `RagEngine.prepare` / `AgentLoop` | Dispatchers.IO | HTTP streaming al gateway + ejecución de herramientas |
 | `ChatViewModel.testApi` | Dispatchers.IO + withTimeout(20 s) | GET /models de prueba ("Probar conexión") |
@@ -751,11 +845,12 @@ Archivo: `<app-home>/config/app-config.json`
 ```json
 {
   "llm": {
-    "configVersion": 5,
+    "configVersion": 10,
     "mode": "LOCAL",
     "hfRepo": "unsloth/Phi-4-mini-instruct-GGUF",
     "hfFile": "Phi-4-mini-instruct-Q4_K_M.gguf",
-    "buildFromSource": true,
+    "llamaVariante": "auto",
+    "autoActualizarBinarios": true,
     "modelCatalog": [],
     "apiPresets": [],
     "uiDark": false,
@@ -773,12 +868,18 @@ Archivo: `<app-home>/config/app-config.json`
   "mcp": { "servers": [] },
   "voice": {
     "enabled": false,
-    "stt": { "provider": "NONE", "baseUrl": "", "apiKey": "", "model": "whisper-1", "language": "es" },
-    "tts": { "provider": "NONE", "baseUrl": "", "apiKey": "", "model": "tts-1", "voice": "alloy" },
+    "stt": { "provider": "NONE", "baseUrl": "", "model": "whisper-1", "language": "es" },
+    "tts": {
+      "provider": "NONE",              // NONE | OPENAI | SYSTEM | SHERPA
+      "baseUrl": "", "model": "tts-1", "voice": "alloy", "speed": 1.0,
+      "sherpaVoz": "kokoro-int8-multi-lang-v1_0", "sherpaHablante": -1,
+      "sherpaHilos": 0, "sherpaPath": "", "sherpaVelocidad": 1.0
+    },
     "capture": { "sampleRate": 16000, "silenceThreshold": 0.02, "silenceTimeoutMs": 1500 },
     "speakAnswers": true,
     "models": [],                      // catálogo de modelos de voz (los .bin de whisper.cpp)
-    "modelsDir": "models/voz"          // dónde se guardan los descargados
+    "modelsDir": "models/voz",         // dónde se guardan los descargados
+    "vocesDir": "models/voces"         // dónde se guardan las voces de sherpa-onnx
   }
 }
 ```
@@ -786,12 +887,32 @@ Archivo: `<app-home>/config/app-config.json`
 - Carga: `AppConfig.loadOrCreate()` (crea defaults + system prompt + carpeta docs si es la
   primera vez).
 - Persistencia: `config.save()` atómica (JSON pretty-print).
-- **Migración por `configVersion`**: la versión actual es **5**. v1→v2: `buildFromSource` pasa a
-  `true` y se eliminan las APIs localhost prefijadas. v2→v3: `chatTimeoutMs = 0` (sin límite de
+- **Migración por `configVersion`**: la versión actual es **10**. v1→v2: se eliminan las APIs
+  localhost prefijadas. v2→v3: `chatTimeoutMs = 0` (sin límite de
   tiempo por respuesta). v3→v4: se agregan las secciones `tools`, `outputs`, `latex` y `mcp`,
   **con los mismos valores que usaban las constantes del código**: una instalación migrada se
   comporta exactamente igual que antes. v4→v5: se agrega la sección `voice`, **apagada**
   (`enabled: false`, motores `NONE`): la voz entra sin cambiar el comportamiento de nadie.
+  v5→v6: los modelos de texto pasan a `models/texto`. v6→v7: llama.cpp y whisper.cpp dejan de
+  clonarse y compilarse (binarios oficiales); se olvidan las rutas a binarios de los clones
+  viejos y la ruta del modelo de voz pasa a ser relativa al `app-home`. v7→v8: las claves
+  (`llm.apiKey`, `apiPresets[].apiKey`, `voice.stt/tts.apiKey`) pasan a `config/credentials.json`
+  agrupadas por proveedor; el archivo se escribe **antes** de borrarlas de la config, y si no se
+  puede escribir no se migra (se reintenta en el próximo arranque).
+- **Claves de API**: nunca en `app-config.json`. `CredentialStore.effective(id)` = lo guardado
+  (resolviendo `{env:}`/`{file:}`) → la variable estándar del proveedor → "". Chat, voz y prueba de
+  conexión piden la clave por URL (`keyFor`), así una clave sirve para todas las APIs del proveedor.
+  La UI sólo recibe `masked()` (una referencia se muestra tal cual: no es secreta).
+- v8→v9 (P4): se agregan al `modelCatalog` guardado los presets con visión (Qwen3-VL) cuyo id
+  no exista. Campos nuevos: `hfMmproj` (proyector del modelo activo) y `visionApiId`.
+- v9→v10: si no hay fuentes de GitHub quedan las de FunshiEngine (OpenGL, CLI y Assets, con
+  sus traducciones) y, si los fragmentos eran los de fábrica (1200/150), pasan a 1600/200:
+  las plantillas de código ya no se cortan.
+- **Visión (P4)**: `ChatMessage.images` (data URLs) hace que el gateway mande `content` como
+  array `[image_url…, text]`. En el frontend (`ChatImages.kt`) las imágenes se guardan en
+  `chats/<chat>/img/<hash>.jpg` y viajan como rutas hasta `sendInternal`, que elige quién las ve
+  (`destinoVision`: el motor si tiene `mmproj` o es remoto, si no `visionApiId`) y las convierte
+  con el tope del proveedor. El `mmproj` vive en `models/texto/mmproj/<owner>__<repo>/`.
 - Las secciones `tools`, `outputs` y `latex` **no son decorativas**: los lee el código (topes de
   tamaño, motor de LaTeX, timeout por herramienta) y se editan en **Ajustes → Herramientas**.
 - La sección `mcp` declara los servidores MCP (id, nombre, transporte, comando/args/env o URL,
@@ -802,7 +923,10 @@ Archivo: `<app-home>/config/app-config.json`
   topes de tiempo (`voice.capture.*`, `voice.maxSpeakChars`). Si la URL o la clave de voz
   quedan vacías, `AppConfig.resolvedVoice()` **hereda** las del motor de inferencia activo.
   Además declara el **catálogo de modelos de voz** (`voice.models`) y su carpeta
-  (`voice.modelsDir`). Se edita en **Ajustes → Voz**.
+  (`voice.modelsDir`). Con `provider: SHERPA` la locución es local: `voice.tts.sherpaVoz`
+  (id del catálogo), `sherpaHablante` (`--sid`, -1 = el de español), `sherpaHilos` (0 =
+  automático), `sherpaPath` (binario propio) y `sherpaVelocidad`; las voces van a
+  `voice.vocesDir`. Se edita en **Ajustes → Voz**.
 
 El árbol de chats vive aparte, en `<app-home>/config/chats.json` (esquema recursivo
 `StoredNode`: carpetas con hijos y chats con mensajes; las tarjetas de herramientas se guardan en
@@ -849,18 +973,19 @@ falta un motor externo (whisper.cpp, motor de voz del sistema).
 
 | Archivo | Responsabilidad |
 |---------|-----------------|
-| `app/Main.kt` | Entry point, ventana, tema dinámico |
-| `app/NavigationRail.kt` | Sidebar colapsable (200/72dp), animado; "Chat / Modelos / Motor / Config" |
-| `app/chat/ChatScreen.kt` | Layout raíz: sidebar + contenido + banner de carga |
-| `app/chat/ChatPane.kt` | UI del chat: lista de burbujas, sidebar de chats y redactor |
-| `app/chat/ChatSidebar.kt` | Árbol de chats/carpetas (drag & drop, click derecho) |
-| `app/chat/MessageBubble.kt` | Burbuja de mensaje (usuario / modelo) con copiar y reiniciar |
+| `app/Main.kt` | Entry point, ventana (recuerda tamaño y posición), tema, atajos de teclado |
+| `app/theme/Theme.kt` | Esquema de colores completo a partir del acento, tipografía y formas |
+| `app/shell/AppShell.kt` | Layout raíz: barra lateral + pantalla activa + banners de error y progreso |
+| `app/shell/Sidebar.kt` | Barra lateral única (264/60 dp): nuevo chat, buscador, chats, navegación; el pie con el modelo ya no se muestra expandida (sólo el punto de estado al colapsar) |
+| `app/shell/ChatTreeList.kt` | Árbol de chats/carpetas (drag & drop, click derecho o "…", búsqueda plana); la fila activa se resalta sólo en la pantalla del chat |
+| `app/chat/ChatPane.kt` | UI del chat: cabecera, mensajes (columna de 860 dp centrada), redactor y línea de estado |
+| `app/chat/MessageBubble.kt` | Mensaje: burbuja del usuario, respuesta de la IA a todo el ancho, acciones al pasar el mouse |
 | `app/chat/ToolCallCard.kt` | Tarjeta de herramienta: nombre, argumentos, estado y resultado |
 | `app/chat/AttachmentCard.kt` | Tarjeta de adjunto: nombre, tamaño, tipo y acciones Abrir / Guardar… |
 | `app/chat/PermissionDialog.kt` | Diálogo de permiso de herramienta (Permitir siempre / Una vez / Cancelar) |
 | `app/chat/ComposerBar.kt` | Redactor, cola de mensajes y botones enviar/detener (y el de micrófono) |
 | `app/chat/ChatVoice.kt` | Estado y operaciones de voz: dictado, chat por voz y mutadores de la config de voz |
-| `app/chat/VoiceBar.kt` | Barra de estado de voz, botón de chat por voz y botón de dictado |
+| `app/chat/VoiceBar.kt` | Barra de estado de voz y botón de dictado |
 | `app/chat/ChatScrollbarAdapter.kt` | Scrollbar de altura estable (no salta con respuestas largas) |
 | `app/chat/LoadingPane.kt` | Pantalla de carga completa (fallback + reintentar) |
 | `app/screens/ModelsScreen.kt` | Catálogo de modelos: descargar/activar, agregar repo de HF |
@@ -899,8 +1024,8 @@ se testea sin Compose (`ScrollbarKeysTest`).
    que aparezcan como adjuntos.
 2. **Nueva fuente RAG**: implementa `DocSource` y agrégala a `KnowledgeBase.sync()`.
 3. **Nuevo proveedor LLM**: implementa `LlmGateway` y regístralo en `LlmService.start()`.
-4. **Nueva pantalla**: añade el valor al enum `Screen`, el `case` en `ChatScreen` y el item en
-   `NavigationRail`.
+4. **Nueva pantalla**: añade el valor al enum `Screen`, el `case` en `AppShell` y el destino en
+   `NAVEGACION` (`app/shell/Sidebar.kt`).
 5. **Config extra**: extiende `LlmConfig` / `RagConfig` (serialización automática con
    `@Serializable`).
 6. **Nuevo motor de voz**: implementa `SpeechToTextGateway` o `TextToSpeechGateway` en
@@ -911,15 +1036,15 @@ se testea sin Compose (`ScrollbarKeysTest`).
 ## Requisitos de Ejecución
 
 - JDK 21 (Eclipse Temurin recomendado)
-- Git en PATH (para clonar llama.cpp)
-- CMake 3.20+ (sólo si `llm.buildFromSource = true`)
+- Conexión a Internet la primera vez (la app baja `llama-server` de las releases oficiales);
+  sin red, sirve un `llama-server` del PATH o el indicado en `llm.llamaServerPath`
 - API compatible con OpenAI (opcional, para modo REMOTE)
 - Windows/Linux/macOS — Compose Desktop genera instaladores nativos
 - **TeX Live o MiKTeX (opcional, sólo para `latex_compile`)**: sin él, la
   matemática del chat funciona igual (JLaTeXMath) y la tool devuelve un error
   con la guía de instalación.
-- **whisper.cpp (opcional, sólo para el dictado local)**: el binario `whisper-cli` y su
-  modelo GGML. Sin él, el dictado puede usar la API remota.
+- **whisper.cpp (opcional, sólo para el dictado local)**: la app baja el `whisper-cli`
+  oficial; el modelo GGML se descarga desde Modelos. Sin él, el dictado puede usar la API remota.
 - **Un micrófono (opcional)**: sin micrófono, la voz lo dice con un error tipado
   (`MICROFONO_NO_DISPONIBLE`) y el resto de la app sigue igual.
 
@@ -930,18 +1055,19 @@ se testea sin Compose (`ScrollbarKeysTest`).
 ```
 ~/.docs-chatbot/  (o $DOCS_CHATBOT_HOME o -Dapp.home=...)
 ├── config/
-│   ├── app-config.json      # configuración persistida
-│   ├── chats.json           # árbol de chats (carpetas + mensajes + tool cards)
+│   ├── app-config.json      # configuración persistida (sin claves)
+│   ├── perfil.md            # perfil del asistente (Silvy), {nombre} = perfil.nombre
+│   ├── credentials.json     # claves de API por proveedor (permisos 600)
+│   ├── chats.json           # guardado atómico; chats.json.bak = el guardado anterior           # árbol de chats (carpetas + mensajes + tool cards)
 │   └── system_prompt.md     # prompt del sistema (editable)
 ├── models/                  # GGUF descargados
 │   └── voz/                 # modelos de voz (los .bin de whisper.cpp)
-├── llama.cpp/               # clon + build (si buildFromSource)
-├── whisper.cpp/             # clon + build de whisper.cpp (si se instala desde la app)
+├── bin/
+│   ├── llama/               # llama-server oficial: <tag>-<variante>/ + installed.json
+│   └── whisper/             # whisper-cli oficial: <tag>-<variante>/ + installed.json
 ├── api-docs/<id>/           # documentación por motor (API o "local")
 ├── logs/
-│   ├── llama-server.log
-│   ├── llama-build.log
-│   └── whisper-build.log
+│   └── llama-server.log
 ├── data/cache/              # repos GitHub clonados para indexación
 └── internal-docs/           # docs locales del usuario (.md, .txt, .rst, .adoc)
 ```

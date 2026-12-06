@@ -6,6 +6,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import rag.config.AppJson
 import rag.config.AppPaths
+import rag.util.EscrituraAtomica
 
 /** Tarjeta de tool call persistida junto al mensaje. */
 @Serializable
@@ -55,6 +56,11 @@ data class StoredMessage(
     val attachments: List<StoredAttachment> = emptyList(),
     /** Verificación de las citas (sólo en modo Docs, opcional). */
     val citation: StoredCitation? = null,
+    /**
+     * Imágenes adjuntas (P4): rutas relativas al `app-home`
+     * (`chats/<chat>/img/<hash>.jpg`), ya preparadas en JPEG.
+     */
+    val images: List<String> = emptyList(),
 )
 
 /**
@@ -103,13 +109,21 @@ object ChatStore {
      *   pasan una ruta propia para no tocar los chats del usuario.
      */
     fun load(path: Path = file()): List<StoredNode> {
-        val f = path
-        if (!Files.exists(f)) return emptyList()
+        // Si el archivo está roto (corte a mitad de escritura de una versión
+        // vieja, edición a mano…), se recurre al respaldo del guardado anterior.
+        leer(path)?.let { return it }
+        return leer(EscrituraAtomica.respaldoDe(path)) ?: emptyList()
+    }
+
+    /** Lee un archivo de chats; null si no existe o no se puede interpretar. */
+    private fun leer(f: Path): List<StoredNode>? {
+        if (!Files.exists(f)) return null
         val text = try {
             Files.readString(f)
         } catch (_: Exception) {
-            return emptyList()
+            return null
         }
+        if (text.isBlank()) return null
         try {
             val legacy = AppJson.decodeFromString<List<LegacyChat>>(text)
             return legacy.map {
@@ -127,7 +141,7 @@ object ChatStore {
         return try {
             AppJson.decodeFromString<List<StoredNode>>(text)
         } catch (_: Exception) {
-            emptyList()
+            null
         }
     }
 
@@ -137,8 +151,7 @@ object ChatStore {
      * @param path dónde escribir (por defecto `config/chats.json`).
      */
     fun save(nodes: List<StoredNode>, path: Path = file()) {
-        val f = path
-        Files.createDirectories(f.parent)
-        Files.writeString(f, AppJson.encodeToString(nodes))
+        // Atómico + respaldo `chats.json.bak` del guardado anterior.
+        EscrituraAtomica.escribir(path, AppJson.encodeToString(nodes), respaldo = true)
     }
 }

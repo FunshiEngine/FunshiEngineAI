@@ -40,10 +40,14 @@ interface MicrophoneCapture {
  * soporta, usa el formato por defecto del sistema: la conversión a 16 kHz
  * mono la hace después `AudioResampler`.
  */
-class JdkMicrophoneCapture : MicrophoneCapture {
+class JdkMicrophoneCapture : MicrophoneCapture, AudioLevelSource {
 
     private var line: TargetDataLine? = null
     private val buffer = ByteArray(BUFFER_BYTES)
+    @Volatile
+    private var nivelActual = 0f
+
+    override fun nivel(): Float = nivelActual
 
     override suspend fun open(sampleRate: Int): AudioFormat = withContext(Dispatchers.IO) {
         close()
@@ -63,6 +67,7 @@ class JdkMicrophoneCapture : MicrophoneCapture {
             )
         }
         line = target
+        nivelActual = 0f
         format
     }
 
@@ -117,12 +122,14 @@ class JdkMicrophoneCapture : MicrophoneCapture {
                 delay(POLL_MS)
             }
         }
+        nivelActual = SilenceDetector.rms(out!!)
         out!!
     }
 
     override fun close() {
         val current = line ?: return
         line = null
+        nivelActual = 0f
         closeQuietly(current)
     }
 

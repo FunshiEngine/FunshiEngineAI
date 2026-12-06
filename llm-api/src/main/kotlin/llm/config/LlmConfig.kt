@@ -23,6 +23,12 @@ data class ChatMessage(
     val toolCallId: String? = null,
     /** En `role=tool`: nombre de la herramienta respondida (algunos proveedores). */
     val toolName: String? = null,
+    /**
+     * Imágenes del mensaje (P4) como data URLs (`data:image/jpeg;base64,…`).
+     * Con imágenes, el gateway manda `content` como array de partes
+     * (`image_url` + `text`); sin imágenes, como texto, igual que siempre.
+     */
+    val images: List<String> = emptyList(),
 )
 
 /** Un modelo GGUF descargable de Hugging Face (catálogo para el gestor de modelos). */
@@ -35,7 +41,16 @@ data class ModelPreset(
     /** Tamaño aproximado en GB (para mostrar en la UI). */
     val sizeGb: Double = 0.0,
     val description: String = "",
-)
+    /**
+     * Proyector de visión (`mmproj-*.gguf`) del mismo repo (P4). Vacío = el
+     * modelo sólo entiende texto; con él, llama-server arranca con `--mmproj`
+     * y el chat acepta imágenes.
+     */
+    val mmproj: String = "",
+) {
+    /** El modelo entiende imágenes (tiene proyector de visión). */
+    val vision: Boolean get() = mmproj.isNotBlank()
+}
 
 /** Una API OpenAI-compatible guardada (colección para el selector de APIs). */
 @Serializable
@@ -43,7 +58,10 @@ data class ApiPreset(
     val id: String,
     val label: String,
     val baseUrl: String,
-    /** Vacío = sin clave (endpoints localhost como Ollama/LM Studio). */
+    /**
+     * Obsoleto desde la config v8: la clave vive en `credentials.json`, una por
+     * proveedor (deducido de [baseUrl]). Sólo se lee para migrar; queda vacío.
+     */
     val apiKey: String = "",
     val model: String = "",
 )
@@ -61,6 +79,7 @@ data class LlmConfig(
      * (o guardar una API, que la completa sola).
      */
     val remoteBaseUrl: String = "",
+    /** Obsoleto desde la config v8 (la clave vive en `credentials.json`); sólo para migrar. */
     val apiKey: String = "",
     val modelName: String = "phi-4-mini",
 
@@ -68,6 +87,13 @@ data class LlmConfig(
     // Modelo por defecto: Phi-4-mini-instruct Q4_K_M, rápido y bueno en español.
     val hfRepo: String = "unsloth/Phi-4-mini-instruct-GGUF",
     val hfFile: String = "Phi-4-mini-instruct-Q4_K_M.gguf",
+    /** `mmproj` del modelo local activo (P4); vacío = sin visión. */
+    val hfMmproj: String = "",
+    /**
+     * API guardada (id de `apiPresets`) que responde los mensajes con imágenes
+     * cuando el motor activo no tiene visión (P4). null = sólo el motor activo.
+     */
+    val visionApiId: String? = null,
     val hfToken: String = "",
     /**
      * Carpeta (relativa al `app-home`) donde viven los modelos de **texto** (chat).
@@ -76,22 +102,18 @@ data class LlmConfig(
      * mezclarse: son archivos giantísimos y de finalidades distintas.
      */
     val modelsDir: String = "models/texto",
-    /** Ruta al binario; vacío = autodetectar (`llama-server[.exe]` en PATH y candidatos). */
-    val llamaServerPath: String = "",
-    /** Repo git de llama.cpp a clonar. */
-    val llamaRepoUrl: String = "https://github.com/ggml-org/llama.cpp.git",
-    /** Rama/tag a clonar (vacío = HEAD por defecto). */
-    val llamaRepoVersion: String = "",
-    /** Directorio del clon (vacío = <app-home>/llama.cpp). */
-    val llamaRepoDir: String = "",
-    /** Binario git (default "git"). */
-    val gitBin: String = "git",
     /**
-     * true = clonar/compilar `llama-server` con cmake si todavía no está clonado
-     * o compilado. Por defecto activo: sin él el arranque
-     * local falla la primera vez en una máquina sin llama.cpp.
+     * Binario propio de `llama-server`; vacío = el oficial que la app descarga
+     * de las releases de llama.cpp y mantiene actualizado (`<app-home>/bin/llama`).
      */
-    val buildFromSource: Boolean = true,
+    val llamaServerPath: String = "",
+    /**
+     * Variante del binario oficial: `auto` (según el hardware detectado), `cpu`,
+     * `vulkan`, `cuda-12`, `cuda-13` o `rocm`.
+     */
+    val llamaVariante: String = "auto",
+    /** Buscar versiones nuevas de los binarios al arrancar (se aplican en el siguiente arranque). */
+    val autoActualizarBinarios: Boolean = true,
     /** Catálogo de modelos locales (el activo lo marcan hfRepo/hfFile). */
     val modelCatalog: List<ModelPreset> = defaultModelCatalog(),
     /** Colección de APIs OpenAI-compatibles (la activa la marcan remoteBaseUrl/apiKey/modelName). */
@@ -148,11 +170,26 @@ data class LlmConfig(
 ) {
 
     /**
+     * Nombre corto del modelo **local** activo (el id de su preset, o el
+     * archivo sin `.gguf`). `modelName` es el del modo remoto: en local quedaba
+     * el de la última API usada y la UI mostraba un modelo equivocado.
+     */
+    fun localModelLabel(): String =
+        modelCatalog.firstOrNull { it.repo == hfRepo && it.file == hfFile }?.id
+            ?: hfFile.substringAfterLast('/').removeSuffix(".gguf")
+
+    /** Nombre del modelo activo, local o remoto, para mostrar. */
+    fun activeModelLabel(): String = if (mode == LlmMode.LOCAL) localModelLabel() else modelName
+
+    /**
      * Valida la config resuelta y devuelve los problemas (vacío = válida).
      * Enfoque fail-fast: falla rápido con un mensaje claro
      * en vez de quedar a medio configurar (B-23).
+     *
+     * [keyAvailable]: si hay clave para el proveedor de [remoteBaseUrl] (la
+     * clave no vive en esta config sino en `credentials.json`).
      */
-    fun validate(): List<String> {
+    fun validate(keyAvailable: Boolean = false): List<String> {
         val errors = mutableListOf<String>()
         if (maxTokens <= 0) errors += "llm.maxTokens debe ser mayor que 0 (actual: $maxTokens)."
         if (temperature < 0.0 || temperature > 2.0) {
@@ -181,11 +218,13 @@ data class LlmConfig(
             } else if (modelName.isBlank()) {
                 errors += "Modo REMOTE: falta llm.modelName (el nombre del modelo del proveedor, " +
                     "ej. gpt-4o-mini)."
-            } else if (apiKey.isBlank() && !isLocalhostUrl(remoteBaseUrl)) {
+            } else if (!keyAvailable && !isLocalhostUrl(remoteBaseUrl)) {
                 // Patrón de APIs: la API remota exige clave; los endpoints
                 // localhost (Ollama/LM Studio/llama-server) funcionan sin ella.
-                errors += "Modo REMOTE: falta llm.apiKey para $remoteBaseUrl (los endpoints " +
-                    "localhost no la necesitan)."
+                val prov = llm.provider.Providers.byId(llm.provider.Providers.forUrl(remoteBaseUrl))
+                val env = prov?.envVars?.firstOrNull()?.let { " o la variable $it" }.orEmpty()
+                errors += "Modo REMOTE: falta la clave de API de ${prov?.label ?: remoteBaseUrl}. " +
+                    "Cárgala en Motor → Proveedores$env (los endpoints localhost no la necesitan)."
             }
         }
         return errors
@@ -205,8 +244,15 @@ data class LlmConfig(
          * v5: sección `voice` (dictado y locución) en la config de la app.
          * v6: los modelos de texto pasan a `models/texto` (dejan de compartir
          *    carpeta con los de voz, que viven en `models/voz`).
+         * v7: llama.cpp y whisper.cpp ya no se clonan ni se compilan (binarios
+         *    oficiales por release); las rutas dentro de `app-home` se guardan
+         *    relativas para que mover el proyecto no rompa nada.
+         * v8: las claves de API salen de la config a `credentials.json` (una por
+         *    proveedor, con referencias `{env:}` / `{file:}`).
+         * v9: visión (P4): se agregan al catálogo guardado los modelos con
+         *    `mmproj` (Qwen3-VL) que no estén; nada más cambia.
          */
-        const val CURRENT_CONFIG_VERSION = 6
+        const val CURRENT_CONFIG_VERSION = 10
 
         /**
          * Catálogo inicial: el Phi-4-mini (el por defecto) + dos
@@ -229,6 +275,33 @@ data class LlmConfig(
                 file = "Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
                 sizeGb = 2.6,
                 description = "Alternativa multilingüe compacta.",
+            ),
+            ModelPreset(
+                id = "qwen3-vl-4b",
+                label = "Qwen3-VL-4B-instruct (Q4_K_M) · visión",
+                repo = "Qwen/Qwen3-VL-4B-Instruct-GGUF",
+                file = "Qwen3VL-4B-Instruct-Q4_K_M.gguf",
+                mmproj = "mmproj-Qwen3VL-4B-Instruct-Q8_0.gguf",
+                sizeGb = 2.9,
+                description = "Entiende imágenes y texto: el recomendado para usar con capturas y fotos.",
+            ),
+            ModelPreset(
+                id = "qwen3-vl-8b",
+                label = "Qwen3-VL-8B-instruct (Q4_K_M) · visión",
+                repo = "Qwen/Qwen3-VL-8B-Instruct-GGUF",
+                file = "Qwen3VL-8B-Instruct-Q4_K_M.gguf",
+                mmproj = "mmproj-Qwen3VL-8B-Instruct-Q8_0.gguf",
+                sizeGb = 5.7,
+                description = "Visión con más detalle; necesita ~8 GB de RAM libres.",
+            ),
+            ModelPreset(
+                id = "qwen3-vl-2b",
+                label = "Qwen3-VL-2B-instruct (Q4_K_M) · visión",
+                repo = "Qwen/Qwen3-VL-2B-Instruct-GGUF",
+                file = "Qwen3VL-2B-Instruct-Q4_K_M.gguf",
+                mmproj = "mmproj-Qwen3VL-2B-Instruct-Q8_0.gguf",
+                sizeGb = 1.5,
+                description = "Visión liviana para equipos con poca memoria.",
             ),
             ModelPreset(
                 id = "llama-3.2-3b",

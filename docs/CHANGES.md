@@ -1,5 +1,286 @@
 # Registro de Cambios - FunshiEngineAI
 
+## v0.21.4 (2026-12-06) — Barra lateral y citas más limpias
+
+### 🔧 Cambios
+- La **barra lateral expandida ya no muestra el pie con el modelo** ("Listo · local · modelo ·
+  visión"): la información del motor ya se ve en el chat. En la barra **colapsada** queda sólo
+  el **punto de estado** con su tooltip.
+- El **distintivo de citas sólo aparece cuando la respuesta trae citas**: las respuestas sin
+  citas ya no muestran "Sin citas".
+- Al entrar a **Modo voz, Modelos, Motor y proveedores o Ajustes**, la fila del **chat abierto
+  deja de quedar resaltada**: sólo se marca la opción enfocada, sin dos selecciones a la vez.
+- 574 tests verdes.
+
+## v0.21.3 (2026-12-06) — Marca en la ventana y animaciones del gatito
+
+### ✨ Nuevas Características
+- **Icono de ventana**: la app muestra el gatito minimalista en la barra de tareas y en el
+  selector de ventanas (`frontend/src/main/resources/icon.png`: silueta blanca de 12 x 12
+  sobre el acento por defecto, cargada con `painterResource`).
+- **Al hablar**, el gatito rebota en el lugar (la sombra queda apoyada), la cola sigue el
+  ritmo del rebote y dos destellos pixelados titilan a contratiempo; en ánimo triste o error
+  los destellos se apagan.
+- **Al pensar**, el gato se balancea suave y las burbujas de pensamiento crecen hacia afuera
+  y ondulan con fases distintas, en lugar de sólo aparecer y desvanecerse.
+
+### 🔧 Cambios
+- La **barra lateral ya no repite logo ni título**: la marca vive en la barra de título de la
+  ventana. El botón para ocultarla (Ctrl+B) queda solo, arriba a la derecha.
+- Se quitó el **marco de escucha** alrededor del gatito (no aportaba y competía con la
+  silueta); el gato, la cola y la sombra quedan centrados en el lienzo.
+- La **pantalla de carga** usa los colores del tema (`onSurface`/`onSurfaceVariant`): el texto
+  se lee tanto en modo oscuro como claro.
+- 574 tests verdes.
+
+## v0.21.2 (2026-12-06) — Retoques del modo voz
+
+### 🔧 Cambios
+- El aviso de latencia ("Kokoro tarda ~5 s...") ya no queda fijo en pantalla: se **cierra con
+  la ×** o **desaparece solo** al medirse el primer audio del turno. El botón **Cambiar voz**
+  sigue disponible mientras se muestra.
+- La cabecera del chat ya no muestra el botón **Chat por voz**: el **Modo voz** dedicado es la
+  vía para conversar hablando. El comando `/voz` del chat de texto sigue existiendo.
+
+## v0.21.1 (2026-12-06) — Gatito pixel-art en el color acento
+
+### 🔧 Cambios
+- El gatito del **Modo voz** pasa de dibujo con curvas y paleta crema/rosa/marrón a
+  **pixel-art arcade** en una grilla de **120 x 120** (5 veces más píxeles por lado): la silueta
+  son píxeles sólidos y los ojos, la nariz y la boca son huecos que muestran el fondo. Todo el
+  gato usa **un solo color: el acento configurado** por el usuario.
+- Ojos elípticos por ánimo (arcos felices, entornados, tamaños desparejos al curiosear), orejas
+  romas con base fundida en la cabeza y muesca interior, cola pegada al cuerpo que asoma por el
+  costado en ambas poses (nunca se esconde), boca kawaii en **ω** cuando está en reposo,
+  parpadeo y boca con el nivel real del audio.
+- La silueta se dibuja aplanada en tramos por fila con un pequeño solape para que no queden
+  líneas de fondo entre filas. Geometría cubierta por `GatitoPixelTest` (574 tests en total).
+
+## v0.21.0 (2026-12-06) — P7: modo voz dedicado con gatito
+
+### ✨ Nuevas Características
+- **Modo voz** en la barra lateral: pantalla aparte que **no muestra el chat**. Al entrar
+  arranca solo y alterna escuchar (VAD 850 ms) y hablar sin tocar nada más.
+- **Gatito kawaii dibujado con Canvas** que respira, parpadea y mueve la cola; la **boca y las
+  orejas siguen el nivel real** del micrófono y del altavoz (`AudioLevelSource`), con anillos
+  al escuchar y puntos al pensar. Ánimos por reglas con histéresis de 2,5 s (feliz, curiosa,
+  pensativa, triste, neutra) según la pregunta y la respuesta.
+- **Subtítulos de una línea** (lo entendido y la frase que suena) con toggle, **Interrumpir**
+  con botón o Esc (sin salir del modo) y **Salir** que libera micrófono y altavoz. Lo dicho y
+  lo respondido queda en el chat activo.
+- **Latencia percibida**: si el modelo tarda más de 1,2 s suena una muletilla cacheada; la
+  pantalla mide el primer audio de cada turno y avisa cuando la voz es Kokoro (~5 s) ofreciendo
+  Piper en Modelos → Voces.
+
+### 🔧 Cambios
+- `Screen.VOICE`, `VozFase` y `GatitoAnimo` en `UiState`; bucle `startVoiceMode`/`stopVoiceMode`
+  en `ChatVoice` sobre `send()` con TTS obligatorio (fail-fast con guía a Ajustes y Modelos).
+  El dictado y el chat por voz de V1 quedan igual; el endpointing de 850 ms se aplica sólo a
+  este modo. No cambia `configVersion` ni la configuración guardada.
+
+## v0.20.0 (2026-12-05) — P5: voces neuronales locales (sherpa-onnx)
+
+### ✨ Nuevas Características
+- **Locución local con voces neuronales**: sherpa-onnx con **Kokoro multilingüe** (54 voces,
+  tres en español: Dora, Alex y Santa) y voces **Piper en español** livianas. Suenan en el
+  equipo, sin internet y **sin `espeak-ng`** (que no está en esta máquina y hacía fallar la
+  locución local en Linux).
+- **Modelos → Voces para leer**: catálogo de voces con tamaño y calidad, **Descargar** (barra
+  de progreso, reanudación y verificación SHA-256), **Probar** (lee una frase sin cambiar la
+  configuración) y **Usar**. Voz por defecto: Kokoro int8 con una voz en español.
+- **Ajustes → Voz → Locución → Local (voces neuronales)**: voz, hablante dentro de Kokoro (los
+  de español primero), velocidad e hilos.
+- **Botón "Leer en voz alta" en cada respuesta del asistente**: lee por **frases** (la
+  siguiente se sintetiza mientras suena la actual, así la primera empieza enseguida) y se corta
+  al pedir otra lectura. El texto se limpia antes: sin markdown, sin bloques de código.
+- El binario oficial `sherpa-onnx-offline-tts` se gestiona como `llama-server` y `whisper-cli`
+  (P1): variante `cpu`, releases **1.x** (las 2.x quitaron espeak-ng y no traen voces en
+  español), actualización pendiente al siguiente uso, respaldo y versiones rotas.
+
+### 🔧 Cambios
+- `TtsProvider.SHERPA` y campos nuevos en `voice.tts`: `sherpaVoz`, `sherpaHablante` (`--sid`),
+  `sherpaHilos`, `sherpaPath` (binario propio) y `sherpaVelocidad`. Las voces se guardan en
+  `voice.vocesDir` (`models/voces`). No cambia `configVersion`: los valores por defecto ya
+  funcionan.
+- La lectura en voz alta del chat por voz usa el mismo lector por frases: ambos caminos
+  (`speakAnswers` y el botón por mensaje) comparten `LectorEnVoz`.
+
+## v0.19.1 (2026-12-04) — Respuestas fieles a la documentación, en varios idiomas
+
+### 🐛 Correcciones
+- **"Como hago un script en cpp" inventaba la API** (`#include "FunshiEngineGL.h"`,
+  `class … : public Script`). Causas en la búsqueda: "C++" se perdía al tokenizar, no
+  había raíz común (`script/scripting`), las subsecciones no llevaban el título de su
+  sección y las plantillas de código se cortaban a la mitad. Ahora la pregunta trae la
+  plantilla real (`IScriptBehaviour`, `REFLECT_*`, `FUNSHI_CREAR_COMPORTAMIENTO`).
+- El prompt de Docs prohíbe inventar includes, clases, macros o métodos que no estén en
+  el contexto, y responde los seguimientos con el contexto nuevo.
+- La documentación indexada estaba vieja (una copia del manual de octubre).
+
+### ✨ Nuevas Características
+- **Documentación de FunshiEngine desde GitHub** por defecto: `doc/` y README de
+  FunshiEngineOpenGL, FunshiEngineCLI y FunshiEngineAssets (se actualiza al reindexar;
+  sin red usa la caché).
+- **Multilingüe**: idioma por sufijo (`.en`, `.pt`, `.de`, `.ru`, `.ja`…), búsqueda en
+  cualquier alfabeto, una sola versión de cada documento (la del idioma de la pregunta o
+  el original) e idioma de respuesta fijo para la conversación. El estado del índice
+  muestra los idiomas cargados.
+- Búsqueda: bloques de código enteros, ruta de títulos con más peso, `C++` ≠ `.cpp`,
+  raíz simple, sinónimos de dominio y la pregunta anterior con menos peso.
+
+### 🔧 Cambios
+- Config **v10**: agrega las fuentes de FunshiEngine si no había ninguna y pasa los
+  fragmentos de 1200/150 a 1600/200 (si eran los de fábrica).
+
+## v0.19.0 (2026-12-04) — Perfil del asistente: Silvy
+
+### ✨ Nuevas Características
+- **Capa de perfil**: el asistente es **Silvy**, asistente de desarrollo del sector de
+  Ingeniería y Diseño de FunshiEngine (el motor de videojuegos y su ecosistema). El perfil se
+  antepone al prompt de **todos** los modos (General, Docs y voz): sabe su nombre, habla de sí
+  en primera persona y no se presenta como un modelo o producto de otra empresa (si insisten,
+  dice que funciona sobre un modelo de lenguaje que configura el equipo).
+- Vive en `config/perfil.md` (editable, se relee en cada pregunta; `{nombre}` se reemplaza) y
+  se gestiona en **Ajustes → Perfil del asistente**: activar/desactivar, nombre, texto y
+  "Restaurar el original".
+- El chat vacío saluda con el nombre: "Hola, soy Silvy. ¿En qué te ayudo?".
+
+### 🔧 Cambios
+- Los prompts de General y de Docs ya no dicen "Eres un asistente…" (lo dice el perfil). El
+  `system_prompt.md` de fábrica se reemplaza solo si nunca se editó. En Docs, las preguntas
+  sobre el asistente se responden según el perfil y no con "no está en la documentación".
+
+## v0.18.0 (2026-12-04) — P4: imágenes en el chat
+
+### ✨ Nuevas Características
+- **Adjuntar imágenes** al mensaje: botón 📎, **arrastrar y soltar** sobre el chat o **Ctrl+V**
+  (imagen o archivos copiados). Miniaturas en el redactor con girar y quitar; en el mensaje,
+  clic para verla en grande. Hasta 6 por mensaje; se puede enviar sólo la imagen.
+- **Modelos locales con visión**: Qwen3-VL 2B/4B/8B (GGUF oficiales de Qwen) con su proyector
+  `mmproj`, que se descarga junto al modelo y se pasa a llama-server con `--mmproj`. Al agregar
+  un modelo de Hugging Face, si el repo trae `mmproj` se empareja solo (prefiere Q8_0).
+- **Remoto**: las imágenes van como partes `image_url` (data URL JPEG) a cualquier API
+  compatible con OpenAI, recomprimidas al tope del proveedor (NVIDIA: 130 KB).
+- **Motor → Visión**: si el modelo local no ve imágenes, una API guardada puede responder sólo
+  los mensajes con imágenes. Si nadie puede verlas, se avisa **antes** de enviar.
+- Las imágenes se guardan con el chat (`app-home/chats/<chat>/img/`, ya preparadas: JPEG de
+  lado ≤ 1600 px) y se borran con él. El último mensaje con imágenes se reenvía en el
+  historial, así se puede seguir preguntando por ella.
+
+### 🔧 Cambios
+- Config **v9**: el catálogo guardado recibe los modelos Qwen3-VL (sin tocar los del usuario).
+  Nuevos campos `llm.hfMmproj` y `llm.visionApiId`.
+
+### 🐛 Corregido
+- Si se creaba o cambiaba de chat mientras la IA respondía (menú contextual), la respuesta se
+  perdía y el chat quedaba con la pregunta sola: ahora se guarda en su chat.
+- Durante una descarga, el estado del motor decía "Respondiendo".
+- En modo local, la barra de estado mostraba el nombre del último modelo remoto usado (o
+  "phi-4-mini") en vez del modelo local activo.
+
+## v0.17.0 (2026-12-03) — P3: barra lateral única y tema nuevo
+
+### ✨ Nuevas Características
+- **Una sola barra lateral** con la lista de chats y la navegación (Modelos, Motor y
+  proveedores, Ajustes): los chats se ven y se abren desde cualquier pantalla. Estado del
+  motor abajo ("Listo · local · phi-4-mini").
+- **Colapsable** a sólo iconos con tooltips (**Ctrl+B**, se recuerda). **Ctrl+N** chat nuevo,
+  **Ctrl+K** buscar chats.
+- **Buscador de chats**: por nombre y por contenido, sin distinguir tildes ni mayúsculas;
+  encuentra chats dentro de carpetas cerradas.
+- Filas con iconos, recorte con "…" y un botón **"…"** al pasar el mouse con el mismo menú
+  que el click derecho.
+- **Chat**: cabecera con el título (renombrar con el lápiz), modo General/Docs y menú ⋮
+  (reindexar, quitar permisos concedidos); mensajes en una columna de lectura centrada;
+  respuestas de la IA sin burbuja; acciones como iconos al pasar el mouse; **estado vacío**
+  con sugerencias; redactor redondeado con enviar/detener como icono.
+- La ventana recuerda tamaño, posición y maximizado; título "FunshiEngineAI"; mínimo 900x600.
+
+### 🎨 Tema
+- El esquema completo sale del color de acento: superficies neutras (la barra un tono más
+  oscura), el acento sólo en acciones y selección, y se aclara u oscurece solo si no se lee.
+  `ThemeTest` comprueba el contraste WCAG de cada par con 8 acentos, en claro y oscuro.
+
+### 🐛 Corregido
+- El ítem seleccionado de la barra era violeta sobre violeta (ilegible) y los títulos
+  quedaban apagados.
+- El menú contextual de un chat se abría lejos de la fila.
+- Botón "Borrar" con texto blanco sobre rojo claro.
+- **`chats.json` y `app-config.json` se escriben de forma atómica** (temporal + mover): un
+  corte a mitad de guardado ya no deja el archivo truncado. `chats.json.bak` guarda el
+  estado anterior y se usa si el principal no se puede leer.
+
+## v0.16.0 (2026-12-03) — P2: proveedores y claves de API
+
+### ✨ Nuevas Características
+- **Una clave por proveedor** (Google Gemini, OpenAI, NVIDIA NIM, OpenRouter, Groq, xAI y
+  servidores propios por host), compartida por todas sus APIs guardadas y por la voz.
+- Las claves viven en `config/credentials.json` con permisos **600**, nunca en
+  `app-config.json`. Admiten `{env:VAR}` y `{file:ruta}`, y si no hay nada guardado se usa la
+  variable estándar del proveedor (`OPENAI_API_KEY`, `GEMINI_API_KEY`…).
+- **Motor → API remota → Proveedores**: estado de cada clave **enmascarado** y de dónde sale,
+  campo tipo contraseña con "Mostrar", "Probar y ver modelos" (`GET /models`) y clic en un
+  modelo para usarlo en el chat (crea o activa su API).
+- Ajustes → Voz: el campo de clave se reemplaza por la clave del proveedor de la URL.
+
+### 🔧 Cambios
+- Config **v8**: las claves de `llm.apiKey`, `apiPresets[].apiKey` y `voice.stt/tts.apiKey` se
+  mueven a `credentials.json` (agrupadas por proveedor) antes de borrarlas de la config.
+- El formulario de API ya no muestra la clave guardada: vacío = se conserva.
+
+### 🐛 Corregido
+- Sin ninguna API guardada, "API remota" no hacía nada (sólo un error que mandaba a un
+  formulario invisible): ahora muestra los proveedores y el alta sin cambiar el motor.
+
+## v0.15.0 (2026-12-03) — P1: binarios oficiales de llama.cpp y whisper.cpp
+
+### ✨ Nuevas Características
+
+#### Ya no se clona ni se compila nada
+- `llama-server` y `whisper-cli` se **descargan de las releases oficiales** de
+  `ggml-org/llama.cpp` y `ggml-org/whisper.cpp` (módulo nuevo `binarios`).
+  Sin git, sin cmake, sin 20 minutos de compilación en el primer arranque.
+- **Variante según el equipo**, detectado antes de descargar: GPUs (vulkaninfo,
+  lspci), driver NVIDIA, runtime CUDA y ROCm. llama.cpp en Linux elige entre
+  `cuda-13`, `cuda-12`, `vulkan`, `rocm` y `cpu`; se puede fijar a mano.
+- Descarga **reanudable** y **verificada** (sha256 publicado por GitHub).
+- Las librerías se cargan con `LD_LIBRARY_PATH`/`PATH` en el lanzamiento y el
+  registro (`bin/<id>/installed.json`) guarda rutas relativas: **mover la carpeta
+  del proyecto ya no rompe el motor** (antes fallaba por el RUNPATH del build).
+
+#### Actualizaciones seguras
+- Con el motor ya andando se busca una versión nueva y se descarga como
+  **pendiente**; se aplica en el **siguiente arranque** y la anterior queda de
+  respaldo.
+- Si la nueva falla por un problema **propio** (librerías, instrucción ilegal,
+  segfault…), se marca **rota**, se vuelve a la anterior y nunca se guarda como
+  respaldo ni se reinstala; la próxima versión la reemplaza. Si era la única,
+  se baja una **más vieja**.
+- Si falla la **variante de GPU** (sin dispositivo Vulkan, driver CUDA viejo),
+  se pasa a la siguiente (p. ej. `cpu`) en el mismo arranque.
+- Los fallos ajenos a la versión (modelo roto, memoria, puerto, opciones) no la
+  tocan, y el banner muestra el **error real** de llama-server.
+
+#### Dónde se ve
+- **Motor → Modelo local**: versión en uso, respaldo, pendiente, rotas, equipo
+  detectado, selector de variante, "Buscar actualización", "Reiniciar motor
+  ahora" y el interruptor "Buscar versiones nuevas al arrancar".
+- **Ajustes → Voz**: la misma tarjeta para whisper.cpp y el botón
+  "Descargar whisper.cpp".
+
+### 🔧 Cambios
+- Config **v7**: desaparecen `buildFromSource`, `llamaRepoUrl`,
+  `llamaRepoVersion`, `llamaRepoDir` y `gitBin`; entran `llm.llamaVariante`,
+  `llm.autoActualizarBinarios` y `voice.stt.whisperVariante`. La migración
+  olvida las rutas a binarios de los clones viejos y deja la ruta del modelo de
+  voz **relativa** al `app-home` (si el proyecto se movió, lo encuentra igual).
+- Gradle 9.9.3 con toolchain **JDK 21** (Gradle puede correr sobre el JDK 25
+  del sistema).
+
+### 🐛 Corregido
+- llama.cpp publica **todas** sus releases como *prerelease* (y whisper.cpp sus
+  `bNNNN` con binarios): se aceptan para esos repos; los borradores nunca.
+
 ## v0.14.0 (2026-10-21) — V2: modelos de voz (descarga de whisper desde Hugging Face)
 
 ### ✨ Nuevas Características

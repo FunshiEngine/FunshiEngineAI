@@ -47,4 +47,15 @@ class ChatVoiceTest {
     fun `los espacios repetidos se colapsan`() {
         assertEquals("a b", plainForSpeech("a\n\n  b"))
     }
+
+    @Test
+    fun `el modo voz acorta el endpointing sin tocar el resto`() {
+        val base = voice.config.CaptureConfig(sampleRate = 48_000, silenceThreshold = 0.05f)
+        val modo = ajustesModoVoz(base)
+        assertEquals(850L, modo.silenceTimeoutMs)
+        assertEquals(300L, modo.minRecordingMs)
+        assertEquals(20_000L, modo.maxRecordingMs)
+        assertEquals(48_000, modo.sampleRate, "la tasa del usuario se respeta")
+        assertEquals(0.05f, modo.silenceThreshold, "el umbral del usuario se respeta")
+    }
 }

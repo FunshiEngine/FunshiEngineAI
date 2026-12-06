@@ -1,5 +1,6 @@
 package app.chat
 
+import rag.perfil.Perfil
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -59,11 +60,8 @@ internal fun ChatViewModel.restartGateway() {
     if (c.remoteBaseUrl.isBlank()) return
     try {
         llmService.stop()
-        val gw = OpenAiCompatibleGateway(
-            c.remoteBaseUrl, c.apiKey, c.modelName, c.temperature, c.maxTokens,
-            c.chatTimeoutMs, c.thinking, c.power,
-        )
-        engine = RagEngine(config.rag, kb, gw)
+        val gw = llmService.remoteGateway(c.remoteBaseUrl, c.modelName)
+        engine = RagEngine(config.rag, kb, gw) { Perfil.texto }
         ready = true
     } catch (e: Exception) {
         error = friendly(e)
@@ -94,8 +92,9 @@ internal fun ChatViewModel.setConfigMode(mode: String) {
 
 /**
  * Arranque en background con progreso por fases visibles en la UI:
- *  1) indexar docs →  2) descargar el modelo (%, MB/MB) →  3) clonar/compilar
- * llama.cpp si hace falta (%, sólo si no está) →  4) cargar el modelo en memoria (%).
+ *  1) indexar docs →  2) descargar el modelo (%, MB/MB) →  3) descargar el
+ * llama-server oficial si hace falta (%, sólo si no está; una actualización
+ * pendiente se aplica aquí) →  4) cargar el modelo en memoria (%).
  * Al terminar vuelve a la pantalla desde la que se lanzó (o al chat).
  */
 internal suspend fun ChatViewModel.boot() {
@@ -125,13 +124,13 @@ internal suspend fun ChatViewModel.boot() {
                 progress = UiProgress("Descargando $file", done, total, pct)
             },
             onSetup = { setup ->
-                // Etapas de llama.cpp (clonar/compilar) y carga en memoria, con su %.
+                // Binario oficial de llama.cpp (comprobar/descargar/extraer) y carga en memoria, con su %.
                 status = setup.message
                 progress = UiProgress(setup.message, percent = setup.percent)
             },
         )
         progress = null
-        engine = RagEngine(config.rag, kb, llm)
+        engine = RagEngine(config.rag, kb, llm) { Perfil.texto }
         ready = true
         // Servidores MCP: se buscan sus herramientas y se registran (F7).
         // Si no hay transporte todavía, el estado lo explica y el chat sigue.
@@ -140,15 +139,20 @@ internal suspend fun ChatViewModel.boot() {
         if (screen == Screen.LOADING) screen = back
         // Procesar mensajes encolados mientras el modelo cargaba
         processPendingMessages()
+        // Versiones nuevas de llama.cpp/whisper.cpp: se buscan ahora, con el
+        // motor ya andando, y se aplican en el próximo arranque.
+        buscarActualizacionesEnSegundoPlano()
+        refreshBinarios()
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
         progress = null
         error = friendly(e)
+        refreshBinarios()
         status = if (config.llm.mode == LlmMode.REMOTE) {
             "No se pudo usar la API: revisa URL/clave en la pestaña Motor."
         } else {
-            "No se pudo arrancar el modelo: revisa Modelos (descarga) o la compilación de llama.cpp."
+            "No se pudo arrancar el modelo: el detalle está arriba; revisa Modelos o la pestaña Motor."
         }
         // screen se queda en LOADING para mostrar "Reintentar"; si el usuario
         // ya navegó a otra pantalla, se respeta su elección.

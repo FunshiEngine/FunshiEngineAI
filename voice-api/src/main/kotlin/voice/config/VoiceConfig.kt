@@ -35,6 +35,9 @@ enum class TtsProvider {
 
     /** El motor del sistema (`powershell`, `say`, `espeak-ng`). */
     SYSTEM,
+
+    /** Voces neuronales locales con sherpa-onnx: Kokoro o Piper (P5). */
+    SHERPA,
     ;
 
     companion object {
@@ -54,15 +57,20 @@ data class SttConfig(
      * activo (ver `AppConfig.resolvedVoice`).
      */
     val baseUrl: String = "",
-    /** Clave de la API. Vacío = se usa la del motor de inferencia activo. */
+    /**
+     * Clave resuelta en memoria (la del proveedor de [baseUrl], desde
+     * `credentials.json`). En disco queda vacía desde la config v8.
+     */
     val apiKey: String = "",
     /** Modelo de transcripción ("whisper-1", "whisper-large-v3"…). */
     val model: String = "whisper-1",
     /** Idioma forzado ("es", "en"…); vacío = que lo detecte el motor. */
     val language: String = "es",
-    /** Ruta del binario de whisper.cpp; vacío = autodetectar en el PATH. */
+    /** Binario propio de whisper.cpp; vacío = el oficial que descarga la app (o el del PATH). */
     val whisperCliPath: String = "",
-    /** Ruta del modelo GGML de whisper (obligatoria con WHISPER_CLI). */
+    /** Variante del binario oficial: `auto` (según el hardware), `cpu` o `cuda-12` (Windows). */
+    val whisperVariante: String = "auto",
+    /** Modelo GGML de whisper (obligatorio con WHISPER_CLI); relativo = dentro del `app-home`. */
     val whisperModelPath: String = "",
     /** Timeout de la transcripción (ms). */
     val timeoutMs: Long = 60_000,
@@ -75,7 +83,10 @@ data class TtsConfig(
     val provider: TtsProvider = TtsProvider.NONE,
     /** URL base de la API de voz; vacío = la del motor de inferencia activo. */
     val baseUrl: String = "",
-    /** Clave de la API; vacía = la del motor de inferencia activo. */
+    /**
+     * Clave resuelta en memoria (la del proveedor de [baseUrl], desde
+     * `credentials.json`). En disco queda vacía desde la config v8.
+     */
     val apiKey: String = "",
     /** Modelo de síntesis ("tts-1", "tts-1-hd"…). */
     val model: String = "tts-1",
@@ -85,6 +96,16 @@ data class TtsConfig(
     val speed: Float = 1.0f,
     /** Timeout de la síntesis (ms). */
     val timeoutMs: Long = 60_000,
+    /** Voz de sherpa-onnx en uso (id del catálogo `voice.sherpa.CatalogoVoces`). */
+    val sherpaVoz: String = "",
+    /** Hablante dentro de la voz (`--sid`); -1 = el de por defecto (español). */
+    val sherpaHablante: Int = -1,
+    /** Hilos de sherpa-onnx; 0 = automático. */
+    val sherpaHilos: Int = 0,
+    /** Binario propio de `sherpa-onnx-offline-tts`; vacío = el oficial (se descarga). */
+    val sherpaPath: String = "",
+    /** Velocidad de las voces de sherpa-onnx (1 = normal). */
+    val sherpaVelocidad: Float = 1.0f,
 )
 
 /** Configuración de la captura de audio. */
@@ -138,6 +159,8 @@ data class VoiceConfig(
      * descargados. Separada de `llm.modelsDir` para que no se mezclen.
      */
     val modelsDir: String = "models/voz",
+    /** Carpeta (relativa al `app-home`) de las voces de sherpa-onnx (P5). */
+    val vocesDir: String = "models/voces",
 ) {
 
     /**
@@ -175,7 +198,7 @@ data class VoiceConfig(
                     errors += "Dictado por API: la URL base debe empezar con http:// o https://."
                 }
                 if (stt.apiKey.isBlank() && fallbackApiKey.isBlank() && !isLoopback(url)) {
-                    errors += "Dictado por API: falta la clave (voice.stt.apiKey)."
+                    errors += "Dictado por API: falta la clave del proveedor de $url (Motor → Proveedores)."
                 }
             }
             SttProvider.WHISPER_CLI -> {
@@ -192,10 +215,18 @@ data class VoiceConfig(
                     errors += "Locución por API: falta la URL base (voice.tts.baseUrl)."
                 }
                 if (tts.apiKey.isBlank() && fallbackApiKey.isBlank() && !isLoopback(url)) {
-                    errors += "Locución por API: falta la clave (voice.tts.apiKey)."
+                    errors += "Locución por API: falta la clave del proveedor de $url (Motor → Proveedores)."
                 }
             }
             TtsProvider.SYSTEM -> Unit
+            TtsProvider.SHERPA -> {
+                if (voice.sherpa.CatalogoVoces.porId(tts.sherpaVoz) == null) {
+                    errors += "Voces neuronales: elegí una voz en Modelos → Voces."
+                }
+                if (tts.sherpaVelocidad !in 0.5f..2.0f) {
+                    errors += "Voces neuronales: la velocidad tiene que estar entre 0.5 y 2."
+                }
+            }
         }
         return errors
     }
