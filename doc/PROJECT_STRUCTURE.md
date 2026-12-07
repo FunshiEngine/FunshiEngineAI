@@ -59,7 +59,7 @@ FunshiEngineAI/
 │       ├── engine/               #   RagEngine (prompt + respuesta), CitationVerifier
 │       ├── agent/                #   AgentLoop, Tool, ToolRegistry, PromptToolParser,
 │       │   └── tools/            #   ToolCallSanitizer, ToolPermissions; herramientas
-│       ├── mcp/                  #   McpManager, McpProtocol (JSON-RPC), McpStdioClient
+│       ├── mcp/                  #   McpManager, McpProtocol (JSON-RPC), StdioMcpConnection
 │       ├── idioma/ · perfil/     #   idioma de documentos y preguntas; perfil del asistente
 │       ├── store/                #   ChatStore (config/chats.json)
 │       ├── voice/                #   VoiceModelManager (catálogo y descarga de modelos de voz)
