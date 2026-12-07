@@ -19,12 +19,16 @@ import uml.mermaid.parsear
 import uml.model.UmlKind
 import uml.plantuml.convertirPlantUml
 import uml.render.SvgExporter
+import java.awt.BorderLayout
 import java.io.File
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.LocalDateTime
+import javax.swing.BorderFactory
+import javax.swing.JButton
 import javax.swing.JFileChooser
+import javax.swing.JPanel
 import javax.swing.filechooser.FileNameExtensionFilter
 
 /** Formatos de descarga del editor. */
@@ -217,38 +221,55 @@ class UmlState(private val vm: ChatViewModel) {
     // Archivos
     // -----------------------------------------------------------------------
 
-    /** Abre uno o varios diagramas, cada uno en su pestaña; uno ya abierto sólo se activa. */
+    /**
+     * Abre diagramas y carpetas, cada diagrama en su pestaña; uno ya abierto
+     * sólo se activa. De una carpeta se saltean en silencio los archivos sin
+     * diagrama (un README sin bloque Mermaid, un .txt cualquiera).
+     */
     fun abrir() {
-        val archivos = elegirParaAbrir() ?: return
+        val elegidos = elegirParaAbrir() ?: return
         vm.scope.launch {
+            val (archivos, sobrantes) = withContext(Dispatchers.IO) {
+                expandirParaAbrir(elegidos.map { it.toPath() })
+            }
             val abiertos = mutableListOf<String>()
             val fallos = mutableListOf<String>()
+            var sinDiagrama = 0
+            var afuera = sobrantes
+            var nuevas = 0
             var ultimo: String? = null
-            for (archivo in archivos) {
-                val ruta = archivo.toPath().toAbsolutePath().normalize()
+            for ((ruta, desdeCarpeta) in archivos) {
+                val archivo = ruta.toFile()
                 val yaAbierto = documentos.firstOrNull { it.origen == ruta || it.ruta == ruta }
                 if (yaAbierto != null) {
                     ultimo = yaAbierto.id
                     abiertos += archivo.name
                     continue
                 }
+                if (nuevas >= MAX_PESTANIAS_POR_VEZ) {
+                    afuera++
+                    continue
+                }
+                fun fallo(motivo: String) {
+                    if (desdeCarpeta) sinDiagrama++ else fallos += "${archivo.name} ($motivo)"
+                }
                 val contenido = withContext(Dispatchers.IO) {
                     runCatching { Files.readString(ruta, StandardCharsets.UTF_8) }.getOrNull()
                 }
                 if (contenido == null) {
-                    fallos += "${archivo.name} (no se pudo leer)"
+                    fallo("no se pudo leer")
                     continue
                 }
                 val mermaid = when (archivo.extension.lowercase()) {
-                    "puml", "plantuml", "pu" -> convertirPlantUml(contenido).getOrElse { fallo ->
-                        fallos += "${archivo.name} (${fallo.message ?: "PlantUML no convertible"})"
+                    "puml", "plantuml", "pu" -> convertirPlantUml(contenido).getOrElse { error ->
+                        fallo(error.message ?: "PlantUML no convertible")
                         continue
                     }
                     "md", "markdown" -> extraerMermaid(contenido)
                     else -> contenido
                 }
-                if (mermaid == null) {
-                    fallos += "${archivo.name} (sin diagrama Mermaid)"
+                if (mermaid == null || (desdeCarpeta && parsear(mermaid).diagrama == null)) {
+                    fallo("sin diagrama Mermaid")
                     continue
                 }
                 // PlantUML y Markdown no se reescriben: "Guardar" pregunta dónde dejar el .mmd.
@@ -263,16 +284,11 @@ class UmlState(private val vm: ChatViewModel) {
                 documentos = documentos + doc
                 ultimo = doc.id
                 abiertos += archivo.name
+                nuevas++
             }
             ultimo?.let { activaId = it }
             programarAutoguardado()
-            aviso = buildString {
-                if (abiertos.isNotEmpty()) append("Abierto: ${abiertos.joinToString(", ")}.")
-                if (fallos.isNotEmpty()) {
-                    if (isNotEmpty()) append(" ")
-                    append("No pude abrir: ${fallos.joinToString(", ")}.")
-                }
-            }
+            aviso = avisoAlAbrir(abiertos, fallos, sinDiagrama, afuera)
         }
     }
 
@@ -562,6 +578,18 @@ class UmlState(private val vm: ChatViewModel) {
         }
     }
 
+    private fun avisoAlAbrir(abiertos: List<String>, fallos: List<String>, sinDiagrama: Int, afuera: Int): String {
+        val partes = mutableListOf<String>()
+        when {
+            abiertos.size in 1..4 -> partes += "Abierto: ${abiertos.joinToString(", ")}."
+            abiertos.size > 4 -> partes += "Abrí ${abiertos.size} diagramas."
+        }
+        if (sinDiagrama > 0) partes += "Salteé $sinDiagrama archivo(s) sin diagrama."
+        if (afuera > 0) partes += "Quedaron sin abrir $afuera (se abren hasta $MAX_PESTANIAS_POR_VEZ pestañas por vez)."
+        if (fallos.isNotEmpty()) partes += "No pude abrir: ${fallos.joinToString(", ")}."
+        return partes.joinToString(" ").ifEmpty { "No encontré diagramas en lo elegido." }
+    }
+
     private fun bloqueContexto(): String =
         if (adjuntos.isEmpty()) "" else armarContexto(adjuntos) + "\n\n"
 
@@ -622,29 +650,43 @@ class UmlState(private val vm: ChatViewModel) {
      */
     private fun nuevoChooser(): JFileChooser = JFileChooser().apply { isFileHidingEnabled = false }
 
-    private fun elegirParaAbrir(): List<File>? {
-        val chooser = nuevoChooser()
-        chooser.dialogTitle = "Abrir diagramas"
-        chooser.isMultiSelectionEnabled = true
-        chooser.fileFilter = FileNameExtensionFilter(
-            "Diagramas (Mermaid, PlantUML, Markdown)",
-            "mmd", "mermaid", "md", "markdown", "puml", "plantuml", "pu", "txt",
-        )
-        if (chooser.showOpenDialog(null) != JFileChooser.APPROVE_OPTION) return null
-        return chooser.selectedFiles?.toList()?.takeIf { it.isNotEmpty() }
-    }
+    private fun elegirParaAbrir(): List<File>? = elegirArchivosOCarpetas(
+        "Abrir diagramas o carpetas",
+        "Diagramas (Mermaid, PlantUML, Markdown)",
+        EXTENSIONES_ABRIR,
+    )
 
-    private fun elegirContexto(): List<File>? {
+    private fun elegirContexto(): List<File>? = elegirArchivosOCarpetas(
+        "Contexto: archivos o carpetas (código y diagramas existentes)",
+        "Código y diagramas",
+        EXTENSIONES_CONTEXTO.toSet(),
+    )
+
+    /**
+     * Selección múltiple de archivos y carpetas. En el chooser de Swing, una
+     * carpeta escrita o con doble clic se abre en vez de elegirse; por eso el
+     * botón "Usar esta carpeta" elige la carpeta en la que se está parado.
+     */
+    private fun elegirArchivosOCarpetas(titulo: String, filtro: String, extensiones: Set<String>): List<File>? {
         val chooser = nuevoChooser()
-        chooser.dialogTitle = "Contexto: archivos o carpetas (código y diagramas existentes)"
+        chooser.dialogTitle = titulo
         chooser.fileSelectionMode = JFileChooser.FILES_AND_DIRECTORIES
         chooser.isMultiSelectionEnabled = true
-        chooser.fileFilter = FileNameExtensionFilter(
-            "Código y diagramas",
-            *EXTENSIONES_CONTEXTO.toTypedArray(),
-        )
+        chooser.fileFilter = FileNameExtensionFilter(filtro, *extensiones.toTypedArray())
+        val usarCarpeta = JButton("Usar esta carpeta").apply {
+            toolTipText = "Elige la carpeta que se está mostrando, con todo su contenido"
+            addActionListener {
+                chooser.selectedFiles = arrayOf(chooser.currentDirectory)
+                chooser.approveSelection()
+            }
+        }
+        chooser.accessory = JPanel(BorderLayout()).apply {
+            border = BorderFactory.createEmptyBorder(0, 8, 0, 0)
+            add(usarCarpeta, BorderLayout.SOUTH)
+        }
         if (chooser.showOpenDialog(null) != JFileChooser.APPROVE_OPTION) return null
         return chooser.selectedFiles?.toList()?.takeIf { it.isNotEmpty() }
+            ?: chooser.selectedFile?.let(::listOf)
     }
 
     private fun elegirParaGuardar(titulo: String, nombre: String, extension: String, carpeta: Path?): File? {

@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import uml.layout.Escena
 import uml.layout.construirEscena
 import uml.mermaid.parsear
+import java.nio.file.Files
 import java.nio.file.Path
 import java.util.UUID
 
@@ -108,6 +109,51 @@ internal fun pestaniaVecina(ids: List<String>, activa: String, paso: Int): Strin
 /** Extensiones que "Guardar" puede reescribir tal cual (sólo Mermaid). */
 internal fun reescribible(ruta: Path): Boolean =
     ruta.fileName.toString().substringAfterLast('.', "").lowercase() in setOf("mmd", "mermaid", "txt")
+
+/** Lo que "Abrir" acepta. Dentro de una carpeta, `.md` y `.txt` sólo se abren si tienen un diagrama. */
+internal val EXTENSIONES_ABRIR = setOf("mmd", "mermaid", "puml", "plantuml", "pu", "md", "markdown", "txt")
+
+/** Extensiones que siempre son diagramas: al abrir una carpeta van primero. */
+private val EXTENSIONES_DIAGRAMA = setOf("mmd", "mermaid", "puml", "plantuml", "pu")
+
+/** Pestañas nuevas que se abren de una vez (una carpeta grande no llena la fila). */
+internal const val MAX_PESTANIAS_POR_VEZ = 30
+
+/** Tope de archivos que se miran al recorrer carpetas, antes de leerlos. */
+internal const val MAX_CANDIDATOS_ABRIR = 300
+
+/** Un archivo a abrir; [desdeCarpeta] = salió de recorrer una carpeta elegida, no lo eligió el usuario uno por uno. */
+internal data class ArchivoParaAbrir(val ruta: Path, val desdeCarpeta: Boolean)
+
+/**
+ * Convierte lo elegido en "Abrir" en la lista de archivos: los archivos tal
+ * cual; las carpetas, recorridas con las mismas exclusiones que el contexto
+ * (`.git`, `build`, `.gitignore`…), con los diagramas primero y después
+ * Markdown y texto, cada grupo por ruta. Sin repetidos. Devuelve también
+ * cuántos quedaron afuera por [max].
+ */
+internal fun expandirParaAbrir(elegidos: List<Path>, max: Int = MAX_CANDIDATOS_ABRIR): Pair<List<ArchivoParaAbrir>, Int> {
+    val salida = LinkedHashMap<Path, ArchivoParaAbrir>()
+    var afuera = 0
+    for (elegido in elegidos) {
+        val ruta = elegido.toAbsolutePath().normalize()
+        val nuevos = if (Files.isDirectory(ruta)) {
+            runCatching { recorrerCarpeta(ruta, EXTENSIONES_ABRIR) }.getOrDefault(emptyList())
+                .sortedBy { if (it.ruta.fileName.toString().substringAfterLast('.', "").lowercase() in EXTENSIONES_DIAGRAMA) 0 else 1 }
+                .map { ArchivoParaAbrir(it.ruta.toAbsolutePath().normalize(), desdeCarpeta = true) }
+        } else {
+            listOf(ArchivoParaAbrir(ruta, desdeCarpeta = false))
+        }
+        for (archivo in nuevos) {
+            when {
+                archivo.ruta in salida -> Unit
+                salida.size >= max -> afuera++
+                else -> salida[archivo.ruta] = archivo
+            }
+        }
+    }
+    return salida.values.toList() to afuera
+}
 
 /**
  * Historial de deshacer/rehacer de una pestaña. Guarda textos completos (los

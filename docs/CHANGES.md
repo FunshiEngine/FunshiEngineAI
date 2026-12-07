@@ -1,5 +1,22 @@
 # Registro de Cambios - FunshiEngineAI
 
+## v0.27.3 (2026-12-07) — UML: abrir carpetas
+
+### ✨ Nuevas Características
+- **Abrir acepta carpetas**: cada diagrama de adentro (subcarpetas incluidas) se abre en su
+  pestaña. Se usan las mismas exclusiones que el contexto (`.git`, `build`, `node_modules`,
+  `.gitignore`…); los `.mmd`/`.puml` van primero y los `.md`/`.txt` sólo se abren si tienen un
+  diagrama, el resto se saltea en silencio. Hasta 30 pestañas nuevas por vez; el aviso dice
+  cuántos se abrieron, se saltearon o quedaron afuera.
+- Los selectores de Abrir y Contexto tienen un botón **"Usar esta carpeta"**: en Swing, una
+  carpeta con doble clic se abre en lugar de elegirse. Escribir la ruta de la carpeta y Enter
+  también la elige.
+
+### 🔎 Verificado
+- En runtime: una carpeta con `clases.mmd`, `sub/motor.puml`, `docs/secuencia.md`, un README sin
+  diagrama y `build/` abrió 3 pestañas y salteó el README.
+- 675 tests verdes.
+
 ## v0.27.2 (2026-12-07) — UML: cerrar todas las pestañas
 
 ### 🐛 Correcciones
