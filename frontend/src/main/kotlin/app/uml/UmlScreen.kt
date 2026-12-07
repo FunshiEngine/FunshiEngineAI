@@ -72,10 +72,14 @@ fun UmlPane(vm: ChatViewModel, state: UmlState) {
         PanelIa(state)
         Column(Modifier.weight(1f).fillMaxWidth()) {
             Pestanias(state)
-            Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                key(state.activaId) {
-                    Editor(state, Modifier.weight(0.42f).fillMaxHeight())
-                    VistaPrevia(state, Modifier.weight(0.58f).fillMaxHeight())
+            if (state.activo == null) {
+                SinPestanias(state, Modifier.weight(1f).fillMaxWidth())
+            } else {
+                Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    key(state.activaId) {
+                        Editor(state, Modifier.weight(0.42f).fillMaxHeight())
+                        VistaPrevia(state, Modifier.weight(0.58f).fillMaxHeight())
+                    }
                 }
             }
         }
@@ -134,6 +138,40 @@ private fun atajoEdicion(state: UmlState, e: KeyEvent): Boolean {
         e.key == Key.Z && !e.isShiftPressed -> { state.deshacer(); true }
         e.key == Key.Y || (e.key == Key.Z && e.isShiftPressed) -> { state.rehacer(); true }
         else -> false
+    }
+}
+
+/** Lugar del editor cuando se cerraron todas las pestañas. */
+@Composable
+private fun SinPestanias(state: UmlState, modifier: Modifier = Modifier) {
+    val cs = MaterialTheme.colorScheme
+    Surface(modifier = modifier, color = cs.surfaceContainer, shape = RoundedCornerShape(12.dp)) {
+        Column(
+            Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text("No hay diagramas abiertos", style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Creá uno nuevo, abrí un archivo o pedile uno a la IA.",
+                style = MaterialTheme.typography.bodySmall,
+                color = cs.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(16.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { state.nuevo(UmlKind.CLASES) }, shape = RoundedCornerShape(10.dp)) {
+                    Icon(Icons.Outlined.Add, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Nuevo diagrama de clases")
+                }
+                OutlinedButton(onClick = state::abrir, shape = RoundedCornerShape(10.dp)) {
+                    Icon(Icons.Outlined.FolderOpen, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Abrir")
+                }
+            }
+        }
     }
 }
 
@@ -197,17 +235,16 @@ private fun Pestanias(state: UmlState) {
 @Composable
 private fun Cabecera(state: UmlState) {
     val cs = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    // Alto fijo: los chips de tipo y "Sin guardar" aparecen y desaparecen sin mover la pantalla.
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Outlined.AccountTree, null, Modifier.size(22.dp), tint = cs.primary)
         Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text("Diagramas UML", style = MaterialTheme.typography.titleLarge, color = cs.onSurface)
-            Text(
-                "Mermaid y PlantUML · editá, genera con la IA y descargá cuando esté bien.",
-                style = MaterialTheme.typography.bodySmall,
-                color = cs.onSurfaceVariant,
-            )
-        }
+        Text(
+            "Diagramas UML",
+            Modifier.weight(1f),
+            style = MaterialTheme.typography.titleLarge,
+            color = cs.onSurface,
+        )
         val tipo = state.resultado.tipo
         if (tipo != null) {
             AssistChip(onClick = {}, label = { Text(tipo.etiqueta) })
@@ -227,6 +264,7 @@ private fun Cabecera(state: UmlState) {
 private fun Barra(state: UmlState) {
     var menuNuevo by remember { mutableStateOf(false) }
     var menuDescargar by remember { mutableStateOf(false) }
+    val hayDocumento = state.activo != null
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Box {
             Button(onClick = { menuNuevo = true }, shape = RoundedCornerShape(10.dp)) {
@@ -251,16 +289,20 @@ private fun Barra(state: UmlState) {
             Spacer(Modifier.width(6.dp))
             Text("Abrir")
         }
-        OutlinedButton(onClick = state::guardar, shape = RoundedCornerShape(10.dp)) {
+        OutlinedButton(onClick = state::guardar, enabled = hayDocumento, shape = RoundedCornerShape(10.dp)) {
             Icon(Icons.Outlined.Save, null, Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
             Text("Guardar")
         }
-        OutlinedButton(onClick = state::guardarComo, shape = RoundedCornerShape(10.dp)) {
+        OutlinedButton(onClick = state::guardarComo, enabled = hayDocumento, shape = RoundedCornerShape(10.dp)) {
             Text("Guardar como")
         }
         Box {
-            OutlinedButton(onClick = { menuDescargar = true }, shape = RoundedCornerShape(10.dp)) {
+            OutlinedButton(
+                onClick = { menuDescargar = true },
+                enabled = hayDocumento,
+                shape = RoundedCornerShape(10.dp),
+            ) {
                 Icon(Icons.Filled.Download, null, Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
                 Text("Descargar")
@@ -373,7 +415,7 @@ private fun PanelIa(state: UmlState) {
                 ) { Text("Generar") }
                 OutlinedButton(
                     onClick = state::corregir,
-                    enabled = !state.generando,
+                    enabled = !state.generando && state.activo != null,
                     shape = RoundedCornerShape(10.dp),
                 ) { Text("Corregir") }
             }
@@ -418,10 +460,10 @@ private fun Editor(state: UmlState, modifier: Modifier = Modifier) {
                 Text("Editor Mermaid", style = MaterialTheme.typography.labelLarge, color = cs.onSurface)
                 Spacer(Modifier.weight(1f))
                 val doc = state.activo
-                IconButton(onClick = state::deshacer, enabled = doc.puedeDeshacer, modifier = Modifier.size(28.dp)) {
+                IconButton(onClick = state::deshacer, enabled = doc?.puedeDeshacer == true, modifier = Modifier.size(28.dp)) {
                     Icon(Icons.AutoMirrored.Outlined.Undo, "Deshacer (Ctrl+Z)", Modifier.size(16.dp))
                 }
-                IconButton(onClick = state::rehacer, enabled = doc.puedeRehacer, modifier = Modifier.size(28.dp)) {
+                IconButton(onClick = state::rehacer, enabled = doc?.puedeRehacer == true, modifier = Modifier.size(28.dp)) {
                     Icon(Icons.AutoMirrored.Outlined.Redo, "Rehacer (Ctrl+Y)", Modifier.size(16.dp))
                 }
                 Spacer(Modifier.width(8.dp))

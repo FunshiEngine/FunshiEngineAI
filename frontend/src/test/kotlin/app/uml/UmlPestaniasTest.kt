@@ -52,6 +52,17 @@ class UmlPestaniasTest {
     }
 
     @Test
+    fun `cerrar todas las pestanias queda guardado como sesion vacia`(@TempDir dir: Path) {
+        guardarSesion(dir, dosPestanias, mapOf("a1" to "classDiagram", "b2" to "flowchart TD"))
+        guardarSesion(dir, SesionUml(emptyList(), null), emptyMap())
+        val (sesion, textos) = cargarSesion(dir)!!
+        assertTrue(sesion.pestanias.isEmpty())
+        assertNull(sesion.activa)
+        assertTrue(textos.isEmpty())
+        assertFalse(Files.exists(dir.resolve("a1.mmd")))
+    }
+
+    @Test
     fun `sin sesion guardada no hay nada que cargar`(@TempDir dir: Path) {
         assertNull(cargarSesion(dir.resolve("sesion")))
     }

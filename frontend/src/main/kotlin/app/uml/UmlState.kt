@@ -45,21 +45,24 @@ enum class FormatoUml(val etiqueta: String, val extension: String) {
  */
 class UmlState(private val vm: ChatViewModel) {
 
-    /** Pestañas abiertas (P16), en orden, y la activa. Siempre hay al menos una. */
+    /**
+     * Pestañas abiertas (P16), en orden, y la activa. Se pueden cerrar todas:
+     * entonces [activo] es null y la pantalla ofrece crear o abrir uno.
+     */
     var documentos by mutableStateOf(listOf(plantilla(UmlKind.CLASES, "diagrama.mmd")))
         private set
-    var activaId by mutableStateOf(documentos.first().id)
+    var activaId by mutableStateOf<String?>(documentos.first().id)
         private set
-    val activo: DocumentoUml get() = documentos.firstOrNull { it.id == activaId } ?: documentos.first()
+    val activo: DocumentoUml? get() = documentos.firstOrNull { it.id == activaId } ?: documentos.firstOrNull()
 
-    // Atajos al documento activo: la pantalla y la vista previa leen estos.
-    val codigo: String get() = activo.codigo
-    val nombreArchivo: String get() = activo.nombre
-    val resultado: ResultadoMermaid get() = activo.resultado
-    val escena: Escena get() = activo.escena
-    val zoom: Float get() = activo.zoom
-    val ajustar: Boolean get() = activo.ajustar
-    val editado: Boolean get() = activo.editado
+    // Atajos al documento activo (valores neutros si no hay ninguno abierto).
+    val codigo: String get() = activo?.codigo.orEmpty()
+    val nombreArchivo: String get() = activo?.nombre.orEmpty()
+    val resultado: ResultadoMermaid get() = activo?.resultado ?: RESULTADO_VACIO
+    val escena: Escena get() = activo?.escena ?: DocumentoUml.ESCENA_VACIA
+    val zoom: Float get() = activo?.zoom ?: 1f
+    val ajustar: Boolean get() = activo?.ajustar ?: true
+    val editado: Boolean get() = activo?.editado ?: false
 
     var generando by mutableStateOf(false)
         private set
@@ -94,7 +97,8 @@ class UmlState(private val vm: ChatViewModel) {
                     cargarSesion(sesionDir()) ?: migrarBorrador(umlDir(), sesionDir(), DocumentoUml::nuevoId)
                 }.getOrNull()
             }
-            if (previa != null && previa.first.pestanias.isNotEmpty()) {
+            if (previa != null) {
+                // Una sesión sin pestañas es válida: el usuario cerró todas.
                 val (sesion, textos) = previa
                 documentos = sesion.pestanias.map { p ->
                     DocumentoUml(
@@ -106,11 +110,11 @@ class UmlState(private val vm: ChatViewModel) {
                         editado = p.editado,
                     )
                 }
-                activaId = sesion.activa ?: documentos.first().id
-                aviso = if (documentos.size == 1) {
-                    "Recuperé el último diagrama."
-                } else {
-                    "Recuperé ${documentos.size} pestañas."
+                activaId = sesion.activa ?: documentos.firstOrNull()?.id
+                aviso = when (documentos.size) {
+                    0 -> ""
+                    1 -> "Recuperé el último diagrama."
+                    else -> "Recuperé ${documentos.size} pestañas."
                 }
             }
             cargarDesdeChat()
@@ -126,7 +130,7 @@ class UmlState(private val vm: ChatViewModel) {
     }
 
     fun cambiarTexto(texto: String) {
-        val doc = activo
+        val doc = activo ?: return
         doc.editar(texto, System.currentTimeMillis())
         doc.editado = true
         programarAutoguardado()
@@ -134,7 +138,7 @@ class UmlState(private val vm: ChatViewModel) {
 
     /** Ctrl+Z: cada pestaña tiene su propio historial (también deshace a la IA). */
     fun deshacer() {
-        val doc = activo
+        val doc = activo ?: return
         if (doc.deshacer()) {
             doc.editado = true
             programarAutoguardado()
@@ -143,7 +147,7 @@ class UmlState(private val vm: ChatViewModel) {
 
     /** Ctrl+Y o Ctrl+Shift+Z. */
     fun rehacer() {
-        val doc = activo
+        val doc = activo ?: return
         if (doc.rehacer()) {
             doc.editado = true
             programarAutoguardado()
@@ -167,11 +171,12 @@ class UmlState(private val vm: ChatViewModel) {
 
     /** Ctrl+Tab (+1) y Ctrl+Shift+Tab (-1). */
     fun pestaniaSiguiente(paso: Int) {
-        pestaniaVecina(documentos.map { it.id }, activaId, paso)?.let(::activar)
+        val actual = activaId ?: return
+        pestaniaVecina(documentos.map { it.id }, actual, paso)?.let(::activar)
     }
 
     /** Cierra la pestaña; si tiene cambios sin guardar, primero pregunta. */
-    fun pedirCerrar(id: String) {
+    fun pedirCerrar(id: String?) {
         val doc = documentos.firstOrNull { it.id == id } ?: return
         if (doc.editado && doc.codigo.isNotBlank()) cerrando = doc else cerrar(doc)
     }
@@ -197,15 +202,8 @@ class UmlState(private val vm: ChatViewModel) {
     }
 
     private fun cerrar(doc: DocumentoUml) {
-        val siguiente = vecinaTrasCerrar(documentos.map { it.id }, doc.id, activaId)
-        if (siguiente == null) {
-            val vacio = plantilla(UmlKind.CLASES, "diagrama.mmd")
-            documentos = listOf(vacio)
-            activaId = vacio.id
-        } else {
-            documentos = documentos.filterNot { it.id == doc.id }
-            activaId = siguiente
-        }
+        activaId = vecinaTrasCerrar(documentos.map { it.id }, doc.id, activaId ?: doc.id)
+        documentos = documentos.filterNot { it.id == doc.id }
         programarAutoguardado()
     }
 
@@ -280,12 +278,12 @@ class UmlState(private val vm: ChatViewModel) {
 
     /** Escribe en el archivo de la pestaña; si no tiene uno, pregunta dónde. */
     fun guardar() {
-        val doc = activo
+        val doc = activo ?: return
         vm.scope.launch { guardarDocumento(doc, preguntar = false) }
     }
 
     fun guardarComo() {
-        val doc = activo
+        val doc = activo ?: return
         vm.scope.launch { guardarDocumento(doc, preguntar = true) }
     }
 
@@ -315,7 +313,7 @@ class UmlState(private val vm: ChatViewModel) {
     }
 
     fun descargar(formato: FormatoUml) {
-        val doc = activo
+        val doc = activo ?: return
         val codigo = doc.codigo
         val escena = doc.escena
         val sugerido = doc.nombre.substringBeforeLast('.') + "." + formato.extension
@@ -499,19 +497,19 @@ class UmlState(private val vm: ChatViewModel) {
         }
     }
 
-    fun acercar() = fijarZoom(activo.zoom * 1.2f)
+    fun acercar() = fijarZoom(zoom * 1.2f)
 
-    fun alejar() = fijarZoom(activo.zoom / 1.2f)
+    fun alejar() = fijarZoom(zoom / 1.2f)
 
     /** Zoom absoluto pedido desde la vista previa (rueda del mouse). Cada pestaña guarda el suyo. */
     fun fijarZoom(nuevo: Float) {
-        val doc = activo
+        val doc = activo ?: return
         doc.ajustar = false
         doc.zoom = nuevo.coerceIn(0.2f, 4f)
     }
 
     fun ajustarVista() {
-        activo.ajustar = true
+        activo?.ajustar = true
     }
 
     fun limpiarAviso() {
@@ -605,11 +603,15 @@ class UmlState(private val vm: ChatViewModel) {
                 aviso = "La propuesta de la IA no se pudo interpretar. El diagrama actual no se tocó."
                 return@launch
             }
-            if (documentos.none { it.id == doc.id }) {
+            if (doc == null) {
+                // Sin pestañas abiertas: lo generado va a una nueva.
+                abrirPestania(DocumentoUml(DocumentoUml.nuevoId(), mermaid, "diagrama-ia.mmd", editado = true))
+            } else if (documentos.none { it.id == doc.id }) {
                 aviso = "La pestaña se cerró antes de que respondiera la IA."
                 return@launch
+            } else {
+                aplicar(doc, mermaid)
             }
-            aplicar(doc, mermaid)
             aviso = if (chequeo.avisos.isEmpty()) exito else "$exito (${chequeo.avisos.size} aviso(s))"
         }
     }
@@ -661,6 +663,7 @@ class UmlState(private val vm: ChatViewModel) {
 
     companion object {
         private const val TIEMPO_AI_MS = 120_000L
+        private val RESULTADO_VACIO = ResultadoMermaid(diagrama = null, tipo = null)
 
         internal fun plantilla(kind: UmlKind, nombre: String) =
             DocumentoUml(DocumentoUml.nuevoId(), PLANTILLAS.getValue(kind), nombre)

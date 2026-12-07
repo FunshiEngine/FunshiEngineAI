@@ -132,16 +132,9 @@ fun VoiceModePane(vm: ChatViewModel) {
 private fun Cabecera(subtitulos: Boolean, alternarSubtitulos: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Outlined.RecordVoiceOver, null, Modifier.size(20.dp), tint = cs.onSurfaceVariant)
+        Icon(Icons.Outlined.RecordVoiceOver, null, Modifier.size(20.dp), tint = cs.primary)
         Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text("Modo voz", style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
-            Text(
-                "Conversación hablada · la transcripción queda en el chat",
-                style = MaterialTheme.typography.bodySmall,
-                color = cs.onSurfaceVariant,
-            )
-        }
+        Text("Modo voz", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
         IconButton(onClick = alternarSubtitulos) {
             Icon(
                 Icons.Outlined.ClosedCaption,

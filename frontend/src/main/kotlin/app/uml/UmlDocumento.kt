@@ -86,7 +86,10 @@ class DocumentoUml(
     }
 }
 
-/** Pestaña que queda activa al cerrar [cerrada]: la de la derecha, o la de la izquierda si era la última. */
+/**
+ * Pestaña que queda activa al cerrar [cerrada]: la de la derecha, o la de la
+ * izquierda si era la última; null si no queda ninguna.
+ */
 internal fun vecinaTrasCerrar(ids: List<String>, cerrada: String, activa: String): String? {
     val restantes = ids - cerrada
     if (restantes.isEmpty()) return null

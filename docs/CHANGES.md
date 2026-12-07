@@ -1,5 +1,24 @@
 # Registro de Cambios - FunshiEngineAI
 
+## v0.27.2 (2026-12-07) — UML: cerrar todas las pestañas
+
+### 🐛 Correcciones
+- **Diagramas UML**: se pueden cerrar todas las pestañas. Antes, al cerrar la última (incluso
+  con "Cerrar sin guardar") aparecía otra con la plantilla. Ahora queda un aviso "No hay
+  diagramas abiertos" con "Nuevo diagrama de clases" y "Abrir"; Guardar, Descargar y Corregir
+  se desactivan, y "Generar" abre lo que devuelve la IA en una pestaña nueva. Una sesión sin
+  pestañas también se recuerda al reiniciar.
+
+### 🎨 Interfaz
+- Las cabeceras de **Modo voz** y **Diagramas UML** ya no muestran la descripción debajo del
+  título. El ícono de Modo voz usa el color primario, como el de UML. La cabecera de UML tiene
+  alto fijo, así los chips de tipo y "Sin guardar" no mueven la pantalla.
+
+### 🔎 Verificado
+- 671 tests verdes.
+- En runtime: editar la única pestaña, cerrarla con × y "Cerrar sin guardar" deja la pantalla
+  vacía y `sesion.txt` sin pestañas.
+
 ## v0.27.1 (2026-12-07) — UML: deshacer y rehacer
 
 ### ✨ Nuevas Características
