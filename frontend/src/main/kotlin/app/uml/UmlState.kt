@@ -11,6 +11,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import llm.config.ChatMessage
+import llm.config.LlmMode
 import uml.layout.Escena
 import uml.layout.construirEscena
 import uml.mermaid.ResultadoMermaid
@@ -237,32 +238,85 @@ class UmlState(private val vm: ChatViewModel) {
     // Contexto de la IA
     // -----------------------------------------------------------------------
 
+    /** Adjunta archivos y carpetas elegidos (P16: una carpeta se recorre entera). */
     fun agregarContexto() {
-        val archivos = elegirContexto() ?: return
+        val elegidos = elegirContexto() ?: return
         vm.scope.launch {
-            val leidos = withContext(Dispatchers.IO) {
-                archivos.mapNotNull { f ->
-                    val bytes = runCatching {
-                        Files.newInputStream(f.toPath()).use { it.readNBytes(MAX_BYTES_ARCHIVO + 1) }
-                    }.getOrNull() ?: return@mapNotNull null
-                    ArchivoContexto(f.name, String(bytes, StandardCharsets.UTF_8))
+            val (nuevos, descartados) = withContext(Dispatchers.IO) { leerContexto(elegidos, adjuntos) }
+            if (nuevos.isEmpty()) {
+                aviso = if (descartados > 0) {
+                    "No entró ningún archivo: el contexto ya está lleno."
+                } else {
+                    "No encontré archivos de código o diagramas para adjuntar."
                 }
-            }
-            if (leidos.isEmpty()) {
-                aviso = "No pude leer los archivos elegidos."
                 return@launch
             }
-            val (listos, avisos) = prepararContexto((adjuntos + leidos).distinctBy { it.nombre })
+            val (listos, avisos) = prepararContexto((adjuntos + nuevos).distinctBy { it.clave })
             adjuntos = listos
+            val bytes = bytesDe(listos)
             aviso = buildString {
-                append("Contexto: ${listos.size} archivo(s) adjunto(s).")
+                append("Contexto: ${listos.size} archivo(s), ${(bytes + 1023) / 1024} KB.")
+                if (descartados > 0) append(" Quedaron afuera $descartados archivo(s) por el tope.")
                 if (avisos.isNotEmpty()) append(" ").append(avisos.joinToString(" "))
+                if (vm.config.llm.mode == LlmMode.LOCAL && bytes > BYTES_AVISO_LOCAL) {
+                    append(" El modelo local admite unos ${BYTES_AVISO_LOCAL / 1024} KB de contexto: puede que no entre todo.")
+                }
             }
         }
     }
 
-    fun quitarContexto(nombre: String) {
-        adjuntos = adjuntos.filterNot { it.nombre == nombre }
+    /** Quita un chip: un archivo suelto o toda una carpeta. */
+    fun quitarContexto(grupo: String) {
+        adjuntos = adjuntos.filterNot { it.grupo == grupo }
+    }
+
+    /** Lee lo elegido respetando lo que ya hay adjunto; devuelve lo leído y cuántos no entraron. */
+    private fun leerContexto(elegidos: List<File>, previos: List<ArchivoContexto>): Pair<List<ArchivoContexto>, Int> {
+        val claves = previos.map { it.clave }.toMutableSet()
+        var cupoArchivos = MAX_ARCHIVOS_CONTEXTO - previos.size
+        var cupoBytes = MAX_BYTES_CONTEXTO - bytesDe(previos)
+        var descartados = 0
+        val leidos = mutableListOf<ArchivoContexto>()
+
+        fun leer(ruta: java.nio.file.Path): String? = runCatching {
+            Files.newInputStream(ruta).use { String(it.readNBytes(MAX_BYTES_ARCHIVO + 1), StandardCharsets.UTF_8) }
+        }.getOrNull()
+
+        for (f in elegidos) {
+            val ruta = f.toPath().toAbsolutePath().normalize()
+            if (Files.isDirectory(ruta)) {
+                val candidatos = runCatching { recorrerCarpeta(ruta) }.getOrDefault(emptyList())
+                    .filter { it.ruta.toString() !in claves }
+                val (entran, afuera) = elegirDeCarpeta(candidatos, cupoArchivos.coerceAtLeast(0), cupoBytes.coerceAtLeast(0))
+                descartados += afuera
+                val raiz = ruta.fileName?.toString() ?: ruta.toString()
+                for (c in entran) {
+                    val texto = leer(c.ruta) ?: continue
+                    leidos += ArchivoContexto(
+                        nombre = "$raiz/${c.relativa}",
+                        contenido = texto,
+                        grupo = ruta.toString(),
+                        clave = c.ruta.toString(),
+                        carpeta = true,
+                    )
+                    claves += c.ruta.toString()
+                    cupoArchivos--
+                    cupoBytes -= minOf(c.bytes, MAX_BYTES_ARCHIVO.toLong()).toInt()
+                }
+            } else {
+                if (ruta.toString() in claves) continue
+                if (cupoArchivos <= 0) {
+                    descartados++
+                    continue
+                }
+                val texto = leer(ruta) ?: continue
+                leidos += ArchivoContexto(f.name, texto, grupo = ruta.toString(), clave = ruta.toString())
+                claves += ruta.toString()
+                cupoArchivos--
+                cupoBytes -= minOf(texto.toByteArray(StandardCharsets.UTF_8).size, MAX_BYTES_ARCHIVO)
+            }
+        }
+        return leidos to descartados
     }
 
     // -----------------------------------------------------------------------
@@ -417,8 +471,14 @@ class UmlState(private val vm: ChatViewModel) {
         }
     }
 
+    /**
+     * Chooser que muestra carpetas y archivos ocultos (.local, .config…): por
+     * defecto Swing los esconde y no se podía llegar a diagramas guardados ahí.
+     */
+    private fun nuevoChooser(): JFileChooser = JFileChooser().apply { isFileHidingEnabled = false }
+
     private fun elegirParaAbrir(): File? {
-        val chooser = JFileChooser()
+        val chooser = nuevoChooser()
         chooser.dialogTitle = "Abrir diagrama"
         chooser.fileFilter = FileNameExtensionFilter(
             "Diagramas (Mermaid, PlantUML, Markdown)",
@@ -428,8 +488,9 @@ class UmlState(private val vm: ChatViewModel) {
     }
 
     private fun elegirContexto(): List<File>? {
-        val chooser = JFileChooser()
-        chooser.dialogTitle = "Archivos de contexto (código y diagramas existentes)"
+        val chooser = nuevoChooser()
+        chooser.dialogTitle = "Contexto: archivos o carpetas (código y diagramas existentes)"
+        chooser.fileSelectionMode = JFileChooser.FILES_AND_DIRECTORIES
         chooser.isMultiSelectionEnabled = true
         chooser.fileFilter = FileNameExtensionFilter(
             "Código y diagramas",
@@ -440,7 +501,7 @@ class UmlState(private val vm: ChatViewModel) {
     }
 
     private fun elegirParaGuardar(titulo: String, nombre: String, extension: String): File? {
-        val chooser = JFileChooser()
+        val chooser = nuevoChooser()
         chooser.dialogTitle = titulo
         chooser.selectedFile = File(nombre)
         chooser.fileFilter = FileNameExtensionFilter("Archivo *.$extension", extension)

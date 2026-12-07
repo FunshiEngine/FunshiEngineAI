@@ -14,6 +14,7 @@ import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.FitScreen
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Save
@@ -278,12 +279,17 @@ private fun PanelIa(state: UmlState) {
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    state.adjuntos.forEach { archivo ->
+                    gruposDe(state.adjuntos).forEach { grupo ->
                         AssistChip(
-                            onClick = { state.quitarContexto(archivo.nombre) },
-                            label = { Text(archivo.nombre, maxLines = 1) },
+                            onClick = { state.quitarContexto(grupo.grupo) },
+                            label = { Text(grupo.etiqueta, maxLines = 1) },
+                            leadingIcon = if (grupo.carpeta) {
+                                { Icon(Icons.Outlined.Folder, null, Modifier.size(14.dp)) }
+                            } else {
+                                null
+                            },
                             trailingIcon = {
-                                Icon(Icons.Filled.Close, "Quitar ${archivo.nombre}", Modifier.size(14.dp))
+                                Icon(Icons.Filled.Close, "Quitar ${grupo.etiqueta}", Modifier.size(14.dp))
                             },
                         )
                     }

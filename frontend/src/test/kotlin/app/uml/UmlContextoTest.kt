@@ -23,8 +23,8 @@ class UmlContextoTest {
     }
 
     @Test
-    fun `se adjuntan como maximo ocho archivos`() {
-        val muchos = (1..10).map { ArchivoContexto("f$it.kt", "x") }
+    fun `se respeta el maximo de archivos`() {
+        val muchos = (1..MAX_ARCHIVOS_CONTEXTO + 2).map { ArchivoContexto("f$it.kt", "x") }
         val (listos, avisos) = prepararContexto(muchos)
         assertEquals(MAX_ARCHIVOS_CONTEXTO, listos.size)
         assertTrue(avisos.any { "2 archivo" in it })
