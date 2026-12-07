@@ -127,9 +127,27 @@ class UmlState(private val vm: ChatViewModel) {
 
     fun cambiarTexto(texto: String) {
         val doc = activo
-        doc.cambiarCodigo(texto)
+        doc.editar(texto, System.currentTimeMillis())
         doc.editado = true
         programarAutoguardado()
+    }
+
+    /** Ctrl+Z: cada pestaña tiene su propio historial (también deshace a la IA). */
+    fun deshacer() {
+        val doc = activo
+        if (doc.deshacer()) {
+            doc.editado = true
+            programarAutoguardado()
+        }
+    }
+
+    /** Ctrl+Y o Ctrl+Shift+Z. */
+    fun rehacer() {
+        val doc = activo
+        if (doc.rehacer()) {
+            doc.editado = true
+            programarAutoguardado()
+        }
     }
 
     // -----------------------------------------------------------------------
@@ -508,7 +526,7 @@ class UmlState(private val vm: ChatViewModel) {
         if (previo.isNotBlank() && previo.trim() != texto.trim()) {
             vm.scope.launch(Dispatchers.IO) { runCatching { archivarVersion(previo) } }
         }
-        doc.cambiarCodigo(texto.trim())
+        doc.editar(texto.trim(), System.currentTimeMillis(), forzar = true)
         doc.editado = true
         doc.zoom = 1f
         doc.ajustar = true

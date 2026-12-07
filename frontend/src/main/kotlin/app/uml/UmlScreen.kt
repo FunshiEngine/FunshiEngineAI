@@ -10,6 +10,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Redo
+import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
@@ -36,7 +38,9 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -119,6 +123,16 @@ private fun atajoUml(state: UmlState, e: KeyEvent): Boolean {
         Key.S -> { if (e.isShiftPressed) state.guardarComo() else state.guardar(); true }
         Key.W -> { state.pedirCerrar(state.activaId); true }
         Key.Tab -> { state.pestaniaSiguiente(if (e.isShiftPressed) -1 else 1); true }
+        else -> false
+    }
+}
+
+/** Ctrl+Z deshacer; Ctrl+Y o Ctrl+Shift+Z rehacer (reemplazan al deshacer interno del campo). */
+private fun atajoEdicion(state: UmlState, e: KeyEvent): Boolean {
+    if (e.type != KeyEventType.KeyDown || !(e.isCtrlPressed || e.isMetaPressed)) return false
+    return when {
+        e.key == Key.Z && !e.isShiftPressed -> { state.deshacer(); true }
+        e.key == Key.Y || (e.key == Key.Z && e.isShiftPressed) -> { state.rehacer(); true }
         else -> false
     }
 }
@@ -403,6 +417,14 @@ private fun Editor(state: UmlState, modifier: Modifier = Modifier) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("Editor Mermaid", style = MaterialTheme.typography.labelLarge, color = cs.onSurface)
                 Spacer(Modifier.weight(1f))
+                val doc = state.activo
+                IconButton(onClick = state::deshacer, enabled = doc.puedeDeshacer, modifier = Modifier.size(28.dp)) {
+                    Icon(Icons.AutoMirrored.Outlined.Undo, "Deshacer (Ctrl+Z)", Modifier.size(16.dp))
+                }
+                IconButton(onClick = state::rehacer, enabled = doc.puedeRehacer, modifier = Modifier.size(28.dp)) {
+                    Icon(Icons.AutoMirrored.Outlined.Redo, "Rehacer (Ctrl+Y)", Modifier.size(16.dp))
+                }
+                Spacer(Modifier.width(8.dp))
                 Text(
                     "${state.codigo.lineSequence().count()} líneas",
                     style = MaterialTheme.typography.labelSmall,
@@ -410,10 +432,20 @@ private fun Editor(state: UmlState, modifier: Modifier = Modifier) {
                 )
             }
             Spacer(Modifier.height(8.dp))
+            // TextFieldValue local para poder ubicar el cursor cuando el texto
+            // cambia desde afuera (deshacer, rehacer, IA). El key(activaId) de
+            // UmlPane lo recrea al cambiar de pestaña.
+            var campo by remember { mutableStateOf(TextFieldValue(state.codigo)) }
+            if (campo.text != state.codigo) {
+                campo = TextFieldValue(state.codigo, TextRange(cursorTrasCambio(campo.text, state.codigo)))
+            }
             OutlinedTextField(
-                value = state.codigo,
-                onValueChange = state::cambiarTexto,
-                modifier = Modifier.weight(1f).fillMaxWidth(),
+                value = campo,
+                onValueChange = { nuevo ->
+                    campo = nuevo
+                    if (nuevo.text != state.codigo) state.cambiarTexto(nuevo.text)
+                },
+                modifier = Modifier.weight(1f).fillMaxWidth().onPreviewKeyEvent { e -> atajoEdicion(state, e) },
                 textStyle = androidx.compose.ui.text.TextStyle(
                     fontFamily = FontFamily.Monospace,
                     fontSize = 12.5.sp,

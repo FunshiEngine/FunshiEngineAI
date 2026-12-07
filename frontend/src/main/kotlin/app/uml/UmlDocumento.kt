@@ -44,6 +44,31 @@ class DocumentoUml(
     /** Carpeta donde arranca "Guardar como". */
     val carpeta: Path? get() = (ruta ?: origen)?.parent
 
+    private val pila = PilaDeshacer()
+    var puedeDeshacer by mutableStateOf(false)
+        private set
+    var puedeRehacer by mutableStateOf(false)
+        private set
+
+    /**
+     * Cambio que entra al historial de deshacer. Las teclas seguidas se agrupan;
+     * [forzar] abre un paso propio (reemplazo de la IA).
+     */
+    fun editar(texto: String, ahoraMs: Long, forzar: Boolean = false) {
+        pila.registrar(codigo, texto, ahoraMs, forzar)
+        cambiarCodigo(texto)
+        sincronizarPila()
+    }
+
+    fun deshacer(): Boolean = pila.deshacer(codigo)?.let { cambiarCodigo(it); sincronizarPila(); true } ?: false
+
+    fun rehacer(): Boolean = pila.rehacer(codigo)?.let { cambiarCodigo(it); sincronizarPila(); true } ?: false
+
+    private fun sincronizarPila() {
+        puedeDeshacer = pila.puedeDeshacer
+        puedeRehacer = pila.puedeRehacer
+    }
+
     fun cambiarCodigo(texto: String) {
         codigo = texto
         val nuevo = parsear(texto)
@@ -80,3 +105,83 @@ internal fun pestaniaVecina(ids: List<String>, activa: String, paso: Int): Strin
 /** Extensiones que "Guardar" puede reescribir tal cual (sólo Mermaid). */
 internal fun reescribible(ruta: Path): Boolean =
     ruta.fileName.toString().substringAfterLast('.', "").lowercase() in setOf("mmd", "mermaid", "txt")
+
+/**
+ * Historial de deshacer/rehacer de una pestaña. Guarda textos completos (los
+ * diagramas son chicos) y agrupa la escritura continua: una tecla se suma al
+ * paso anterior si llega en menos de [pausaMs]; un espacio o salto de línea
+ * abre un paso nuevo (así se deshace palabra por palabra). Pegar, borrar una
+ * selección o un reemplazo de la IA son pasos propios.
+ */
+internal class PilaDeshacer(private val max: Int = 200, private val pausaMs: Long = 1_000) {
+    private val atras = ArrayDeque<String>()
+    private val adelante = ArrayDeque<String>()
+    private var ultimoMs = Long.MIN_VALUE
+    private var agrupable = false
+    private var ultimaTecla = NO_ES_TECLA
+
+    val puedeDeshacer: Boolean get() = atras.isNotEmpty()
+    val puedeRehacer: Boolean get() = adelante.isNotEmpty()
+
+    fun registrar(previo: String, nuevo: String, ahoraMs: Long, forzar: Boolean = false) {
+        if (previo == nuevo) return
+        adelante.clear()
+        val tecla = if (forzar) NO_ES_TECLA else tipoTecla(previo, nuevo)
+        // Un separador después de una palabra abre paso; los separadores
+        // seguidos (indentación) y la palabra que viene después se suman a él.
+        val continua = tecla == TECLA || (tecla == SEPARADOR && ultimaTecla == SEPARADOR)
+        val seguido = agrupable && continua && ultimoMs != Long.MIN_VALUE && ahoraMs - ultimoMs < pausaMs
+        if (!seguido) {
+            atras.addLast(previo)
+            if (atras.size > max) atras.removeFirst()
+        }
+        agrupable = tecla != NO_ES_TECLA
+        ultimaTecla = tecla
+        ultimoMs = ahoraMs
+    }
+
+    fun deshacer(actual: String): String? {
+        val texto = atras.removeLastOrNull() ?: return null
+        adelante.addLast(actual)
+        agrupable = false
+        return texto
+    }
+
+    fun rehacer(actual: String): String? {
+        val texto = adelante.removeLastOrNull() ?: return null
+        atras.addLast(actual)
+        agrupable = false
+        return texto
+    }
+
+    /** Un carácter agregado o quitado: [TECLA], [SEPARADOR] (espacio o salto) o [NO_ES_TECLA]. */
+    private fun tipoTecla(previo: String, nuevo: String): Int {
+        val diferencia = nuevo.length - previo.length
+        if (diferencia != 1 && diferencia != -1) return NO_ES_TECLA
+        val largo = if (diferencia == 1) nuevo else previo
+        val corto = if (diferencia == 1) previo else nuevo
+        var i = 0
+        while (i < corto.length && corto[i] == largo[i]) i++
+        if (largo.removeRange(i, i + 1) != corto) return NO_ES_TECLA
+        return if (largo[i].isWhitespace()) SEPARADOR else TECLA
+    }
+
+    private companion object {
+        const val NO_ES_TECLA = 0
+        const val TECLA = 1
+        const val SEPARADOR = 2
+    }
+}
+
+/**
+ * Dónde dejar el cursor cuando el texto cambia desde afuera (deshacer, IA):
+ * al final de la zona que cambió.
+ */
+internal fun cursorTrasCambio(antes: String, despues: String): Int {
+    var inicio = 0
+    val tope = minOf(antes.length, despues.length)
+    while (inicio < tope && antes[inicio] == despues[inicio]) inicio++
+    var fin = 0
+    while (fin < tope - inicio && antes[antes.length - 1 - fin] == despues[despues.length - 1 - fin]) fin++
+    return despues.length - fin
+}

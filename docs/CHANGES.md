@@ -1,5 +1,19 @@
 # Registro de Cambios - FunshiEngineAI
 
+## v0.27.1 (2026-12-07) — UML: deshacer y rehacer
+
+### ✨ Nuevas Características
+- **Ctrl+Z / Ctrl+Y** (también Ctrl+Shift+Z) en el editor Mermaid, más dos botones en su
+  cabecera. Cada pestaña tiene su propio historial (hasta 200 pasos) y los reemplazos de la IA
+  también se deshacen.
+- La escritura se agrupa como en un editor de código: una palabra es un paso; un salto de línea
+  con su indentación se suma a la palabra que sigue; pegar o una pausa de más de un segundo
+  abren un paso nuevo. Al deshacer, el cursor queda donde estaba el cambio.
+
+### 🔎 Verificado
+- En runtime: escribir "class Moto" y deshacer con el botón quita la palabra y habilita rehacer.
+- 670 tests verdes.
+
 ## v0.27.0 (2026-12-07) — UML: pestañas y carpetas como contexto
 
 ### ✨ Nuevas Características
