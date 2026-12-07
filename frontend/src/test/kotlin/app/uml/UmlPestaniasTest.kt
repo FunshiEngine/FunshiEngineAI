@@ -114,4 +114,25 @@ class UmlPestaniasTest {
         doc.cambiarCodigo("classDiagram\n  class A {")
         assertTrue(doc.escena.elementos.isNotEmpty())
     }
+
+    @Test
+    fun `pestanias con el mismo nombre muestran la carpeta minima que las distingue`() {
+        fun en(vararg partes: String) = Path.of("/docs", *partes, "DIAGRAMAS.mmd")
+        val d = distintivosPestanias(
+            listOf(
+                "DIAGRAMAS.mmd" to en("main", "chat-ia"),
+                "DIAGRAMAS.mmd" to en("renderer", "chat-ia"),
+                "DIAGRAMAS.mmd" to en("main", "descargas"),
+                "clases.mmd" to en("main"),
+                "DIAGRAMAS.mmd" to null,
+            ),
+        )
+        assertEquals(listOf("main/chat-ia", "renderer/chat-ia", "descargas", null, null), d)
+    }
+
+    @Test
+    fun `sin nombres repetidos no hay distintivos`() {
+        val d = distintivosPestanias(listOf("a.mmd" to Path.of("/p/a.mmd"), "b.mmd" to Path.of("/p/b.mmd")))
+        assertEquals(listOf(null, null), d)
+    }
 }

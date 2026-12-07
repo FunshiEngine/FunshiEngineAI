@@ -25,11 +25,11 @@ prueban. Así un test puede usar los miembros `internal` del módulo.
 | `llm-api` | 5 | 56 | Config, gateway SSE y tool calls, claves por proveedor, proveedores, imágenes |
 | `voice-api` | 14 | 81 | Audio, silencio, sesión, lector por frases, motores locales, catálogos |
 | `backend` | 24 | 308 | Agente y herramientas, permisos, sanitizador, MCP, RAG, citas, config, chats |
-| `uml` | 1 | 18 | Parseo Mermaid de los cuatro tipos, avisos, errores y extracción de bloques |
-| `frontend` | 24 | 173 | Lógica pura de la UI: chats, búsqueda, comandos, imágenes, voz, tema, render, UML |
+| `uml` | 1 | 20 | Parseo Mermaid de los cuatro tipos, avisos, errores, extracción de bloques y layout |
+| `frontend` | 24 | 175 | Lógica pura de la UI: chats, búsqueda, comandos, imágenes, voz, tema, render, UML |
 | `estructuras` | 0 | 0 | — |
 
-**Total: 684 tests.**
+**Total: 688 tests.**
 
 Cada módulo declara su configuración de tests en su `build.gradle.kts`: la misma versión de
 JUnit, `useJUnitPlatform()` y `java.awt.headless=true`.
@@ -150,7 +150,7 @@ recorte, parseo, búsqueda), y Compose queda para la verificación manual.
 
 | Test | Por qué existe |
 |---|---|
-| `MermaidCodecTest` | Los cuatro tipos se parsean, las líneas desconocidas son avisos, los errores llevan su línea y `extraerMermaid` toma el bloque correcto |
+| `MermaidCodecTest` | Los cuatro tipos se parsean, las líneas desconocidas son avisos, los errores llevan su línea y `extraerMermaid` toma el bloque correcto. En el layout, ninguna flecha de clases atraviesa una caja y dos padres no comparten carril |
 
 ### frontend
 
@@ -163,6 +163,6 @@ recorte, parseo, búsqueda), y Compose queda para la verificación manual.
 | `ChatImagesTest` · `ChatVisionTest` | Adjuntos de imagen y quién los ve |
 | `ChatVoiceTest` · `VozAnimoTest` · `GatitoPixelTest` | Texto para leer, ánimo del avatar con histéresis y su dibujo |
 | `ModelKindsTest` · `McpArgsTest` · `ThemeTest` | Modelos de voz separados de los de chat, argumentos MCP y esquema de color |
-| `UmlPestaniasTest` · `UmlDeshacerTest` · `UmlTrabajoTest` | Pestañas (incluso cerrar todas), deshacer por palabra, sesión e historial |
+| `UmlPestaniasTest` · `UmlDeshacerTest` · `UmlTrabajoTest` | Pestañas (incluso cerrar todas, y las que se llaman igual se distinguen por carpeta), deshacer por palabra, sesión e historial |
 | `UmlAbrirCarpetaTest` | Abrir una carpeta: diagramas primero, sin duplicados y con tope |
 | `UmlContextoTest` · `UmlCarpetasContextoTest` · `UmlSeleccionCarpetaTest` | Recorrido con `.gitignore`, topes de contexto y el panel de carpeta (marcar, truncar, compactar rutas) |

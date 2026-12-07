@@ -106,6 +106,27 @@ internal fun pestaniaVecina(ids: List<String>, activa: String, paso: Int): Strin
     return ids[Math.floorMod(i + paso, ids.size)]
 }
 
+/**
+ * Lo que distingue a las pestañas que se llaman igual, como en los editores de
+ * código: las últimas carpetas de su ruta, las mínimas para que no se repita
+ * con ninguna otra del mismo nombre. null si el nombre es único o no hay ruta.
+ */
+internal fun distintivosPestanias(pestanias: List<Pair<String, Path?>>): List<String?> {
+    val resultado = MutableList<String?>(pestanias.size) { null }
+    val grupos = pestanias.indices.groupBy { pestanias[it].first }.values.filter { it.size > 1 }
+    for (grupo in grupos) {
+        val carpetas = grupo.associateWith { i -> pestanias[i].second?.parent?.map { it.toString() }.orEmpty() }
+        for (i in grupo) {
+            val propias = carpetas.getValue(i)
+            val k = (1..propias.size).firstOrNull { k ->
+                grupo.none { j -> j != i && carpetas.getValue(j).takeLast(k) == propias.takeLast(k) }
+            } ?: propias.size
+            resultado[i] = propias.takeLast(k).joinToString("/").ifEmpty { null }
+        }
+    }
+    return resultado
+}
+
 /** Extensiones que "Guardar" puede reescribir tal cual (sólo Mermaid). */
 internal fun reescribible(ruta: Path): Boolean =
     ruta.fileName.toString().substringAfterLast('.', "").lowercase() in setOf("mmd", "mermaid", "txt")

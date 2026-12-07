@@ -404,6 +404,12 @@ Editor de diagramas en texto **Mermaid** con vista previa al lado. Soporta:
     Al abrir una carpeta, los que no tienen diagrama se saltean.
 - Un punto en la pestaña indica cambios sin guardar. Al cerrarla, la app pregunta si
   guardar, cerrar sin guardar (el texto va al historial) o cancelar.
+- Si las pestañas no entran, la fila se desplaza con la rueda del mouse o con la barra
+  que aparece debajo. Al cambiar de pestaña (Ctrl+Tab, abrir, cerrar), la activa queda
+  a la vista.
+- Si varias pestañas se llaman igual, al lado del nombre aparece la carpeta que las
+  distingue (por ejemplo `DIAGRAMAS.mmd · main/chat-ia`). La ruta completa está en el
+  tooltip.
 - Se pueden cerrar todas las pestañas: queda una pantalla vacía con **Nuevo** y **Abrir**.
 - Las pestañas abiertas se guardan solas y vuelven al reabrir la pantalla.
 

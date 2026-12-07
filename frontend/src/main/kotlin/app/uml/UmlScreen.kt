@@ -1,9 +1,13 @@
 package app.uml
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.HorizontalScrollbar
 import androidx.compose.foundation.TooltipArea
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -29,6 +33,7 @@ import androidx.compose.material.icons.outlined.ZoomOut
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
@@ -39,6 +44,9 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.onPointerEvent
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.TextFieldValue
@@ -46,6 +54,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.chat.ChatViewModel
+import app.ui.themedScrollbarStyle
 import uml.model.UmlKind
 
 /**
@@ -177,62 +186,104 @@ private fun SinPestanias(state: UmlState, modifier: Modifier = Modifier) {
     }
 }
 
-/** Fila de pestañas de los archivos abiertos (P16), pegada al editor. */
-@OptIn(ExperimentalFoundationApi::class)
+/**
+ * Fila de pestañas de los archivos abiertos (P16), pegada al editor. Con
+ * muchas pestañas se desplaza: con la rueda del mouse, con la barra de abajo,
+ * y sola hasta la activa cuando cambia (Ctrl+Tab, abrir, cerrar).
+ */
+@OptIn(ExperimentalFoundationApi::class, ExperimentalComposeUiApi::class)
 @Composable
 private fun Pestanias(state: UmlState) {
     val cs = MaterialTheme.colorScheme
     val scroll = rememberScrollState()
-    Row(
-        Modifier.fillMaxWidth().horizontalScroll(scroll).padding(bottom = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        state.documentos.forEach { doc ->
-            val activa = doc.id == state.activaId
-            TooltipArea(
-                tooltip = {
-                    Surface(color = cs.inverseSurface, shape = RoundedCornerShape(6.dp)) {
-                        Text(
-                            (doc.ruta ?: doc.origen)?.toString() ?: "Sin guardar en un archivo",
-                            Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = cs.inverseOnSurface,
-                        )
-                    }
-                },
-            ) {
-                Surface(
-                    onClick = { state.activar(doc.id) },
-                    color = if (activa) cs.secondaryContainer else cs.surfaceContainer,
-                    contentColor = if (activa) cs.onSecondaryContainer else cs.onSurfaceVariant,
-                    shape = RoundedCornerShape(8.dp),
-                    border = if (activa) null else androidx.compose.foundation.BorderStroke(1.dp, cs.outlineVariant),
-                ) {
-                    Row(
-                        Modifier.padding(start = 12.dp, end = 2.dp).height(32.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            doc.nombre,
-                            style = MaterialTheme.typography.labelMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.widthIn(max = 220.dp),
-                        )
-                        if (doc.editado) {
-                            Spacer(Modifier.width(6.dp))
-                            Box(Modifier.size(7.dp).background(cs.primary, CircleShape))
+    val distintivos = distintivosPestanias(state.documentos.map { it.nombre to (it.ruta ?: it.origen) })
+    Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                // La rueda vertical mueve la fila en horizontal; se toma antes que
+                // el scroll propio, que sólo atiende Shift+rueda o el touchpad.
+                .onPointerEvent(PointerEventType.Scroll, PointerEventPass.Initial) { e ->
+                    val d = e.changes.firstOrNull()?.scrollDelta ?: return@onPointerEvent
+                    if (d.y == 0f || d.x != 0f) return@onPointerEvent
+                    scroll.dispatchRawDelta(d.y * PASO_RUEDA_PESTANIAS)
+                    e.changes.forEach { it.consume() }
+                }
+                .horizontalScroll(scroll),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            state.documentos.forEachIndexed { i, doc ->
+                val activa = doc.id == state.activaId
+                val alVista = remember(doc.id) { BringIntoViewRequester() }
+                LaunchedEffect(activa, state.documentos.size) { if (activa) alVista.bringIntoView() }
+                TooltipArea(
+                    modifier = Modifier.bringIntoViewRequester(alVista),
+                    tooltip = {
+                        Surface(color = cs.inverseSurface, shape = RoundedCornerShape(6.dp)) {
+                            Text(
+                                (doc.ruta ?: doc.origen)?.toString() ?: "Sin guardar en un archivo",
+                                Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = cs.inverseOnSurface,
+                            )
                         }
-                        IconButton(onClick = { state.pedirCerrar(doc.id) }, modifier = Modifier.size(28.dp)) {
-                            Icon(Icons.Filled.Close, "Cerrar ${doc.nombre}", Modifier.size(14.dp))
+                    },
+                ) {
+                    Surface(
+                        onClick = { state.activar(doc.id) },
+                        color = if (activa) cs.secondaryContainer else cs.surfaceContainer,
+                        contentColor = if (activa) cs.onSecondaryContainer else cs.onSurfaceVariant,
+                        shape = RoundedCornerShape(8.dp),
+                        border = if (activa) null else androidx.compose.foundation.BorderStroke(1.dp, cs.outlineVariant),
+                    ) {
+                        Row(
+                            Modifier.padding(start = 12.dp, end = 2.dp).height(32.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                doc.nombre,
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.widthIn(max = 220.dp),
+                            )
+                            // Con nombres repetidos, la carpeta que la distingue.
+                            distintivos.getOrNull(i)?.let { carpeta ->
+                                Text(
+                                    " · $carpeta",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = (if (activa) cs.onSecondaryContainer else cs.onSurfaceVariant).copy(alpha = 0.7f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.StartEllipsis,
+                                    modifier = Modifier.widthIn(max = 200.dp),
+                                )
+                            }
+                            if (doc.editado) {
+                                Spacer(Modifier.width(6.dp))
+                                Box(Modifier.size(7.dp).background(cs.primary, CircleShape))
+                            }
+                            IconButton(onClick = { state.pedirCerrar(doc.id) }, modifier = Modifier.size(28.dp)) {
+                                Icon(Icons.Filled.Close, "Cerrar ${doc.nombre}", Modifier.size(14.dp))
+                            }
                         }
                     }
                 }
             }
         }
+        // La barra aparece sólo si las pestañas no entran.
+        if (scroll.maxValue > 0) {
+            HorizontalScrollbar(
+                rememberScrollbarAdapter(scroll),
+                Modifier.fillMaxWidth().padding(top = 3.dp),
+                style = themedScrollbarStyle(),
+            )
+        }
     }
 }
+
+/** Píxeles por paso de la rueda en la fila de pestañas. */
+private const val PASO_RUEDA_PESTANIAS = 60f
 
 @Composable
 private fun Cabecera(state: UmlState) {
