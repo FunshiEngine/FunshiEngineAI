@@ -355,7 +355,7 @@ class LlmException(
 - Con `retryable = true` la UI ofrece "Reintentar". Si no, pide una acción: revisar la
   config, la clave o el modelo.
 - La voz repite el patrón con `VoiceException` + `VoiceErrorCode` (`CONFIG_INVALIDA`,
-  `MICROFONO_NO_DISPONIBLE`, `TRANSCRIPCION_FALLIDA`, `LOCUCION_FALLIDA`…). Si falta un
+  `MICROFONO_NO_DISPONIBLE`, `TRANSCRIPCION_FALLIDA`, `SINTETESIS_FALLIDA`…). Si falta un
   motor, el error trae la guía de instalación.
 - `LocalServerManager` guarda los últimos 40 KB de `llama-server.log` y los adjunta al
   error.

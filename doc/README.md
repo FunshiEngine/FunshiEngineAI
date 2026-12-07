@@ -3,6 +3,8 @@
 | Documento | Tipo | Contenido |
 |---|---|---|
 | [ARQUITECTURA.md](ARQUITECTURA.md) | Arquitectura | Capas, módulos, flujos principales, concurrencia, binarios externos, datos en disco, errores y puntos de extensión |
+| [uml/ArquitecturaUML.es.md](uml/ArquitecturaUML.es.md) | Diagramas | Capas, componentes, secuencias, estados, flujos, despliegue, dependencias externas y patrones |
+| [uml/DiagramaClases.es.md](uml/DiagramaClases.es.md) | Diagramas | Clases por módulo: binarios, llm-api, voice-api, backend, uml y frontend |
 | [PROJECT_STRUCTURE.md](PROJECT_STRUCTURE.md) | Estructura | Árbol de módulos y paquetes, dependencias, decisiones de diseño, `app-home` y multiplataforma |
 | [MANUAL-RAG.md](MANUAL-RAG.md) | Uso | Modo Docs: cargar documentación, recuperación, citas y su verificación |
 | [TESTING.md](TESTING.md) | Tests | Cómo correrlos, dónde viven y qué reglas siguen |

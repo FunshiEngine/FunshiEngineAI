@@ -341,7 +341,7 @@ sequenceDiagram
     S->>S: extraerMermaid() y parsear()
     alt hay un diagrama válido y la pestaña sigue abierta
         S->>S: archiva el texto anterior en historial
-        S->>D: editar(texto, forzar = true)
+        S->>D: editar(texto, ahora, forzar = true)
     else no
         S->>S: aviso y el editor no se toca
     end
