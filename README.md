@@ -29,7 +29,7 @@ completo está en [`doc/PROJECT_STRUCTURE.md`](doc/PROJECT_STRUCTURE.md).
 | Documento | Para qué |
 |-----------|----------|
 | [`doc/README.md`](doc/README.md) | Índice de la documentación y convenciones de los diagramas. |
-| [`doc/MANUAL-RAG.md`](doc/MANUAL-RAG.md) | **Manual de uso**: cómo cargar la documentación, cómo se recupera, cómo se citan las fuentes y cómo leer el distintivo de citas. |
+| [`doc/MANUAL_DE_USO.md`](doc/MANUAL_DE_USO.md) | **Manual de uso**: chat, modo Docs (documentación, citas y su verificación), herramientas, MCP, modelos, voz, diagramas UML y ajustes. |
 | [`doc/ARQUITECTURA.md`](doc/ARQUITECTURA.md) | Cómo está hecho por dentro (capas, módulos, flujos, concurrencia, errores). |
 | [`doc/PROJECT_STRUCTURE.md`](doc/PROJECT_STRUCTURE.md) | Árbol de módulos y paquetes, decisiones de diseño y `app-home`. |
 | [`doc/TESTING.md`](doc/TESTING.md) | Los tests, cómo correrlos y qué reglas siguen. |
@@ -126,7 +126,7 @@ Es determinista: no llama al modelo ni a la red, así que se puede testear al 10
 falla por culpa de la red.
 
 El manual completo de uso (cómo cargar la documentación, cómo se recupera, cómo se citan
-las fuentes) está en [`doc/MANUAL-RAG.md`](doc/MANUAL-RAG.md).
+las fuentes) está en [`doc/MANUAL_DE_USO.md`](doc/MANUAL_DE_USO.md#4-modo-docs-responder-con-tu-documentación).
 
 ## Configuración
 
@@ -268,21 +268,9 @@ app lo dice con una guía de instalación.
 
 ## Pantallas
 
-La barra lateral (colapsable) tiene cuatro secciones:
-
-- **Chat**: conversaciones con carpetas anidables, drag & drop, click derecho; burbujas con
-  copiar/reiniciar, redactor con cola de mensajes mientras la IA responde, tarjetas de
-  herramientas, adjuntos descargables, el estado de permisos del chat y la **barra de voz**
-  (dictado y chat por voz).
-- **Modelos**: catálogo con Descargar (barra + Cancelar), Usar (reinicia el motor con ese
-  modelo), agregar repo/archivo de HF (con "Listar .gguf"). El segmentado tiene **Texto**,
-  **Modelos de voz** (dictado) y **Voces para leer** (locución con sherpa-onnx: descargar,
-  probar y usar).
-- **Motor**: segmentado LOCAL/REMOTE, colección de APIs compatibles con OpenAI
-  (Ollama/LM Studio de ejemplo) con "Probar conexión", documentación propia por API y
-  "Volver a modelo local".
-- **Config**: tema claro/oscuro, color de acento y la sección **Voz** (motores de dictado y
-  locución, formato de captura y topes).
+La barra lateral tiene los chats (con carpetas) y los destinos **Modo voz**, **Diagramas UML**,
+**Assets**, **Modelos**, **Motor y proveedores**, **MCP** y **Ajustes**. Qué hace cada uno está en
+el [manual de uso](doc/MANUAL_DE_USO.md#2-la-ventana).
 
 ## Ejecutar
 

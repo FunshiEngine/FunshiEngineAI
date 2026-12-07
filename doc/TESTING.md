@@ -1,7 +1,7 @@
-# Testing
+# Testing — FunshiEngineAI
 
-Infraestructura de tests del proyecto: JUnit 5 sobre Gradle, un test por
-comportamiento y cero dependencias de la red.
+Tests JUnit 5 sobre Gradle: un test por comportamiento y ninguna dependencia de la red,
+de modelos reales ni de binarios instalados.
 
 ## Cómo correrlos
 
@@ -9,124 +9,160 @@ comportamiento y cero dependencias de la red.
 ./gradlew test                 # todos los módulos
 ./gradlew :backend:test        # un módulo
 ./gradlew :backend:test --tests "rag.agent.ToolPermissionsTest"
-./gradlew check                # test + verificaciones
+./gradlew check                # tests + verificaciones
 ```
 
-Sin argumentos: `test` corre los tests de los cinco módulos (`llm-api`,
-`voice-api`, `backend`, `frontend`, `estructuras`).
+Los informes quedan en `<módulo>/build/reports/tests/test/index.html`.
 
 ## Dónde viven
 
-| Módulo     | Ruta                          | Qué se testea                        |
-|------------|-------------------------------|--------------------------------------|
-| `llm-api`  | `llm-api/src/test/kotlin`     | Config del LLM, validación fail-fast |
-| `voice-api` | `voice-api/src/test/kotlin`   | Audio, silencio, config y sesión de voz |
-| `backend`  | `backend/src/test/kotlin`     | Tools, permisos, sanitizador, MCP, config |
-| `frontend` | `frontend/src/test/kotlin`    | Markdown, render de math, voz del chat |
-| `estructuras` | `estructuras/src/test/kotlin` | (reservado)                       |
+Cada módulo tiene sus tests en `src/test/kotlin/`, con el mismo paquete que el código que
+prueban. Así un test puede usar los miembros `internal` del módulo.
 
-Cada módulo declara su propia configuración en su `build.gradle.kts` (misma
-versión de JUnit, `useJUnitPlatform()`, `java.awt.headless=true`). No hay un
-bloque mágico en el build raíz: el acceso tipado de `dependencies { }` sólo
-existe dentro del build de cada módulo.
+| Módulo | Archivos | Tests | Qué cubre |
+|---|---|---|---|
+| `binarios` | 5 | 48 | Hardware y variantes, releases, clasificación de fallos, política de versiones |
+| `llm-api` | 5 | 56 | Config, gateway SSE y tool calls, claves por proveedor, proveedores, imágenes |
+| `voice-api` | 14 | 81 | Audio, silencio, sesión, lector por frases, motores locales, catálogos |
+| `backend` | 24 | 308 | Agente y herramientas, permisos, sanitizador, MCP, RAG, citas, config, chats |
+| `uml` | 1 | 18 | Parseo Mermaid de los cuatro tipos, avisos, errores y extracción de bloques |
+| `frontend` | 24 | 173 | Lógica pura de la UI: chats, búsqueda, comandos, imágenes, voz, tema, render, UML |
+| `estructuras` | 0 | 0 | — |
+
+**Total: 684 tests.**
+
+Cada módulo declara su configuración de tests en su `build.gradle.kts`: la misma versión de
+JUnit, `useJUnitPlatform()` y `java.awt.headless=true`.
+
+## Cómo se aíslan
+
+Ningún test sale de la máquina ni espera a un servicio. Lo que en producción es red,
+proceso o hardware se reemplaza por un doble inyectado:
+
+```mermaid
+graph LR
+    subgraph Produccion [En producción]
+        direction TB
+        P1["API remota (HTTPS)"]
+        P2["Servidor MCP (proceso)"]
+        P3["Micrófono y parlantes"]
+        P4["GitHub (releases)"]
+        P5["Comandos del sistema<br/>(nvidia-smi, vulkaninfo…)"]
+        P6["pdflatex"]
+        P7["whisper-cli / sherpa-onnx"]
+    end
+
+    subgraph Tests [En los tests]
+        direction TB
+        T1["HttpServer local del JDK"]
+        T2["McpProcess en memoria<br/>o FakeMcpServer en la misma JVM"]
+        T3["MicrophoneCapture y AudioPlayback falsos"]
+        T4["FuenteReleases con Red falsa"]
+        T5["Sistema falso"]
+        T6["Motor LaTeX inyectado"]
+        T7["Ejecutable simulado"]
+    end
+
+    P1 -.-> T1
+    P2 -.-> T2
+    P3 -.-> T3
+    P4 -.-> T4
+    P5 -.-> T5
+    P6 -.-> T6
+    P7 -.-> T7
+```
+
+El frontend no abre ventanas: se prueba la lógica que vive en funciones puras (orden,
+recorte, parseo, búsqueda), y Compose queda para la verificación manual.
 
 ## Reglas
 
-1. **Deterministas.** Un test no toca la red, no lee el reloj y no depende del
-   disco del usuario (salvo temporales que se limpian al final). Lo que se
-   pueda simular, se simula: la búsqueda del motor de LaTeX es un parámetro
-   inyectable, el reloj del chat es un `TimeProvider`, etc.
-2. **Un comportamiento por test.** El nombre del test dice qué tiene que
-   pasar: ``fun `el nombre no puede traer rutas`()``. En español, porque el
-   código y la documentación están en español.
-3. **Fallar es información.** Si un test falla, el mensaje tiene que explicar
-   qué se esperaba y qué se obtuvo. Un test que falla y no dice por qué es
-   medio test.
-4. **Sin red, sin esperas.** Nada de `Thread.sleep` ni de esperar a un
-   servicio externo. Los timeouts se inyectan.
+1. **Deterministas.** Un test no toca la red, no lee el reloj y no depende del disco del
+   usuario: usa temporales que se borran al final. El reloj se inyecta (`ahoraMs`,
+   `TimeProvider`) igual que la búsqueda del motor de LaTeX o los comandos del sistema.
+2. **Un comportamiento por test.** El nombre dice qué tiene que pasar, en español:
+   ``fun `el nombre no puede traer rutas`()``.
+3. **Fallar es información.** El mensaje de un test que falla explica qué se esperaba y
+   qué se obtuvo.
+4. **Sin esperas.** Nada de `Thread.sleep` ni de esperar a un servicio externo. Los
+   timeouts se inyectan.
+5. **Lo que decide, se prueba.** Si una pieza de la UI toma una decisión (qué archivos
+   entran al contexto, qué pestaña queda activa al cerrar), esa decisión se saca a una
+   función pura con su test.
 
-## Tests de ejemplo (por qué existen)
+## Tests por módulo
 
-- `ToolPermissionsTest` — la puerta de permisos. Si deja pasar una herramienta
-  sin permiso, la app escribe archivos o sale a internet sin consentimiento.
-- `AgentLoopTest` — el bucle de tool calling: qué se ejecuta, qué vuelve al
-  modelo, cuándo se corta (permiso denegado, errores seguidos, timeout) y
-  qué pasa con la cancelación del usuario.
-- `ToolCallSanitizerTest` — el modelo devuelve JSON roto; el sanitizador
-  decide si la llamada se ejecuta o vuelve como feedback.
-- `PromptToolParserTest` — el protocolo por prompt del modo LOCAL, incluido
-  el stream partido en cualquier punto.
-- `LatexToolTest` — `latex_compile` con un motor falso: no hace falta TeX
-  instalado para testear el camino feliz y el de error.
-- `FileToolsTest` — `create_file` sólo escribe dentro de la carpeta del chat.
-- `WebToolsTest` — el HTML que se le pasa al modelo sale limpio.
-- `ToolRegistryTest` — el registro distingue el origen de cada tool y puede
-  reemplazarla (las tools MCP se redescubren en caliente).
-- `McpToolAdapterTest` — una tool remota es una tool: nombre calificado,
-  categoría MCP, binarios como adjuntos y errores que vuelven como error.
-- `McpManagerTest` — el manager de servidores, con un conector falso (no
-  hace falta ningún servidor MCP de verdad).
-- `McpStdioClientTest` — el cliente MCP por stdio contra un servidor **falso
-  en memoria**: handshake, versión negociada, lista de herramientas, llamada,
-  contenido binario, `isError`, error del protocolo, timeout, ruido en stdout,
-  notificación del servidor, petición del servidor al cliente y cierre.
-- `McpStdioProcessTest` — el mismo protocolo contra un **proceso real**: la
-  misma JVM del test hace de servidor MCP (`FakeMcpServer`), así que se
-  prueban el pipe, el handshake, el cierre del proceso y el log a stderr. Sin
-  red y sin instalar nada.
-- `ConfigMigrationTest` — la migración v3 → v5 tiene que ser invisible: una
-  config vieja se comporta exactamente igual que antes.
-- `WavCodecTest` — el WAV PCM 16 se codifica y se decodifica; un archivo con
-  otro formato se rechaza con un error explícito.
-- `AudioResamplerTest` — el downmix a mono promedia los canales y el remuestreo
-  a 16 kHz baja (o sube) la cantidad de muestras sin tocar un audio que ya está
-  en el formato pedido.
-- `SilenceDetectorTest` — el silencio cierra la frase, el ruido corto no cuenta
-  como frase y el detector se reinicia como nuevo.
-- `VoiceConfigTest` — la validación fail-fast: falta de URL, de clave, de modelo
-  de whisper, umbrales fuera de rango y topes incoherentes.
-- `VoiceServiceTest` — cada motor se elige por la config, y un motor mal
-  configurado falla rápido en vez de devolver nada.
-- `VoiceSessionTest` — el ciclo escuchar → transcribir → hablar con dobles: la
-  voz escuchada llega como texto, el micrófono se cierra al terminar, la
-  grabación se corta al tope y un fallo del motor vuelve como error.
-- `ChatVoiceTest` — el texto que se va a leer en voz alta se limpia (markdown,
-  código, enlaces) y lo que se dicta acaba en el redactor.
-- `ScrollbarKeysTest` — el scrollbar con teclado: las flechas mueven una
-  línea, las páginas una pantalla, inicio/fin van a los extremos y nunca se
-  pasa del tope.
-- `ResolvedVoiceTest` — la voz apagada no hereda nada; si la URL o la clave
-  están vacías, se heredan del motor de inferencia activo; un endpoint local no
-  pide clave.
-- `VoiceModelsTest` (voice-api) — qué archivos de un repo son modelos de voz
-  (`ggml-*.bin`; ni los `.gguf` de otros proyectos ni los baselines de los
-  tests) y cómo es el catálogo por defecto.
-- `WhisperManagerTest` (voice-api) — dónde se busca el binario `whisper-cli`
-  (incluidas las variantes de MSVC y el nombre viejo `main`).
-- `VoiceModelManagerTest` (backend) — el catálogo de voz, la descarga a medias,
-  la activación (escribe la ruta **absoluta** del modelo) y que su carpeta sea
-  propia.
-- `ModelKindsTest` (frontend) — qué repos y qué nombres de modelo son de voz
-  (para separarlos y para rechazar un modelo de transcripción como modelo de
-  chat).
-- `ChunkerTest` / `Bm25IndexTest` / `KnowledgeBaseTest` — el troceado, el
-  orden de relevancia y la carga de la documentación.
-- `RagEngineTest` — lo que ve el modelo: contexto numerado, historial
-  recortado y el prompt de sistema.
-- `ChatStoreTest` — los chats sobreviven al reinicio (árbol, adjuntos,
-  permisos y migración del formato viejo).
-- `CitationVerifierTest` — el verificador de citas: una cita literal, una
-  paráfrasis, un nombre propio inventado, un número inventado, una fuente que
-  no existe y una respuesta sin citas.
-- `ChatMessagesTest` — lo que se ve en el chat es lo que se guarda (adjuntos,
-  tarjetas de herramientas y verificación de citas).
-- `MathRenderTest` / `MarkdownTest` — lo que el modelo escribe se ve bien.
-- `LlmConfigTest` — la config rota se avisa antes de empezar a chatear.
-- `OpenAiCompatibleGatewayTest` — el SSE se parsea bien, los `tool_calls`
-  fragmentados se acumulan en una sola llamada y los errores HTTP se
-  clasifican (401, 429, 400 por contexto, 500, servidor caído). Se prueba
-  contra un **servidor HTTP local** del JDK: sin red y sin modelo.
+### binarios
 
-## Cobertura actual
+| Test | Por qué existe |
+|---|---|
+| `HardwareYVariantesTest` | GPUs, driver y Vulkan se detectan con salidas de `vulkaninfo`, `lspci` y `nvidia-smi`, y la variante elegida es la que corresponde (CUDA 13 o 12, Vulkan, CPU) |
+| `FuenteReleasesTest` | Los borradores nunca se usan y las prerelease sólo si el proyecto las publica así; las consultas comparten la caché |
+| `FallosTest` | `clasificarFallo` separa la culpa de la versión, de la variante, del modelo, de la memoria y del puerto |
+| `GestorBinarioTest` | La política completa: instalar, activar la pendiente, volver a la anterior, marcar rota, descartar variante y no reinstalar lo roto |
+| `DescriptorSherpaTest` | Los assets de sherpa-onnx se eligen bien por plataforma |
 
-402 tests (`llm-api` 32, `voice-api` 60, `backend` 253, `frontend` 57).
+### llm-api
+
+| Test | Por qué existe |
+|---|---|
+| `LlmConfigTest` | La config rota se avisa antes de chatear |
+| `OpenAiCompatibleGatewayTest` | El SSE se parsea; los `tool_calls` fragmentados se juntan en una llamada; los errores HTTP (401, 429, 400 por contexto, 500, caído) se clasifican. Contra un servidor HTTP local |
+| `CredentialStoreTest` | Una clave por proveedor, `{env:}` y `{file:}`, enmascarado, y una migración que nunca pisa una clave existente |
+| `ProvidersTest` | La URL de cada API se asocia a su proveedor y a su clave |
+| `ImagePrepTest` | Las imágenes se achican a JPEG y respetan el tope por proveedor |
+
+### voice-api
+
+| Test | Por qué existe |
+|---|---|
+| `WavCodecTest` · `AudioResamplerTest` · `AudioNormalizerTest` | El audio llega a whisper como 16 kHz mono PCM 16, sin saturar |
+| `SilenceDetectorTest` | El silencio cierra la frase, el ruido corto no cuenta y el piso de ruido se calibra |
+| `VoiceSessionTest` | Escuchar → transcribir → hablar con dobles: el micrófono se cierra al terminar y un fallo vuelve como error |
+| `LectorEnVozTest` | Se lee por frases y se sintetiza la siguiente mientras suena la actual; detener corta todo |
+| `TextoParaVozTest` | El Markdown se limpia antes de leerlo (código, enlaces, tablas) |
+| `VoiceConfigTest` · `VoiceServiceTest` | Validación fail-fast y elección de motor según la config |
+| `WhisperCliSpeechToTextTest` · `WhisperManagerTest` | La llamada a `whisper-cli` y dónde se busca el binario |
+| `SherpaTest` · `VoiceModelsTest` | Catálogo de voces y de modelos de dictado |
+
+### backend
+
+| Test | Por qué existe |
+|---|---|
+| `ToolPermissionsTest` | Si la puerta de permisos deja pasar algo, la app escribe archivos o sale a internet sin consentimiento |
+| `AgentLoopTest` | Qué se ejecuta, qué vuelve al modelo, cuándo se corta (permiso denegado, fallos seguidos, timeout) y que la cancelación se propague |
+| `ToolCallSanitizerTest` · `PromptToolParserTest` | JSON roto del modelo y el protocolo por prompt con el stream partido en cualquier punto |
+| `ToolRegistryTest` | El registro distingue el origen y reemplaza las herramientas MCP en caliente |
+| `FileToolsTest` · `WebToolsTest` · `LatexToolTest` | Las herramientas escriben sólo en la carpeta del chat, el HTML sale limpio y LaTeX se prueba con un motor falso |
+| `McpStdioClientTest` | El cliente MCP contra un servidor falso en memoria: handshake, herramientas, llamada, binarios, `isError`, timeout, ruido en stdout y cierre |
+| `McpStdioProcessTest` | El mismo protocolo contra un proceso real: la JVM del test hace de servidor (`FakeMcpServer`) |
+| `McpManagerTest` · `McpToolAdapterTest` | Varios servidores con un conector falso; una herramienta remota se comporta como una propia |
+| `ChunkerTest` · `Bm25IndexTest` · `KnowledgeBaseTest` | Troceado por secciones, orden de relevancia y carga de las fuentes |
+| `IdiomaTest` | El idioma de documentos y preguntas, y una sola versión por documento traducido |
+| `RagEngineTest` | Lo que ve el modelo: contexto numerado, historial recortado y prompt de sistema |
+| `CitationVerifierTest` | Cita literal, paráfrasis, nombre o número inventado, fuente inexistente y respuesta sin citas |
+| `PerfilTest` | La identidad del asistente, y que un prompt de Docs viejo se reconozca y se reemplace |
+| `ConfigMigrationTest` · `ModelsDirMigrationTest` | Una config vieja se comporta igual después de migrar |
+| `ChatStoreTest` | Los chats sobreviven al reinicio: árbol, adjuntos, permisos y formato viejo |
+| `ResolvedVoiceTest` · `VoiceModelManagerTest` | La voz hereda URL y clave del motor cuando corresponde; catálogo y descarga de modelos de voz |
+
+### uml
+
+| Test | Por qué existe |
+|---|---|
+| `MermaidCodecTest` | Los cuatro tipos se parsean, las líneas desconocidas son avisos, los errores llevan su línea y `extraerMermaid` toma el bloque correcto |
+
+### frontend
+
+| Test | Por qué existe |
+|---|---|
+| `MarkdownTest` · `MathRenderTest` · `ScrollbarKeysTest` | Lo que escribe el modelo se ve bien, `$` suelto incluido; el scroll con teclado no se pasa del tope |
+| `ChatMessagesTest` · `ChatTreePersistTest` | Lo que se ve en el chat es lo que se guarda |
+| `ChatSearchTest` · `ChatTreeSearchTest` | La búsqueda exige todos los términos, rankea y resalta |
+| `ChatTitleTest` · `ChatCommandSuggestionsTest` | Títulos automáticos y sugerencias de comandos |
+| `ChatImagesTest` · `ChatVisionTest` | Adjuntos de imagen y quién los ve |
+| `ChatVoiceTest` · `VozAnimoTest` · `GatitoPixelTest` | Texto para leer, ánimo del avatar con histéresis y su dibujo |
+| `ModelKindsTest` · `McpArgsTest` · `ThemeTest` | Modelos de voz separados de los de chat, argumentos MCP y esquema de color |
+| `UmlPestaniasTest` · `UmlDeshacerTest` · `UmlTrabajoTest` | Pestañas (incluso cerrar todas), deshacer por palabra, sesión e historial |
+| `UmlAbrirCarpetaTest` | Abrir una carpeta: diagramas primero, sin duplicados y con tope |
+| `UmlContextoTest` · `UmlCarpetasContextoTest` · `UmlSeleccionCarpetaTest` | Recorrido con `.gitignore`, topes de contexto y el panel de carpeta (marcar, truncar, compactar rutas) |

@@ -6,7 +6,7 @@
 | [uml/ArquitecturaUML.es.md](uml/ArquitecturaUML.es.md) | Diagramas | Capas, componentes, secuencias, estados, flujos, despliegue, dependencias externas y patrones |
 | [uml/DiagramaClases.es.md](uml/DiagramaClases.es.md) | Diagramas | Clases por módulo: binarios, llm-api, voice-api, backend, uml y frontend |
 | [PROJECT_STRUCTURE.md](PROJECT_STRUCTURE.md) | Estructura | Árbol de módulos y paquetes, dependencias, decisiones de diseño, `app-home` y multiplataforma |
-| [MANUAL-RAG.md](MANUAL-RAG.md) | Uso | Modo Docs: cargar documentación, recuperación, citas y su verificación |
+| [MANUAL_DE_USO.md](MANUAL_DE_USO.md) | Uso | Chat, modo Docs (fuentes, indexación, citas y su verificación), herramientas, MCP, modelos, voz, diagramas UML, ajustes y problemas frecuentes |
 | [TESTING.md](TESTING.md) | Tests | Cómo correrlos, dónde viven y qué reglas siguen |
 
 ## Diagramas
