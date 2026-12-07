@@ -425,11 +425,17 @@ class UmlState(private val vm: ChatViewModel) {
             }
             val (listos, avisos) = prepararContexto((adjuntos + lectura.leidos).distinctBy { it.clave })
             adjuntos = listos
-            aviso = avisoContexto(listos, lectura.descartados, avisos)
             // Una carpeta que no entró entera abre el panel con todo marcado: se
-            // elige a mano qué sacar, o se trunca y queda lo que ya se cargó.
-            lectura.incompletas.firstOrNull { grupo -> listos.any { it.grupo == grupo } }
-                ?.let { abrirPanelCarpeta(it, todoMarcado = true) }
+            // elige a mano qué sacar, o se trunca y queda lo que ya se cargó. El
+            // panel ya muestra el tope y la marca del modelo local: abajo no se
+            // repite la alerta.
+            val incompleta = lectura.incompletas.firstOrNull { grupo -> listos.any { it.grupo == grupo } }
+            if (incompleta != null) {
+                aviso = ""
+                abrirPanelCarpeta(incompleta, todoMarcado = true)
+            } else {
+                aviso = avisoContexto(listos, lectura.descartados, avisos)
+            }
         }
     }
 
@@ -477,11 +483,34 @@ class UmlState(private val vm: ChatViewModel) {
             cupoBytes = MAX_BYTES_CONTEXTO - otrosBytes,
             otrosBytes = otrosBytes,
             local = vm.config.llm.mode == LlmMode.LOCAL,
+            recienAgregada = todoMarcado,
         )
     }
 
+    /**
+     * Cancelar: queda lo que ya estaba cargado. Si el panel se abrió solo al
+     * agregar la carpeta, eso es la selección automática: se avisa que quedó
+     * truncada.
+     */
     fun cerrarPanelCarpeta() {
+        val panel = panelCarpeta ?: return
         panelCarpeta = null
+        if (panel.recienAgregada) {
+            val cargados = adjuntos.filter { it.grupo == panel.grupo }
+            aviso = avisoCarpeta(panel, cargados.size, bytesDe(cargados).toLong())
+        }
+    }
+
+    /** "Contexto truncado" si de la carpeta quedó afuera algo; si no, que entró completa. */
+    private fun avisoCarpeta(panel: PanelCarpeta, archivos: Int, bytes: Long): String {
+        val nombre = "${panel.nombreRaiz}/"
+        val tamanio = "${(bytes + 1023) / 1024} KB"
+        return when {
+            archivos == 0 -> "Quité $nombre del contexto."
+            archivos < panel.candidatos.size ->
+                "Contexto truncado: $nombre quedó con $archivos de ${panel.candidatos.size} archivos ($tamanio)."
+            else -> "Contexto: $nombre completa, $archivos archivo(s) ($tamanio)."
+        }
     }
 
     /** Carga lo marcado en el panel (sólo si entra) en lugar de lo que había de esa carpeta. */
@@ -507,10 +536,12 @@ class UmlState(private val vm: ChatViewModel) {
             // La carpeta conserva su lugar en la fila de chips.
             val lugar = adjuntos.indexOfFirst { it.grupo == panel.grupo }.let { if (it < 0) adjuntos.size else it }
             val sin = adjuntos.filterNot { it.grupo == panel.grupo }
-            val (listos, avisos) = prepararContexto(sin.take(lugar) + leidos + sin.drop(lugar))
+            // Los recortes por archivo ya se ven en el panel ("se corta en 32 KB").
+            val (listos, _) = prepararContexto(sin.take(lugar) + leidos + sin.drop(lugar))
             adjuntos = listos
             if (leidos.isEmpty()) carpetasContexto = carpetasContexto - panel.grupo
-            aviso = avisoContexto(listos, 0, avisos)
+            val cargados = listos.filter { it.grupo == panel.grupo }
+            aviso = avisoCarpeta(panel, cargados.size, bytesDe(cargados).toLong())
         }
     }
 

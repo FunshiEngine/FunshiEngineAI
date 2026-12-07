@@ -40,6 +40,8 @@ class PanelCarpeta(
     val cupoBytes: Long,
     val otrosBytes: Long,
     val local: Boolean,
+    /** Se abrió solo al agregar la carpeta (no entró entera), no con doble clic. */
+    val recienAgregada: Boolean = false,
 ) {
     var marcados by mutableStateOf(marcadosIniciales)
     var dir by mutableStateOf("")
