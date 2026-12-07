@@ -2,7 +2,7 @@
 
 Guía para **alimentar el motor con documentación** y obtener respuestas que se puedan
 verificar. Está escrito para quien usa la app (o la configura), no para quien modifica
-el código: la parte técnica está en [`ARCHITECTURE.md`](ARCHITECTURE.md).
+el código: la parte técnica está en [`ARQUITECTURA.md`](ARQUITECTURA.md).
 
 ---
 
@@ -361,7 +361,5 @@ está, la tool lo dice con la guía de instalación en vez de devolver un archiv
 
 | Documento | Qué cubre |
 |-----------|-----------|
-| [`ARCHITECTURE.md`](ARCHITECTURE.md) | Cómo está hecho por dentro (paquetes, RAG, tool calling, render). |
-| [`PLAN-INTEGRACION.md`](PLAN-INTEGRACION.md) | Estado de cada fase y criterios de aceptación. |
+| [`ARQUITECTURA.md`](ARQUITECTURA.md) | Cómo está hecho por dentro (paquetes, RAG, tool calling, render). |
 | [`TESTING.md`](TESTING.md) | Los tests y cómo correrlos. |
-| [`CHANGES.md`](CHANGES.md) | Historial de cambios por versión. |

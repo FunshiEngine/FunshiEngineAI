@@ -22,18 +22,17 @@ información** — si no hay una referencia que lo respalde, lo dice.
 - **`estructuras/`** — Estructuras de datos reutilizables (árboles, colas, pilas).
 
 Cada módulo está dividido en paquetes por área (`llm.api`, `rag.agent`, `app.chat`…) — el mapa
-completo está en [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+completo está en [`doc/PROJECT_STRUCTURE.md`](doc/PROJECT_STRUCTURE.md).
 
 ### Documentación
 
 | Documento | Para qué |
 |-----------|----------|
-| [`docs/MANUAL-RAG.md`](docs/MANUAL-RAG.md) | **Manual de uso**: cómo cargar la documentación, cómo se recupera, cómo se citan las fuentes y cómo leer el distintivo de citas. |
-| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Cómo está hecho por dentro (paquetes, RAG, tool calling, render, concurrencia). |
-| [`docs/PLAN-INTEGRACION.md`](docs/PLAN-INTEGRACION.md) | Estado de cada fase, criterios de aceptación y decisiones pendientes. |
-| [`.agentes/plan-voz.md`](.agentes/plan-voz.md) | El plan de la voz: análisis, decisiones de diseño, arquitectura y tareas. |
-| [`docs/TESTING.md`](docs/TESTING.md) | Los tests, cómo correrlos y qué reglas siguen. |
-| [`docs/CHANGES.md`](docs/CHANGES.md) | Historial de cambios por versión. |
+| [`doc/README.md`](doc/README.md) | Índice de la documentación y convenciones de los diagramas. |
+| [`doc/MANUAL-RAG.md`](doc/MANUAL-RAG.md) | **Manual de uso**: cómo cargar la documentación, cómo se recupera, cómo se citan las fuentes y cómo leer el distintivo de citas. |
+| [`doc/ARQUITECTURA.md`](doc/ARQUITECTURA.md) | Cómo está hecho por dentro (capas, módulos, flujos, concurrencia, errores). |
+| [`doc/PROJECT_STRUCTURE.md`](doc/PROJECT_STRUCTURE.md) | Árbol de módulos y paquetes, decisiones de diseño y `app-home`. |
+| [`doc/TESTING.md`](doc/TESTING.md) | Los tests, cómo correrlos y qué reglas siguen. |
 
 ### Fuentes de conocimiento (RAG)
 
@@ -127,7 +126,7 @@ Es determinista: no llama al modelo ni a la red, así que se puede testear al 10
 falla por culpa de la red.
 
 El manual completo de uso (cómo cargar la documentación, cómo se recupera, cómo se citan
-las fuentes) está en [`docs/MANUAL-RAG.md`](docs/MANUAL-RAG.md).
+las fuentes) está en [`doc/MANUAL-RAG.md`](doc/MANUAL-RAG.md).
 
 ## Configuración
 

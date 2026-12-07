@@ -65,7 +65,7 @@ class BinarioNoDisponibleException(mensaje: String, causa: Throwable? = null, va
  * variante según el hardware, lo instala, lo actualiza **en el siguiente
  * arranque** guardando la versión anterior, y revierte versiones rotas.
  *
- * Política (decidida con el usuario, ver `docs/ARCHITECTURE.md`):
+ * Política (decidida con el usuario, ver `doc/ARQUITECTURA.md`):
  * - Una actualización se descarga en segundo plano como `pendiente` y se
  *   activa en el próximo arranque; la activa validada pasa a `anterior`.
  * - Si la activa falla por culpa propia ([CausaFallo.BINARIO]), se marca

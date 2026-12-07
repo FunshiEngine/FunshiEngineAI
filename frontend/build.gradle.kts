@@ -17,7 +17,7 @@ dependencies {
     // Math en el chat: render de LaTeX a imagen, offline y sin servicios (F5).
     implementation("org.scilab.forge:jlatexmath:1.0.7")
 
-    // Tests: JUnit 5. Ver docs/TESTING.md.
+    // Tests: JUnit 5. Ver doc/TESTING.md.
     testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.11.4")
 }
