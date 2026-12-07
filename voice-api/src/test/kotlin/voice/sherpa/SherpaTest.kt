@@ -35,8 +35,9 @@ class SherpaTest {
         val dir = Files.createTempDirectory("kokoro")
         Files.writeString(dir.resolve("model.int8.onnx"), "")
         val voz = CatalogoVoces.porId("kokoro-int8-multi-lang-v1_0")!!
-        val c = SherpaTextToSpeech.comando(Path.of("/bin/tts"), dir, voz, -1, 1.25f, 4, Path.of("/tmp/o.wav"), "Hola")
-        assertEquals("/bin/tts", c.first())
+        val bin = Path.of("/bin/tts")
+        val c = SherpaTextToSpeech.comando(bin, dir, voz, -1, 1.25f, 4, Path.of("/tmp/o.wav"), "Hola")
+        assertEquals(bin.toString(), c.first())
         assertTrue("--kokoro-model=${dir.resolve("model.int8.onnx")}" in c)
         assertTrue("--kokoro-voices=${dir.resolve("voices.bin")}" in c)
         assertTrue("--kokoro-data-dir=${dir.resolve("espeak-ng-data")}" in c)

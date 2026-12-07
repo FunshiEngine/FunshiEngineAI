@@ -44,7 +44,8 @@ jobs:
 
       - name: Pruebas
         shell: bash
-        run: ./gradlew --no-daemon test
+        # --continue: si falla un módulo, igual corren los demás y se ven todos los fallos juntos.
+        run: ./gradlew --no-daemon --continue test
 
       - name: Armar la app con su runtime
         shell: bash

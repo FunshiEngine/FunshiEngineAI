@@ -258,9 +258,11 @@ class ConfigMigrationTest {
     fun `si el proyecto se movio el modelo de voz se busca en la carpeta nueva`(@TempDir home: Path) {
         Files.createDirectories(home.resolve("models/voz"))
         Files.writeString(home.resolve("models/voz/ggml-tiny.bin"), "x")
+        // Absoluta en cualquier sistema (en Windows "/otro/..." no lo es) y que no existe.
+        val vieja = home.resolveSibling("${home.fileName}-movido").resolve("app-home/models/voz/ggml-tiny.bin")
         val v6 = AppConfig(
             llm = LlmConfig(configVersion = 6),
-            voice = VoiceConfig(stt = SttConfig(whisperModelPath = "/otro/lugar/app-home/models/voz/ggml-tiny.bin")),
+            voice = VoiceConfig(stt = SttConfig(whisperModelPath = vieja.toString())),
         )
         assertEquals("models/voz/ggml-tiny.bin", v6.migrated(home).voice.stt.whisperModelPath)
     }
