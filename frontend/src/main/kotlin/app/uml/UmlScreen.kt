@@ -3,6 +3,7 @@ package app.uml
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.TooltipArea
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -118,6 +119,7 @@ fun UmlPane(vm: ChatViewModel, state: UmlState) {
         )
     }
     if (state.historialAbierto) DialogoHistorial(state)
+    PanelCarpetaDialogo(state)
 }
 
 /** Ctrl+S guardar, Ctrl+Shift+S guardar como, Ctrl+W cerrar pestaña, Ctrl+Tab / Ctrl+Shift+Tab cambiar. */
@@ -427,24 +429,57 @@ private fun PanelIa(state: UmlState) {
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    gruposDe(state.adjuntos).forEach { grupo ->
-                        AssistChip(
-                            onClick = { state.quitarContexto(grupo.grupo) },
-                            label = { Text(grupo.etiqueta, maxLines = 1) },
-                            leadingIcon = if (grupo.carpeta) {
-                                { Icon(Icons.Outlined.Folder, null, Modifier.size(14.dp)) }
-                            } else {
-                                null
-                            },
-                            trailingIcon = {
-                                Icon(Icons.Filled.Close, "Quitar ${grupo.etiqueta}", Modifier.size(14.dp))
-                            },
-                        )
-                    }
+                    gruposDe(state.adjuntos).forEach { grupo -> ChipContexto(state, grupo) }
                 }
             }
         }
     }
+}
+
+/** Chip de contexto: la × lo quita; una carpeta con doble clic abre su panel (P17). */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ChipContexto(state: UmlState, grupo: GrupoContexto) {
+    val cs = MaterialTheme.colorScheme
+    val chip = @Composable {
+        Surface(
+            modifier = if (grupo.carpeta) {
+                Modifier.combinedClickable(onClick = {}, onDoubleClick = { state.abrirPanelCarpeta(grupo.grupo) })
+            } else {
+                Modifier
+            },
+            shape = RoundedCornerShape(8.dp),
+            color = cs.surfaceContainerHigh,
+            border = androidx.compose.foundation.BorderStroke(1.dp, cs.outlineVariant),
+        ) {
+            Row(Modifier.padding(start = 10.dp).height(32.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (grupo.carpeta) {
+                    Icon(Icons.Outlined.Folder, null, Modifier.size(14.dp), tint = cs.primary)
+                    Spacer(Modifier.width(6.dp))
+                }
+                Text(grupo.etiqueta, style = MaterialTheme.typography.labelMedium, color = cs.onSurface, maxLines = 1)
+                IconButton(onClick = { state.quitarContexto(grupo.grupo) }, modifier = Modifier.size(30.dp)) {
+                    Icon(Icons.Filled.Close, "Quitar ${grupo.etiqueta}", Modifier.size(14.dp))
+                }
+            }
+        }
+    }
+    if (!grupo.carpeta) {
+        chip()
+        return
+    }
+    TooltipArea(
+        tooltip = {
+            Surface(color = cs.inverseSurface, shape = RoundedCornerShape(6.dp)) {
+                Text(
+                    "Doble clic para elegir qué archivos entran",
+                    Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = cs.inverseOnSurface,
+                )
+            }
+        },
+    ) { chip() }
 }
 
 @Composable

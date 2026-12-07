@@ -78,6 +78,13 @@ class UmlState(private val vm: ChatViewModel) {
     var adjuntos by mutableStateOf(listOf<ArchivoContexto>())
         private set
 
+    /** Todo lo elegible de cada carpeta adjunta (clave = grupo del chip), para el panel (P17). */
+    private var carpetasContexto = mapOf<String, CarpetaContexto>()
+
+    /** Panel para elegir qué archivos de una carpeta entran al contexto (doble clic en su chip). */
+    var panelCarpeta by mutableStateOf<PanelCarpeta?>(null)
+        private set
+
     /** Versiones anteriores guardadas y si el diálogo está abierto. */
     var historial by mutableStateOf(listOf<VersionUml>())
         private set
@@ -406,25 +413,34 @@ class UmlState(private val vm: ChatViewModel) {
     fun agregarContexto() {
         val elegidos = elegirContexto() ?: return
         vm.scope.launch {
-            val (nuevos, descartados) = withContext(Dispatchers.IO) { leerContexto(elegidos, adjuntos) }
-            if (nuevos.isEmpty()) {
-                aviso = if (descartados > 0) {
+            val lectura = withContext(Dispatchers.IO) { leerContexto(elegidos, adjuntos) }
+            carpetasContexto = carpetasContexto + lectura.carpetas
+            if (lectura.leidos.isEmpty()) {
+                aviso = if (lectura.descartados > 0) {
                     "No entró ningún archivo: el contexto ya está lleno."
                 } else {
                     "No encontré archivos de código o diagramas para adjuntar."
                 }
                 return@launch
             }
-            val (listos, avisos) = prepararContexto((adjuntos + nuevos).distinctBy { it.clave })
+            val (listos, avisos) = prepararContexto((adjuntos + lectura.leidos).distinctBy { it.clave })
             adjuntos = listos
-            val bytes = bytesDe(listos)
-            aviso = buildString {
-                append("Contexto: ${listos.size} archivo(s), ${(bytes + 1023) / 1024} KB.")
-                if (descartados > 0) append(" Quedaron afuera $descartados archivo(s) por el tope.")
-                if (avisos.isNotEmpty()) append(" ").append(avisos.joinToString(" "))
-                if (vm.config.llm.mode == LlmMode.LOCAL && bytes > BYTES_AVISO_LOCAL) {
-                    append(" El modelo local admite unos ${BYTES_AVISO_LOCAL / 1024} KB de contexto: puede que no entre todo.")
-                }
+            aviso = avisoContexto(listos, lectura.descartados, avisos)
+            // Una carpeta que no entró entera abre el panel con todo marcado: se
+            // elige a mano qué sacar, o se trunca y queda lo que ya se cargó.
+            lectura.incompletas.firstOrNull { grupo -> listos.any { it.grupo == grupo } }
+                ?.let { abrirPanelCarpeta(it, todoMarcado = true) }
+        }
+    }
+
+    private fun avisoContexto(listos: List<ArchivoContexto>, descartados: Int, avisos: List<String>): String {
+        val bytes = bytesDe(listos)
+        return buildString {
+            append("Contexto: ${listos.size} archivo(s), ${(bytes + 1023) / 1024} KB.")
+            if (descartados > 0) append(" Quedaron afuera $descartados archivo(s) por el tope.")
+            if (avisos.isNotEmpty()) append(" ").append(avisos.joinToString(" "))
+            if (vm.config.llm.mode == LlmMode.LOCAL && bytes > BYTES_AVISO_LOCAL) {
+                append(" El modelo local admite unos ${BYTES_AVISO_LOCAL / 1024} KB de contexto: puede que no entre todo.")
             }
         }
     }
@@ -432,30 +448,102 @@ class UmlState(private val vm: ChatViewModel) {
     /** Quita un chip: un archivo suelto o toda una carpeta. */
     fun quitarContexto(grupo: String) {
         adjuntos = adjuntos.filterNot { it.grupo == grupo }
+        carpetasContexto = carpetasContexto - grupo
+        if (panelCarpeta?.grupo == grupo) panelCarpeta = null
     }
 
-    /** Lee lo elegido respetando lo que ya hay adjunto; devuelve lo leído y cuántos no entraron. */
-    private fun leerContexto(elegidos: List<File>, previos: List<ArchivoContexto>): Pair<List<ArchivoContexto>, Int> {
+    /**
+     * Abre el panel de una carpeta adjunta. Con [todoMarcado] arranca con todo
+     * lo elegible marcado (recién agregada y no entró); si no, con lo que hoy
+     * está en el contexto.
+     */
+    fun abrirPanelCarpeta(grupo: String, todoMarcado: Boolean = false) {
+        val carpeta = carpetasContexto[grupo] ?: return
+        val otros = adjuntos.filterNot { it.grupo == grupo }
+        val clavesOtros = otros.map { it.clave }.toSet()
+        val candidatos = carpeta.candidatos.filter { it.ruta.toString() !in clavesOtros }
+        val actuales = adjuntos.filter { it.grupo == grupo }.map { it.clave }.toSet()
+        val marcados = candidatos
+            .filter { todoMarcado || it.ruta.toString() in actuales }
+            .map { it.relativa }
+            .toSet()
+        val otrosBytes = bytesDe(otros).toLong()
+        panelCarpeta = PanelCarpeta(
+            grupo = grupo,
+            raiz = carpeta.raiz,
+            candidatos = candidatos,
+            marcadosIniciales = marcados,
+            cupoArchivos = MAX_ARCHIVOS_CONTEXTO - otros.size,
+            cupoBytes = MAX_BYTES_CONTEXTO - otrosBytes,
+            otrosBytes = otrosBytes,
+            local = vm.config.llm.mode == LlmMode.LOCAL,
+        )
+    }
+
+    fun cerrarPanelCarpeta() {
+        panelCarpeta = null
+    }
+
+    /** Carga lo marcado en el panel (sólo si entra) en lugar de lo que había de esa carpeta. */
+    fun aplicarPanelCarpeta() {
+        val panel = panelCarpeta ?: return
+        if (!panel.entra) return
+        panelCarpeta = null
+        vm.scope.launch {
+            val raiz = panel.raiz.fileName?.toString() ?: panel.raiz.toString()
+            val leidos = withContext(Dispatchers.IO) {
+                panel.candidatos.filter { it.relativa in panel.marcados }.mapNotNull { c ->
+                    leerParaContexto(c.ruta)?.let { texto ->
+                        ArchivoContexto(
+                            nombre = "$raiz/${c.relativa}",
+                            contenido = texto,
+                            grupo = panel.grupo,
+                            clave = c.ruta.toString(),
+                            carpeta = true,
+                        )
+                    }
+                }
+            }
+            // La carpeta conserva su lugar en la fila de chips.
+            val lugar = adjuntos.indexOfFirst { it.grupo == panel.grupo }.let { if (it < 0) adjuntos.size else it }
+            val sin = adjuntos.filterNot { it.grupo == panel.grupo }
+            val (listos, avisos) = prepararContexto(sin.take(lugar) + leidos + sin.drop(lugar))
+            adjuntos = listos
+            if (leidos.isEmpty()) carpetasContexto = carpetasContexto - panel.grupo
+            aviso = avisoContexto(listos, 0, avisos)
+        }
+    }
+
+    /** Lo leído del chooser: archivos nuevos, cuántos no entraron y las carpetas recorridas. */
+    private class LecturaContexto(
+        val leidos: List<ArchivoContexto>,
+        val descartados: Int,
+        val carpetas: Map<String, CarpetaContexto>,
+        val incompletas: List<String>,
+    )
+
+    /** Lee lo elegido respetando lo que ya hay adjunto. */
+    private fun leerContexto(elegidos: List<File>, previos: List<ArchivoContexto>): LecturaContexto {
         val claves = previos.map { it.clave }.toMutableSet()
         var cupoArchivos = MAX_ARCHIVOS_CONTEXTO - previos.size
         var cupoBytes = MAX_BYTES_CONTEXTO - bytesDe(previos)
         var descartados = 0
         val leidos = mutableListOf<ArchivoContexto>()
-
-        fun leer(ruta: java.nio.file.Path): String? = runCatching {
-            Files.newInputStream(ruta).use { String(it.readNBytes(MAX_BYTES_ARCHIVO + 1), StandardCharsets.UTF_8) }
-        }.getOrNull()
+        val carpetas = mutableMapOf<String, CarpetaContexto>()
+        val incompletas = mutableListOf<String>()
 
         for (f in elegidos) {
             val ruta = f.toPath().toAbsolutePath().normalize()
             if (Files.isDirectory(ruta)) {
-                val candidatos = runCatching { recorrerCarpeta(ruta) }.getOrDefault(emptyList())
-                    .filter { it.ruta.toString() !in claves }
+                val todos = runCatching { recorrerCarpeta(ruta) }.getOrDefault(emptyList())
+                carpetas[ruta.toString()] = CarpetaContexto(ruta, todos)
+                val candidatos = todos.filter { it.ruta.toString() !in claves }
                 val (entran, afuera) = elegirDeCarpeta(candidatos, cupoArchivos.coerceAtLeast(0), cupoBytes.coerceAtLeast(0))
                 descartados += afuera
+                if (afuera > 0) incompletas += ruta.toString()
                 val raiz = ruta.fileName?.toString() ?: ruta.toString()
                 for (c in entran) {
-                    val texto = leer(c.ruta) ?: continue
+                    val texto = leerParaContexto(c.ruta) ?: continue
                     leidos += ArchivoContexto(
                         nombre = "$raiz/${c.relativa}",
                         contenido = texto,
@@ -465,7 +553,7 @@ class UmlState(private val vm: ChatViewModel) {
                     )
                     claves += c.ruta.toString()
                     cupoArchivos--
-                    cupoBytes -= minOf(c.bytes, MAX_BYTES_ARCHIVO.toLong()).toInt()
+                    cupoBytes -= costoDe(c).toInt()
                 }
             } else {
                 if (ruta.toString() in claves) continue
@@ -473,15 +561,20 @@ class UmlState(private val vm: ChatViewModel) {
                     descartados++
                     continue
                 }
-                val texto = leer(ruta) ?: continue
+                val texto = leerParaContexto(ruta) ?: continue
                 leidos += ArchivoContexto(f.name, texto, grupo = ruta.toString(), clave = ruta.toString())
                 claves += ruta.toString()
                 cupoArchivos--
                 cupoBytes -= minOf(texto.toByteArray(StandardCharsets.UTF_8).size, MAX_BYTES_ARCHIVO)
             }
         }
-        return leidos to descartados
+        return LecturaContexto(leidos, descartados, carpetas, incompletas)
     }
+
+    /** Lee hasta un byte más que el tope por archivo: [prepararContexto] recorta y avisa. */
+    private fun leerParaContexto(ruta: Path): String? = runCatching {
+        Files.newInputStream(ruta).use { String(it.readNBytes(MAX_BYTES_ARCHIVO + 1), StandardCharsets.UTF_8) }
+    }.getOrNull()
 
     // -----------------------------------------------------------------------
     // Historial de versiones
