@@ -1,6 +1,9 @@
 package app.uml
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.TooltipArea
 import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -24,7 +27,17 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.chat.ChatViewModel
@@ -40,22 +53,27 @@ import uml.model.UmlKind
 @Composable
 fun UmlPane(vm: ChatViewModel, state: UmlState) {
     val cs = MaterialTheme.colorScheme
-    var confirmar by remember { mutableStateOf<UmlKind?>(null) }
 
     LaunchedEffect(Unit) { state.iniciar() }
 
     Column(
-        Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp),
+        Modifier
+            .fillMaxSize()
+            .onPreviewKeyEvent { e -> atajoUml(state, e) }
+            .padding(horizontal = 24.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Cabecera(state)
-        Barra(state) { kind ->
-            if (state.editado) confirmar = kind else state.nuevo(kind)
-        }
+        Barra(state)
         PanelIa(state)
-        Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Editor(state, Modifier.weight(0.42f).fillMaxHeight())
-            VistaPrevia(state, Modifier.weight(0.58f).fillMaxHeight())
+        Column(Modifier.weight(1f).fillMaxWidth()) {
+            Pestanias(state)
+            Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                key(state.activaId) {
+                    Editor(state, Modifier.weight(0.42f).fillMaxHeight())
+                    VistaPrevia(state, Modifier.weight(0.58f).fillMaxHeight())
+                }
+            }
         }
         if (state.aviso.isNotBlank()) Aviso(state.aviso) { state.limpiarAviso() }
         if (state.resultado.avisos.isNotEmpty()) {
@@ -69,21 +87,97 @@ fun UmlPane(vm: ChatViewModel, state: UmlState) {
         }
     }
 
-    confirmar?.let { kind ->
+    state.cerrando?.let { doc ->
         AlertDialog(
-            onDismissRequest = { confirmar = null },
-            title = { Text("Empezar un diagrama de ${kind.etiqueta.lowercase()}") },
-            text = { Text("Se descarta el texto actual del editor (podés guardarlo antes).") },
-            confirmButton = {
-                TextButton(onClick = {
-                    state.nuevo(kind)
-                    confirmar = null
-                }) { Text("Descartar y empezar") }
+            onDismissRequest = state::cancelarCerrar,
+            title = { Text("¿Guardar ${doc.nombre}?") },
+            text = {
+                Text(
+                    if (doc.ruta != null) {
+                        "Tiene cambios sin guardar. Si la cerrás sin guardar, el texto queda en el historial."
+                    } else {
+                        "Nunca se guardó en un archivo. Si la cerrás sin guardar, el texto queda en el historial."
+                    },
+                )
             },
-            dismissButton = { TextButton(onClick = { confirmar = null }) { Text("Cancelar") } },
+            confirmButton = { TextButton(onClick = state::guardarYCerrar) { Text("Guardar") } },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = state::descartarYCerrar) { Text("Cerrar sin guardar") }
+                    TextButton(onClick = state::cancelarCerrar) { Text("Cancelar") }
+                }
+            },
         )
     }
     if (state.historialAbierto) DialogoHistorial(state)
+}
+
+/** Ctrl+S guardar, Ctrl+Shift+S guardar como, Ctrl+W cerrar pestaña, Ctrl+Tab / Ctrl+Shift+Tab cambiar. */
+private fun atajoUml(state: UmlState, e: KeyEvent): Boolean {
+    if (e.type != KeyEventType.KeyDown || !(e.isCtrlPressed || e.isMetaPressed)) return false
+    return when (e.key) {
+        Key.S -> { if (e.isShiftPressed) state.guardarComo() else state.guardar(); true }
+        Key.W -> { state.pedirCerrar(state.activaId); true }
+        Key.Tab -> { state.pestaniaSiguiente(if (e.isShiftPressed) -1 else 1); true }
+        else -> false
+    }
+}
+
+/** Fila de pestañas de los archivos abiertos (P16), pegada al editor. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun Pestanias(state: UmlState) {
+    val cs = MaterialTheme.colorScheme
+    val scroll = rememberScrollState()
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(scroll).padding(bottom = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        state.documentos.forEach { doc ->
+            val activa = doc.id == state.activaId
+            TooltipArea(
+                tooltip = {
+                    Surface(color = cs.inverseSurface, shape = RoundedCornerShape(6.dp)) {
+                        Text(
+                            (doc.ruta ?: doc.origen)?.toString() ?: "Sin guardar en un archivo",
+                            Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = cs.inverseOnSurface,
+                        )
+                    }
+                },
+            ) {
+                Surface(
+                    onClick = { state.activar(doc.id) },
+                    color = if (activa) cs.secondaryContainer else cs.surfaceContainer,
+                    contentColor = if (activa) cs.onSecondaryContainer else cs.onSurfaceVariant,
+                    shape = RoundedCornerShape(8.dp),
+                    border = if (activa) null else androidx.compose.foundation.BorderStroke(1.dp, cs.outlineVariant),
+                ) {
+                    Row(
+                        Modifier.padding(start = 12.dp, end = 2.dp).height(32.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            doc.nombre,
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 220.dp),
+                        )
+                        if (doc.editado) {
+                            Spacer(Modifier.width(6.dp))
+                            Box(Modifier.size(7.dp).background(cs.primary, CircleShape))
+                        }
+                        IconButton(onClick = { state.pedirCerrar(doc.id) }, modifier = Modifier.size(28.dp)) {
+                            Icon(Icons.Filled.Close, "Cerrar ${doc.nombre}", Modifier.size(14.dp))
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -116,7 +210,7 @@ private fun Cabecera(state: UmlState) {
 }
 
 @Composable
-private fun Barra(state: UmlState, onNuevo: (UmlKind) -> Unit) {
+private fun Barra(state: UmlState) {
     var menuNuevo by remember { mutableStateOf(false) }
     var menuDescargar by remember { mutableStateOf(false) }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -132,7 +226,7 @@ private fun Barra(state: UmlState, onNuevo: (UmlKind) -> Unit) {
                         text = { Text("${kind.etiqueta} (${kind.cabecera})") },
                         onClick = {
                             menuNuevo = false
-                            onNuevo(kind)
+                            state.nuevo(kind)
                         },
                     )
                 }
@@ -147,6 +241,9 @@ private fun Barra(state: UmlState, onNuevo: (UmlKind) -> Unit) {
             Icon(Icons.Outlined.Save, null, Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
             Text("Guardar")
+        }
+        OutlinedButton(onClick = state::guardarComo, shape = RoundedCornerShape(10.dp)) {
+            Text("Guardar como")
         }
         Box {
             OutlinedButton(onClick = { menuDescargar = true }, shape = RoundedCornerShape(10.dp)) {
@@ -172,11 +269,6 @@ private fun Barra(state: UmlState, onNuevo: (UmlKind) -> Unit) {
             Spacer(Modifier.width(6.dp))
             Text("Historial")
         }
-        Text(
-            state.nombreArchivo,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 }
 
@@ -188,8 +280,8 @@ private fun DialogoHistorial(state: UmlState) {
         text = {
             if (state.historial.isEmpty()) {
                 Text(
-                    "Todavía no hay versiones. Se archiva el diagrama anterior cada vez que generás, " +
-                        "abrís o empezás uno nuevo, así no se pierde lo hecho sin descargar.",
+                    "Todavía no hay versiones. Se archiva el diagrama anterior cada vez que la IA lo " +
+                        "reemplaza y cuando cerrás una pestaña sin guardar, así no se pierde lo hecho.",
                 )
             } else {
                 Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState())) {
@@ -216,7 +308,7 @@ private fun DialogoHistorial(state: UmlState) {
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            TextButton(onClick = { state.restaurar(version) }) { Text("Restaurar") }
+                            TextButton(onClick = { state.restaurar(version) }) { Text("Abrir en pestaña") }
                         }
                         HorizontalDivider()
                     }

@@ -1061,10 +1061,12 @@ falta un motor externo (whisper.cpp, motor de voz del sistema).
 | `app/chat/VoiceBar.kt` | Barra de estado de voz y botón de dictado |
 | `app/chat/ChatScrollbarAdapter.kt` | Scrollbar de altura estable (no salta con respuestas largas) |
 | `app/chat/LoadingPane.kt` | Pantalla de carga completa (fallback + reintentar) |
-| `app/uml/UmlScreen.kt` | Pantalla **Diagramas UML** (debajo de Modo voz): Nuevo (plantillas), Abrir/Guardar, Descargar (`.mmd`, `.md`, `.svg`, `.png`), generar/corregir con IA, editor Mermaid y vista previa navegable (zoom con rueda, arrastre) con errores por línea |
-| `app/uml/UmlState.kt` | Estado de la pantalla: texto y validación, importación/exportación con `JFileChooser`, últimas vista y escena válidas, llamadas a `engine.gateway` con timeout y saneado, avisos, autoguardado del borrador, archivo de versiones, historial y archivos de contexto |
-| `app/uml/UmlTrabajo.kt` | Persistencia del trabajo: `app-home/uml/borrador.mmd` + `borrador.nombre` y `historial/<fecha>-<slug>.mmd` (últimas 12), con helpers puros de nombre, slug, fecha y poda |
-| `app/uml/UmlContexto.kt` | Archivos de contexto para la IA: allowlist de extensiones, límites (8 archivos, 32 KB por archivo, 128 KB total), bloques cercados y recorte UTF-8 seguro |
+| `app/uml/UmlScreen.kt` | Pantalla **Diagramas UML** (debajo de Modo voz): Nuevo (plantillas), Abrir/Guardar/Guardar como, fila de pestañas y atajos (Ctrl+S, Ctrl+Shift+S, Ctrl+W, Ctrl+Tab), Descargar (`.mmd`, `.md`, `.svg`, `.png`), generar/corregir con IA, editor Mermaid y vista previa navegable (zoom con rueda, arrastre) con errores por línea |
+| `app/uml/UmlState.kt` | Estado de la pantalla: pestañas (abrir varios, activar, cerrar con confirmación, Ctrl+Tab), guardar directo / guardar como, importación/exportación con `JFileChooser` (muestra ocultos), llamadas a `engine.gateway` con timeout y saneado, avisos, autoguardado de la sesión, archivo de versiones, historial y contexto (archivos y carpetas) |
+| `app/uml/UmlDocumento.kt` | `DocumentoUml`: una pestaña (texto, resultado, última escena válida, zoom, ruta, origen, cambios) y helpers puros de vecina al cerrar, Ctrl+Tab y formatos reescribibles |
+| `app/uml/UmlSesion.kt` | Sesión de pestañas en `app-home/uml/sesion/` (`sesion.txt` + `<id>.mmd`), parseo tolerante, escritura atómica del índice y migración del `borrador.mmd` de P13 |
+| `app/uml/UmlTrabajo.kt` | Historial de versiones: `historial/<fecha>-<slug>.mmd` (últimas 12), con helpers puros de nombre, slug, fecha y poda |
+| `app/uml/UmlContexto.kt` | Contexto para la IA: allowlist de extensiones, recorrido de carpetas (exclusiones, `.gitignore` simple, profundidad 8), priorización por presupuesto, chips por carpeta, límites (40 archivos, 32 KB por archivo, 128 KB total), bloques cercados y recorte UTF-8 seguro |
 | `app/uml/UmlPreview.kt` | Pintor Compose de la `Escena` (cajas, textos, aristas con puntas UML, marcos, notas, líneas de vida), colores del tema, navegación de la vista previa (zoom con rueda y arrastre con límites) y `renderPng` (2x, paleta clara) con `renderComposeScene` + Skia |
 | `app/chat/ChatUml.kt` | "Abrir en UML": detecta mermaid/plantuml en un bloque, convierte PlantUML si hace falta y navega con el código cargado |
 | `app/screens/AssetsScreen.kt` | **Assets**: placeholder estático ("en preparación"); no toca config ni persiste nada |
@@ -1116,12 +1118,17 @@ El camino es siempre el mismo: **texto → parseo → modelo → layout → `Esc
    `.puml`/`.plantuml` (conversión a Mermaid antes de parsear).
 5. IA: "Generar" arma un prompt con la instrucción y "Corregir" suma el diagrama actual; se
    extrae el primer bloque Mermaid de la respuesta y **sólo** se reemplaza el texto si parsea.
-   "Contexto" adjunta archivos de código o diagramas (límites en `UmlContexto`) como bloques
-   cercados, para que el modelo respete nombres y convenciones existentes.
+   "Contexto" adjunta archivos o carpetas de código y diagramas (recorrido, exclusiones,
+   `.gitignore` y topes en `UmlContexto`) como bloques cercados con ruta relativa, para que el
+   modelo respete nombres y convenciones existentes. La respuesta se aplica a la pestaña que
+   hizo el pedido, aunque el usuario haya cambiado de pestaña mientras tanto.
    Timeout de 120 s y avisos claros si el motor no está listo.
-6. Persistencia: el texto se autoguarda en `app-home/uml/borrador.mmd` (debounce de 700 ms) y se
-   recupera al abrir la pantalla; antes de reemplazarlo se archiva la versión anterior en
-   `app-home/uml/historial/` (últimas 12) y el diálogo **Historial** permite restaurarla.
+6. Pestañas y persistencia (P16): cada archivo abierto es un `DocumentoUml` (texto, escena,
+   zoom, ruta de guardado, origen y si tiene cambios). La sesión (orden, activa y texto de cada
+   pestaña) se autoguarda en `app-home/uml/sesion/` con debounce de 700 ms y se restaura al
+   abrir la pantalla; el `borrador.mmd` de P13 se migra una vez. Cuando la IA reemplaza un
+   diagrama o se cierra una pestaña sin guardar, el texto anterior se archiva en
+   `app-home/uml/historial/` (últimas 12) y **Historial** lo abre en una pestaña nueva.
 
 Las etiquetas de las aristas se ubican sobre el tramo medio; si ese tramo es vertical se corren
 a la derecha para que la flecha no las atraviese. `ZonaEtiquetas` desplaza en vertical las que

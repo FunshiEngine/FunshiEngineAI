@@ -7,9 +7,10 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
 /**
- * Trabajo guardado de la pantalla UML (P13): un borrador con autoguardado y un
- * historial de versiones anteriores, para no perder lo hecho cuando se genera
- * o se abre otro diagrama sin descargar el actual.
+ * Trabajo guardado de la pantalla UML (P13): historial de versiones
+ * anteriores, para no perder lo hecho cuando la IA reemplaza un diagrama o se
+ * cierra una pestaña sin guardar. Las pestañas abiertas viven en
+ * `UmlSesion.kt` (P16).
  */
 
 /** Versiones que se conservan en `historial/`. */
@@ -19,8 +20,6 @@ private val FORMATO_NOMBRE = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")
 private val FORMATO_FECHA = DateTimeFormatter.ofPattern("dd/MM HH:mm")
 
 internal fun umlDir(): Path = rag.config.AppPaths.resolve("uml")
-internal fun borradorMmd(): Path = umlDir().resolve("borrador.mmd")
-internal fun borradorNombre(): Path = umlDir().resolve("borrador.nombre")
 internal fun historialDir(): Path = umlDir().resolve("historial")
 
 /** Una versión archivada: archivo, fecha legible, primer contenido útil y tamaño. */

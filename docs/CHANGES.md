@@ -1,5 +1,42 @@
 # Registro de Cambios - FunshiEngineAI
 
+## v0.27.0 (2026-12-07) — UML: pestañas y carpetas como contexto
+
+### ✨ Nuevas Características
+- **Pestañas de archivos abiertos**: "Abrir" acepta varios archivos y cada uno queda en su
+  pestaña, encima del editor. Un archivo ya abierto sólo se activa. "Nuevo", "Abrir en pestaña"
+  del historial y los diagramas que llegan del chat abren una pestaña nueva en lugar de pisar la
+  activa. Cada pestaña conserva su zoom; un punto marca los cambios sin guardar y el tooltip
+  muestra la ruta.
+- **Guardar directo + Guardar como**: "Guardar" (Ctrl+S) escribe en el archivo de la pestaña;
+  si nunca se guardó, o si vino de PlantUML/Markdown (que no se reescriben), pregunta dónde.
+  "Guardar como" (Ctrl+Shift+S) siempre pregunta y arranca en la carpeta del archivo.
+- **Cerrar pestañas**: × o Ctrl+W; con cambios sin guardar pregunta Guardar / Cerrar sin
+  guardar / Cancelar, y lo descartado queda en el historial. Ctrl+Tab y Ctrl+Shift+Tab cambian
+  de pestaña.
+- **Sesión**: las pestañas, su orden, la activa y el texto sin guardar se restauran al volver a
+  abrir la app (`app-home/uml/sesion/`). El `borrador.mmd` de la versión anterior se migra a la
+  primera pestaña.
+- **Carpetas como contexto**: "Contexto" acepta archivos y carpetas. Una carpeta se recorre
+  entera (8 niveles, sin enlaces), filtra por extensión, salta `build`, `node_modules`, `.git` y
+  similares y respeta los patrones simples de su `.gitignore`. Es un solo chip
+  ("src/ · 14 archivos") y el prompt lleva rutas relativas.
+
+### 🔧 Cambios
+- Topes del contexto: 40 archivos / 32 KB por archivo / 128 KB en total. Si no entra todo se
+  priorizan diagramas y archivos chicos y se avisa cuántos quedaron afuera; con el modelo local
+  (8192 tokens) se avisa cuando el contexto pasa de ~20 KB.
+- Los selectores de archivos de UML muestran carpetas ocultas (`.local`, `.config`).
+- `UmlState` maneja una lista de `DocumentoUml`; la persistencia de pestañas vive en
+  `UmlSesion.kt` (texto plano, escritura atómica del índice).
+
+### 🔎 Verificado
+- En runtime: el borrador anterior se recuperó como pestaña; se abrieron dos `.mmd` de una
+  carpeta oculta en dos pestañas; Ctrl+S escribió en el archivo de origen; el punto de "sin
+  guardar" aparece al editar; una carpeta adjuntó 4 archivos salteando `build/`; la sesión quedó
+  en disco con las 3 pestañas y la activa.
+- 660 tests verdes.
+
 ## v0.26.3 (2026-12-06) — UML: vista previa navegable
 
 ### ✨ Nuevas Características

@@ -13,7 +13,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 import llm.config.ChatMessage
 import llm.config.LlmMode
 import uml.layout.Escena
-import uml.layout.construirEscena
 import uml.mermaid.ResultadoMermaid
 import uml.mermaid.extraerMermaid
 import uml.mermaid.parsear
@@ -23,6 +22,7 @@ import uml.render.SvgExporter
 import java.io.File
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
+import java.nio.file.Path
 import java.time.LocalDateTime
 import javax.swing.JFileChooser
 import javax.swing.filechooser.FileNameExtensionFilter
@@ -45,25 +45,27 @@ enum class FormatoUml(val etiqueta: String, val extension: String) {
  */
 class UmlState(private val vm: ChatViewModel) {
 
-    var codigo by mutableStateOf(PLANTILLAS.getValue(UmlKind.CLASES))
+    /** Pestañas abiertas (P16), en orden, y la activa. Siempre hay al menos una. */
+    var documentos by mutableStateOf(listOf(plantilla(UmlKind.CLASES, "diagrama.mmd")))
         private set
-    var nombreArchivo by mutableStateOf("diagrama.mmd")
+    var activaId by mutableStateOf(documentos.first().id)
         private set
-    var resultado by mutableStateOf(parsear(codigo))
-        private set
-    var escena by mutableStateOf(construirEscena(resultado.diagrama!!))
-        private set
-    var zoom by mutableStateOf(1f)
-        private set
-    var ajustar by mutableStateOf(true)
-        private set
+    val activo: DocumentoUml get() = documentos.firstOrNull { it.id == activaId } ?: documentos.first()
+
+    // Atajos al documento activo: la pantalla y la vista previa leen estos.
+    val codigo: String get() = activo.codigo
+    val nombreArchivo: String get() = activo.nombre
+    val resultado: ResultadoMermaid get() = activo.resultado
+    val escena: Escena get() = activo.escena
+    val zoom: Float get() = activo.zoom
+    val ajustar: Boolean get() = activo.ajustar
+    val editado: Boolean get() = activo.editado
+
     var generando by mutableStateOf(false)
         private set
     var aviso by mutableStateOf("")
         private set
     var instruccion by mutableStateOf("")
-    var editado by mutableStateOf(false)
-        private set
 
     /** Archivos de contexto de la IA (en memoria: pueden ser privados). */
     var adjuntos by mutableStateOf(listOf<ArchivoContexto>())
@@ -75,102 +77,232 @@ class UmlState(private val vm: ChatViewModel) {
     var historialAbierto by mutableStateOf(false)
         private set
 
+    /** Pestaña con cambios sin guardar que se pidió cerrar (abre la confirmación). */
+    var cerrando by mutableStateOf<DocumentoUml?>(null)
+        private set
+
     private var autoguardadoJob: Job? = null
     private var iniciado = false
 
-    /** Carga el borrador anterior (si lo hay) y el pedido que venga del chat. */
+    /** Restaura las pestañas de la sesión anterior y el pedido que venga del chat. */
     fun iniciar() {
         if (iniciado) return
         iniciado = true
         vm.scope.launch {
-            val borrador = withContext(Dispatchers.IO) {
-                runCatching { Files.readString(borradorMmd(), StandardCharsets.UTF_8) }.getOrNull()
+            val previa = withContext(Dispatchers.IO) {
+                runCatching {
+                    cargarSesion(sesionDir()) ?: migrarBorrador(umlDir(), sesionDir(), DocumentoUml::nuevoId)
+                }.getOrNull()
             }
-            if (!borrador.isNullOrBlank() && parsear(borrador).diagrama != null) {
-                val nombre = withContext(Dispatchers.IO) {
-                    runCatching { Files.readString(borradorNombre(), StandardCharsets.UTF_8) }.getOrNull()
-                }?.trim()?.takeIf { it.isNotEmpty() }
-                codigo = borrador.trim()
-                nombreArchivo = nombre ?: "diagrama.mmd"
-                editado = false
-                reparsear()
-                aviso = "Recuperé el último borrador."
+            if (previa != null && previa.first.pestanias.isNotEmpty()) {
+                val (sesion, textos) = previa
+                documentos = sesion.pestanias.map { p ->
+                    DocumentoUml(
+                        id = p.id,
+                        codigo = textos[p.id].orEmpty(),
+                        nombre = p.nombre,
+                        ruta = p.ruta?.let { runCatching { Path.of(it) }.getOrNull() },
+                        origen = p.origen?.let { runCatching { Path.of(it) }.getOrNull() },
+                        editado = p.editado,
+                    )
+                }
+                activaId = sesion.activa ?: documentos.first().id
+                aviso = if (documentos.size == 1) {
+                    "Recuperé el último diagrama."
+                } else {
+                    "Recuperé ${documentos.size} pestañas."
+                }
             }
             cargarDesdeChat()
         }
     }
 
-    /** Pedido del chat pendiente de cargar (se consume una sola vez). */
+    /** Pedido del chat pendiente de cargar (se consume una sola vez): va a una pestaña nueva. */
     fun cargarDesdeChat() {
         val solicitud = vm.umlSolicitud ?: return
         vm.umlSolicitud = null
-        aplicar(solicitud, "diagrama-chat.mmd")
+        abrirPestania(DocumentoUml(DocumentoUml.nuevoId(), solicitud, "diagrama-chat.mmd", editado = true))
         aviso = "Diagrama recibido del chat."
     }
 
     fun cambiarTexto(texto: String) {
-        codigo = texto
-        editado = true
-        reparsear()
+        val doc = activo
+        doc.cambiarCodigo(texto)
+        doc.editado = true
         programarAutoguardado()
     }
 
+    // -----------------------------------------------------------------------
+    // Pestañas
+    // -----------------------------------------------------------------------
+
     fun nuevo(kind: UmlKind) {
-        aplicar(PLANTILLAS.getValue(kind), "diagrama-${kind.name.lowercase()}.mmd")
+        abrirPestania(plantilla(kind, "diagrama-${kind.name.lowercase()}.mmd"))
         aviso = ""
     }
 
+    fun activar(id: String) {
+        if (documentos.none { it.id == id }) return
+        activaId = id
+        programarAutoguardado()
+    }
+
+    /** Ctrl+Tab (+1) y Ctrl+Shift+Tab (-1). */
+    fun pestaniaSiguiente(paso: Int) {
+        pestaniaVecina(documentos.map { it.id }, activaId, paso)?.let(::activar)
+    }
+
+    /** Cierra la pestaña; si tiene cambios sin guardar, primero pregunta. */
+    fun pedirCerrar(id: String) {
+        val doc = documentos.firstOrNull { it.id == id } ?: return
+        if (doc.editado && doc.codigo.isNotBlank()) cerrando = doc else cerrar(doc)
+    }
+
+    fun cancelarCerrar() {
+        cerrando = null
+    }
+
+    /** Cierra sin guardar; el texto queda en el historial por si acaso. */
+    fun descartarYCerrar() {
+        val doc = cerrando ?: return
+        cerrando = null
+        val texto = doc.codigo
+        if (texto.isNotBlank()) vm.scope.launch(Dispatchers.IO) { runCatching { archivarVersion(texto) } }
+        cerrar(doc)
+        aviso = "Cerré ${doc.nombre}; el texto quedó en el historial."
+    }
+
+    fun guardarYCerrar() {
+        val doc = cerrando ?: return
+        cerrando = null
+        vm.scope.launch { if (guardarDocumento(doc, preguntar = false)) cerrar(doc) }
+    }
+
+    private fun cerrar(doc: DocumentoUml) {
+        val siguiente = vecinaTrasCerrar(documentos.map { it.id }, doc.id, activaId)
+        if (siguiente == null) {
+            val vacio = plantilla(UmlKind.CLASES, "diagrama.mmd")
+            documentos = listOf(vacio)
+            activaId = vacio.id
+        } else {
+            documentos = documentos.filterNot { it.id == doc.id }
+            activaId = siguiente
+        }
+        programarAutoguardado()
+    }
+
+    private fun abrirPestania(doc: DocumentoUml) {
+        documentos = documentos + doc
+        activaId = doc.id
+        programarAutoguardado()
+    }
+
+    // -----------------------------------------------------------------------
+    // Archivos
+    // -----------------------------------------------------------------------
+
+    /** Abre uno o varios diagramas, cada uno en su pestaña; uno ya abierto sólo se activa. */
     fun abrir() {
-        val archivo = elegirParaAbrir() ?: return
+        val archivos = elegirParaAbrir() ?: return
         vm.scope.launch {
-            val contenido = withContext(Dispatchers.IO) {
-                runCatching { Files.readString(archivo.toPath(), StandardCharsets.UTF_8) }.getOrNull()
-            }
-            if (contenido == null) {
-                aviso = "No pude leer ${archivo.name}."
-                return@launch
-            }
-            val extension = archivo.extension.lowercase()
-            val mermaid = when (extension) {
-                "puml", "plantuml", "pu" -> convertirPlantUml(contenido).getOrElse { fallo ->
-                    aviso = fallo.message ?: "No pude convertir el PlantUML."
-                    return@launch
+            val abiertos = mutableListOf<String>()
+            val fallos = mutableListOf<String>()
+            var ultimo: String? = null
+            for (archivo in archivos) {
+                val ruta = archivo.toPath().toAbsolutePath().normalize()
+                val yaAbierto = documentos.firstOrNull { it.origen == ruta || it.ruta == ruta }
+                if (yaAbierto != null) {
+                    ultimo = yaAbierto.id
+                    abiertos += archivo.name
+                    continue
                 }
-                "md", "markdown" -> extraerMermaid(contenido)
-                else -> contenido
+                val contenido = withContext(Dispatchers.IO) {
+                    runCatching { Files.readString(ruta, StandardCharsets.UTF_8) }.getOrNull()
+                }
+                if (contenido == null) {
+                    fallos += "${archivo.name} (no se pudo leer)"
+                    continue
+                }
+                val mermaid = when (archivo.extension.lowercase()) {
+                    "puml", "plantuml", "pu" -> convertirPlantUml(contenido).getOrElse { fallo ->
+                        fallos += "${archivo.name} (${fallo.message ?: "PlantUML no convertible"})"
+                        continue
+                    }
+                    "md", "markdown" -> extraerMermaid(contenido)
+                    else -> contenido
+                }
+                if (mermaid == null) {
+                    fallos += "${archivo.name} (sin diagrama Mermaid)"
+                    continue
+                }
+                // PlantUML y Markdown no se reescriben: "Guardar" pregunta dónde dejar el .mmd.
+                val directo = reescribible(ruta)
+                val doc = DocumentoUml(
+                    id = DocumentoUml.nuevoId(),
+                    codigo = mermaid,
+                    nombre = if (directo) archivo.name else archivo.nameWithoutExtension + ".mmd",
+                    ruta = if (directo) ruta else null,
+                    origen = ruta,
+                )
+                documentos = documentos + doc
+                ultimo = doc.id
+                abiertos += archivo.name
             }
-            if (mermaid == null) {
-                aviso = "${archivo.name} no tiene un diagrama Mermaid reconocible."
-                return@launch
+            ultimo?.let { activaId = it }
+            programarAutoguardado()
+            aviso = buildString {
+                if (abiertos.isNotEmpty()) append("Abierto: ${abiertos.joinToString(", ")}.")
+                if (fallos.isNotEmpty()) {
+                    if (isNotEmpty()) append(" ")
+                    append("No pude abrir: ${fallos.joinToString(", ")}.")
+                }
             }
-            aplicar(mermaid, archivo.name)
-            aviso = "Abierto: ${archivo.name}"
         }
     }
 
+    /** Escribe en el archivo de la pestaña; si no tiene uno, pregunta dónde. */
     fun guardar() {
-        val destino = elegirParaGuardar("Guardar diagrama Mermaid", nombreArchivo, "mmd") ?: return
-        vm.scope.launch {
-            val ok = withContext(Dispatchers.IO) {
-                runCatching {
-                    destino.parentFile?.mkdirs()
-                    Files.writeString(destino.toPath(), codigo, StandardCharsets.UTF_8)
-                }.isSuccess
-            }
-            if (ok) {
-                nombreArchivo = destino.name
-                editado = false
-                programarAutoguardado()
-                aviso = "Guardado en ${destino.absolutePath}"
-            } else {
-                aviso = "No pude guardar en ${destino.absolutePath}."
-            }
+        val doc = activo
+        vm.scope.launch { guardarDocumento(doc, preguntar = false) }
+    }
+
+    fun guardarComo() {
+        val doc = activo
+        vm.scope.launch { guardarDocumento(doc, preguntar = true) }
+    }
+
+    private suspend fun guardarDocumento(doc: DocumentoUml, preguntar: Boolean): Boolean {
+        val destino = doc.ruta?.takeIf { !preguntar }?.toFile()
+            ?: elegirParaGuardar("Guardar diagrama Mermaid", doc.nombre, "mmd", doc.carpeta)
+            ?: return false
+        val texto = doc.codigo
+        val ok = withContext(Dispatchers.IO) {
+            runCatching {
+                destino.parentFile?.mkdirs()
+                Files.writeString(destino.toPath(), texto, StandardCharsets.UTF_8)
+            }.isSuccess
         }
+        if (ok) {
+            val ruta = destino.toPath().toAbsolutePath().normalize()
+            doc.ruta = ruta
+            doc.origen = ruta
+            doc.nombre = destino.name
+            if (doc.codigo == texto) doc.editado = false
+            programarAutoguardado()
+            aviso = "Guardado en ${destino.absolutePath}"
+        } else {
+            aviso = "No pude guardar en ${destino.absolutePath}."
+        }
+        return ok
     }
 
     fun descargar(formato: FormatoUml) {
-        val sugerido = nombreArchivo.substringBeforeLast('.') + "." + formato.extension
-        val destino = elegirParaGuardar("Descargar ${formato.etiqueta}", sugerido, formato.extension) ?: return
+        val doc = activo
+        val codigo = doc.codigo
+        val escena = doc.escena
+        val sugerido = doc.nombre.substringBeforeLast('.') + "." + formato.extension
+        val destino = elegirParaGuardar("Descargar ${formato.etiqueta}", sugerido, formato.extension, doc.carpeta)
+            ?: return
         vm.scope.launch {
             val contenido: ByteArray? = when (formato) {
                 FormatoUml.MERMAID -> codigo.toByteArray(StandardCharsets.UTF_8)
@@ -344,29 +476,24 @@ class UmlState(private val vm: ChatViewModel) {
                 return@launch
             }
             historialAbierto = false
-            aplicar(texto, "restaurado-${version.archivo.fileName}")
+            abrirPestania(DocumentoUml(DocumentoUml.nuevoId(), texto, "restaurado-${version.archivo.fileName}"))
             aviso = "Restaurada la versión de ${version.fecha}."
         }
     }
 
-    fun acercar() {
-        ajustar = false
-        zoom = (zoom * 1.2f).coerceIn(0.2f, 4f)
-    }
+    fun acercar() = fijarZoom(activo.zoom * 1.2f)
 
-    fun alejar() {
-        ajustar = false
-        zoom = (zoom / 1.2f).coerceIn(0.2f, 4f)
-    }
+    fun alejar() = fijarZoom(activo.zoom / 1.2f)
 
-    /** Zoom absoluto pedido desde la vista previa (rueda del mouse). */
+    /** Zoom absoluto pedido desde la vista previa (rueda del mouse). Cada pestaña guarda el suyo. */
     fun fijarZoom(nuevo: Float) {
-        ajustar = false
-        zoom = nuevo.coerceIn(0.2f, 4f)
+        val doc = activo
+        doc.ajustar = false
+        doc.zoom = nuevo.coerceIn(0.2f, 4f)
     }
 
     fun ajustarVista() {
-        ajustar = true
+        activo.ajustar = true
     }
 
     fun limpiarAviso() {
@@ -375,17 +502,16 @@ class UmlState(private val vm: ChatViewModel) {
 
     // -----------------------------------------------------------------------
 
-    private fun aplicar(texto: String, nombre: String, archivar: Boolean = true) {
-        if (archivar && codigo.isNotBlank() && codigo.trim() != texto.trim()) {
-            val previo = codigo
+    /** Reemplaza el texto de [doc] (IA), archivando el anterior en el historial. */
+    private fun aplicar(doc: DocumentoUml, texto: String) {
+        val previo = doc.codigo
+        if (previo.isNotBlank() && previo.trim() != texto.trim()) {
             vm.scope.launch(Dispatchers.IO) { runCatching { archivarVersion(previo) } }
         }
-        codigo = texto.trim()
-        nombreArchivo = nombre
-        editado = false
-        zoom = 1f
-        ajustar = true
-        reparsear()
+        doc.cambiarCodigo(texto.trim())
+        doc.editado = true
+        doc.zoom = 1f
+        doc.ajustar = true
         programarAutoguardado()
     }
 
@@ -405,29 +531,23 @@ class UmlState(private val vm: ChatViewModel) {
         podarHistorial(dir)
     }
 
-    /** Autoguardado con debounce: escribir en cada tecla saturaría el disco. */
+    /**
+     * Autoguardado de la sesión con debounce: escribir en cada tecla saturaría
+     * el disco. La foto se toma en el hilo de la UI y se escribe en IO.
+     */
     private fun programarAutoguardado() {
         autoguardadoJob?.cancel()
         autoguardadoJob = vm.scope.launch {
             delay(700)
-            withContext(Dispatchers.IO) {
-                runCatching {
-                    Files.createDirectories(umlDir())
-                    Files.writeString(borradorMmd(), codigo, StandardCharsets.UTF_8)
-                    Files.writeString(borradorNombre(), nombreArchivo, StandardCharsets.UTF_8)
-                }
-            }
+            val docs = documentos
+            val sesion = SesionUml(docs.map { it.guardada() }, activaId)
+            val textos = docs.associate { it.id to it.codigo }
+            withContext(Dispatchers.IO) { runCatching { guardarSesion(sesionDir(), sesion, textos) } }
         }
     }
 
     private fun bloqueContexto(): String =
         if (adjuntos.isEmpty()) "" else armarContexto(adjuntos) + "\n\n"
-
-    private fun reparsear() {
-        val nuevo = parsear(codigo)
-        resultado = nuevo
-        nuevo.diagrama?.let { escena = construirEscena(it) }
-    }
 
     private fun pedirAI(sistema: String, cuerpo: String, exito: String) {
         if (generando) return
@@ -438,6 +558,7 @@ class UmlState(private val vm: ChatViewModel) {
         }
         generando = true
         aviso = "Consultando al modelo…"
+        val doc = activo
         vm.scope.launch {
             val respuesta = withTimeoutOrNull(TIEMPO_AI_MS) {
                 runCatching {
@@ -466,7 +587,11 @@ class UmlState(private val vm: ChatViewModel) {
                 aviso = "La propuesta de la IA no se pudo interpretar. El diagrama actual no se tocó."
                 return@launch
             }
-            aplicar(mermaid, nombreArchivo)
+            if (documentos.none { it.id == doc.id }) {
+                aviso = "La pestaña se cerró antes de que respondiera la IA."
+                return@launch
+            }
+            aplicar(doc, mermaid)
             aviso = if (chequeo.avisos.isEmpty()) exito else "$exito (${chequeo.avisos.size} aviso(s))"
         }
     }
@@ -477,14 +602,16 @@ class UmlState(private val vm: ChatViewModel) {
      */
     private fun nuevoChooser(): JFileChooser = JFileChooser().apply { isFileHidingEnabled = false }
 
-    private fun elegirParaAbrir(): File? {
+    private fun elegirParaAbrir(): List<File>? {
         val chooser = nuevoChooser()
-        chooser.dialogTitle = "Abrir diagrama"
+        chooser.dialogTitle = "Abrir diagramas"
+        chooser.isMultiSelectionEnabled = true
         chooser.fileFilter = FileNameExtensionFilter(
             "Diagramas (Mermaid, PlantUML, Markdown)",
             "mmd", "mermaid", "md", "markdown", "puml", "plantuml", "pu", "txt",
         )
-        return if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) chooser.selectedFile else null
+        if (chooser.showOpenDialog(null) != JFileChooser.APPROVE_OPTION) return null
+        return chooser.selectedFiles?.toList()?.takeIf { it.isNotEmpty() }
     }
 
     private fun elegirContexto(): List<File>? {
@@ -500,10 +627,10 @@ class UmlState(private val vm: ChatViewModel) {
         return chooser.selectedFiles?.toList()?.takeIf { it.isNotEmpty() }
     }
 
-    private fun elegirParaGuardar(titulo: String, nombre: String, extension: String): File? {
+    private fun elegirParaGuardar(titulo: String, nombre: String, extension: String, carpeta: Path?): File? {
         val chooser = nuevoChooser()
         chooser.dialogTitle = titulo
-        chooser.selectedFile = File(nombre)
+        chooser.selectedFile = carpeta?.resolve(nombre)?.toFile() ?: File(nombre)
         chooser.fileFilter = FileNameExtensionFilter("Archivo *.$extension", extension)
         if (chooser.showSaveDialog(null) != JFileChooser.APPROVE_OPTION) return null
         val elegido = chooser.selectedFile
@@ -516,6 +643,9 @@ class UmlState(private val vm: ChatViewModel) {
 
     companion object {
         private const val TIEMPO_AI_MS = 120_000L
+
+        internal fun plantilla(kind: UmlKind, nombre: String) =
+            DocumentoUml(DocumentoUml.nuevoId(), PLANTILLAS.getValue(kind), nombre)
 
         private const val INSTRUCCION_SISTEMA =
             "Sos un experto en UML y Mermaid. Respondés SIEMPRE con un único bloque " +
