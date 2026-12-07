@@ -243,7 +243,12 @@ El camino es siempre **texto → parseo → modelo → layout → `Escena` → s
    `graph`/`flowchart`) y tolera líneas desconocidas como avisos. Si no reconoce nada,
    devuelve el error con su línea.
 2. `construirEscena()` ubica las cajas por capas y resuelve las aristas. Las aristas que
-   saltean capas bordean por canales y las etiquetas no se pisan.
+   saltean capas bordean por canales y las etiquetas no se pisan. En los diagramas de
+   clases todas las relaciones arman las capas (el padre, la interfaz o el todo arriba;
+   en uso y asociación, arriba quien usa). Cada capa se ordena por baricentro y cada caja
+   se corre bajo sus vecinas, para que las flechas bajen casi rectas. Entre dos capas,
+   cada caja de arriba tiene su propio carril horizontal, y las flechas que llegan a una
+   misma caja entran por puntos distintos de su borde.
 3. La vista previa pinta la `Escena` con los colores del tema. Si el texto tiene errores,
    se sigue viendo la última escena válida.
 4. `SvgExporter` serializa la misma escena. El PNG la pinta a 2x con `renderComposeScene`

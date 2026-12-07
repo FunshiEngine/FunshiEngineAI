@@ -180,13 +180,12 @@ private fun escenaClases(d: ClassDiagram): Escena {
         c.id to Pair(ancho, alto)
     }
     val ids = d.clases.map { it.id }
-    val nivel = niveles(
-        ids = ids,
-        padres = d.relaciones
-            .filter { it.tipo == RelacionTipo.HERENCIA || it.tipo == RelacionTipo.IMPLEMENTACION }
-            .map { it.destino to it.origen },
-    )
-    val rects = ubicar(d.clases.map { it.id }, tamanos, nivel)
+    // Todas las relaciones arman las capas, no sólo la herencia: si no, un
+    // diagrama de dependencias queda en una sola fila y sus flechas corren
+    // por los costados atravesando las cajas del medio.
+    val verticales = d.relaciones.map(::verticalDe)
+    val nivel = niveles(ids = ids, padres = verticales)
+    val rects = ubicarAlineado(ordenarCapas(ids, nivel, verticales), tamanos, nivel, verticales)
     val elementos = mutableListOf<ElementoEscena>()
 
     for (c in d.clases) {
@@ -209,13 +208,106 @@ private fun escenaClases(d: ClassDiagram): Escena {
         )
     }
 
+    val minX = rects.values.minOfOrNull { it.x } ?: MARGEN
+    val maxX = rects.values.maxOfOrNull { it.derecha } ?: MARGEN
+    val centro = (minX + maxX) / 2f
+    val filaTop = rects.entries.groupBy { nivel[it.key] ?: 0 }
+        .mapValues { (_, cs) -> cs.minOf { it.value.y } }
+    val filaFondo = rects.entries.groupBy { nivel[it.key] ?: 0 }
+        .mapValues { (_, cs) -> cs.maxOf { it.value.abajo } }
+    fun salto(rel: UmlRelation): Int {
+        val (arriba, abajo) = verticalDe(rel)
+        return (nivel[abajo] ?: 0) - (nivel[arriba] ?: 0)
+    }
+    val largas = d.relaciones.count { it.origen != it.destino && salto(it) > 1 }
+    val baseLarga = maxX + 10f
+    val baseDer = baseLarga + largas * 12f + 18f
+    val baseIzq = minX - 30f
+    val paso = pasoCarril(d.relaciones.filter { it.origen != it.destino && salto(it) < 1 }.map { it.etiqueta })
+    var carrilDer = 0
+    var carrilIzq = 0
+    var carrilLargo = 0
+
+    // Entre dos capas contiguas, cada caja de arriba baja por su propio
+    // carril horizontal, así las flechas de padres distintos no comparten
+    // tramo; y las que llegan a una misma caja de abajo entran por puntos
+    // distintos de su borde, ordenados para no cruzarse.
+    val contiguas = d.relaciones.filter { it.origen != it.destino && salto(it) == 1 }
+    val carrilDe = mutableMapOf<String, Float>()
+    for ((k, rels) in contiguas.groupBy { nivel[verticalDe(it).first] ?: 0 }) {
+        val superiores = rels.map { verticalDe(it).first }.distinct().sortedBy { rects.getValue(it).cx }
+        val techo = filaFondo[k] ?: continue
+        val piso = filaTop[k + 1] ?: continue
+        superiores.forEachIndexed { i, id ->
+            carrilDe[id] = techo + (piso - techo) * (i + 1) / (superiores.size + 1)
+        }
+    }
+    val entradaDe = mutableMapOf<UmlRelation, Float>()
+    for ((inferior, rels) in contiguas.groupBy { verticalDe(it).second }) {
+        val r = rects.getValue(inferior)
+        val porSuperior = rels.groupBy { verticalDe(it).first }.keys.sortedBy { rects.getValue(it).cx }
+        porSuperior.forEachIndexed { i, sup ->
+            val x = if (porSuperior.size == 1) r.cx else r.x + r.ancho * (0.2f + 0.6f * i / (porSuperior.size - 1))
+            rels.filter { verticalDe(it).first == sup }.forEach { entradaDe[it] = x }
+        }
+    }
+
     val zonas = ZonaEtiquetas()
     for (rel in d.relaciones) {
         val a = rects[rel.origen] ?: continue
         val b = rects[rel.destino] ?: continue
-        val (puntos, punta, tenue) = ruta(a, b, rel)
-        val (mx, my) = puntoEtiqueta(puntos, rel.etiqueta)
-        val (ex, ey) = rel.etiqueta?.takeIf { it.isNotBlank() }?.let { zonas.ubicar(mx, my, it) } ?: (mx to my)
+        val (arribaId, abajoId) = verticalDe(rel)
+        val arriba = rects.getValue(arribaId)
+        val abajo = rects.getValue(abajoId)
+        val (punta, tenue) = puntaDe(rel)
+        val etiqueta = rel.etiqueta?.takeIf { it.isNotBlank() }
+        // Las rutas largas y de vuelta se arman de arriba hacia abajo; si la
+        // relación apunta hacia arriba se invierten para que la punta quede
+        // en el destino.
+        fun orientar(puntos: List<Punto>) = if (rel.origen == arribaId) puntos else puntos.reversed()
+        val salto = salto(rel)
+        val (puntos, ex, ey) = when {
+            rel.origen == rel.destino -> {
+                val puntos = rutaRect(a, b, punta, tenue).first
+                val (mx, my) = puntoEtiqueta(puntos, etiqueta)
+                val (ex, ey) = etiqueta?.let { zonas.ubicar(mx, my, it) } ?: (mx to my)
+                Triple(puntos, ex, ey)
+            }
+            salto == 1 -> {
+                val medio = carrilDe[arribaId] ?: ((arriba.abajo + abajo.y) / 2f)
+                val xAbajo = entradaDe[rel] ?: abajo.cx
+                val puntos = orientar(
+                    listOf(Punto(arriba.cx, arriba.abajo), Punto(arriba.cx, medio), Punto(xAbajo, medio), Punto(xAbajo, abajo.y)),
+                )
+                val (mx, my) = puntoEtiqueta(puntos, etiqueta)
+                val (ex, ey) = etiqueta?.let { zonas.ubicar(mx, my, it) } ?: (mx to my)
+                Triple(puntos, ex, ey)
+            }
+            salto > 1 -> {
+                // Salta capas: por un canal a la derecha de todas las cajas.
+                val canal = baseLarga + carrilLargo * 12f
+                carrilLargo++
+                val entrada = (filaTop[nivel[abajoId] ?: 0] ?: abajo.y) - 8f
+                val puntos = orientar(rutaLarga(arriba, abajo, canal, entrada))
+                val (ex, ey) = etiqueta?.let { zonas.ubicar(canal + 8f + anchoTexto(it) / 2f, arriba.abajo + 38f, it) }
+                    ?: (canal to arriba.abajo)
+                Triple(puntos, ex, ey)
+            }
+            else -> {
+                // Cierra un ciclo: vuelve por un canal propio a un costado.
+                val aDerecha = if (kotlin.math.abs(abajo.cx - centro) < 1f) carrilDer <= carrilIzq else abajo.cx > centro
+                val canal = if (aDerecha) baseDer + carrilDer * paso else baseIzq - carrilIzq * paso
+                if (aDerecha) carrilDer++ else carrilIzq++
+                val salida = (filaFondo[nivel[arribaId] ?: 0] ?: arriba.abajo) + 10f
+                val entrada = (filaTop[nivel[abajoId] ?: 0] ?: abajo.y) - 8f
+                val puntos = orientar(rutaRetorno(arriba, abajo, canal, !aDerecha, salida, entrada))
+                val (ex, ey) = etiqueta?.let {
+                    val x = if (aDerecha) canal + 8f + anchoTexto(it) / 2f else canal - 8f - anchoTexto(it) / 2f
+                    zonas.ubicar(x, (arriba.cy + abajo.cy) / 2f, it)
+                } ?: (canal to arriba.cy)
+                Triple(puntos, ex, ey)
+            }
+        }
         elementos += Linea(
             puntos = puntos,
             punteada = tenue,
@@ -224,8 +316,16 @@ private fun escenaClases(d: ClassDiagram): Escena {
             etiquetaX = ex,
             etiquetaY = ey,
         )
-        rel.multOrigen?.let { elementos += Texto(puntos.first().x + 8f, puntos.first().y + 12f, it, 11f) }
-        rel.multDestino?.let { elementos += Texto(puntos.last().x + 8f, puntos.last().y - 8f, it, 11f) }
+        // La multiplicidad va del lado de la línea, no dentro de la caja: si
+        // la línea sale hacia arriba, el texto queda arriba del borde.
+        rel.multOrigen?.let {
+            val sube = puntos[1].y < puntos.first().y
+            elementos += Texto(puntos.first().x + 8f, puntos.first().y + if (sube) -6f else 12f, it, 11f)
+        }
+        rel.multDestino?.let {
+            val llegaBajando = puntos[puntos.size - 2].y < puntos.last().y
+            elementos += Texto(puntos.last().x + 8f, puntos.last().y + if (llegaBajando) -8f else 14f, it, 11f)
+        }
     }
     val (ancho, alto) = limites(elementos)
     return Escena(ancho, alto, elementos)
@@ -527,6 +627,53 @@ private fun niveles(ids: List<String>, padres: List<Pair<String, String>>): Map<
     return ids.associateWith { capa(it) }
 }
 
+/**
+ * Como [ubicar], pero cada caja se corre hacia la media de sus vecinas de la
+ * capa de arriba (las raíces, hacia sus hijas): las flechas bajan casi rectas
+ * en vez de cruzar la fila. Se respeta el orden de cada capa y el hueco mínimo.
+ */
+private fun ubicarAlineado(
+    ids: List<String>,
+    tamanos: Map<String, Pair<Float, Float>>,
+    niveles: Map<String, Int>,
+    aristas: List<Pair<String, String>>,
+): Map<String, Rect> {
+    val base = ubicar(ids, tamanos, niveles).toMutableMap()
+    if (base.isEmpty()) return base
+    val capas = ids.groupBy { niveles[it] ?: 0 }.toSortedMap().values.toList()
+    val arribaDe = mutableMapOf<String, MutableSet<String>>()
+    val abajoDe = mutableMapOf<String, MutableSet<String>>()
+    for ((x, y) in aristas) {
+        if (x == y) continue
+        val nx = niveles[x] ?: 0
+        val ny = niveles[y] ?: 0
+        if (ny == nx + 1) { arribaDe.getOrPut(y) { mutableSetOf() } += x; abajoDe.getOrPut(x) { mutableSetOf() } += y }
+        if (nx == ny + 1) { arribaDe.getOrPut(x) { mutableSetOf() } += y; abajoDe.getOrPut(y) { mutableSetOf() } += x }
+    }
+    fun acomodar(capa: List<String>, deseado: (String) -> Float?) {
+        val rects = capa.map { base.getValue(it) }
+        val quiere = capa.mapIndexed { i, id -> deseado(id)?.let { it - rects[i].ancho / 2f } ?: rects[i].x }
+        // De izquierda a derecha sin pisarse, y después se corre toda la fila
+        // para que el desvío promedio respecto de lo deseado quede en cero.
+        val xs = FloatArray(capa.size)
+        for (i in capa.indices) {
+            xs[i] = if (i == 0) quiere[i] else max(quiere[i], xs[i - 1] + rects[i - 1].ancho + HUECO_X)
+        }
+        val corrimiento = capa.indices.map { quiere[it] - xs[it] }.average().toFloat()
+        for (i in capa.indices) base[capa[i]] = rects[i].copy(x = xs[i] + corrimiento)
+    }
+    for (capa in capas.drop(1)) {
+        acomodar(capa) { id -> arribaDe[id]?.map { base.getValue(it).cx }?.average()?.toFloat() }
+    }
+    for (capa in capas.dropLast(1).reversed()) {
+        acomodar(capa) { id ->
+            if (arribaDe[id].isNullOrEmpty()) abajoDe[id]?.map { base.getValue(it).cx }?.average()?.toFloat() else null
+        }
+    }
+    val izquierda = base.values.minOf { it.x }
+    return base.mapValues { (_, r) -> r.copy(x = r.x - izquierda + MARGEN) }
+}
+
 private fun ubicar(
     ids: List<String>,
     tamanos: Map<String, Pair<Float, Float>>,
@@ -571,9 +718,53 @@ private fun puntaDe(rel: UmlRelation): Pair<Punta, Boolean> = when (rel.tipo) {
     RelacionTipo.ENLACE -> Punta.NINGUNA to false
 }
 
-private fun ruta(a: Rect, b: Rect, rel: UmlRelation): Triple<List<Punto>, Punta, Boolean> {
-    val (punta, tenue) = puntaDe(rel)
-    return rutaRect(a, b, punta, tenue)
+/**
+ * La relación vista de arriba hacia abajo: el padre, la interfaz o el todo
+ * van arriba; en uso, asociación y enlace, arriba va quien usa.
+ */
+private fun verticalDe(rel: UmlRelation): Pair<String, String> = when (rel.tipo) {
+    RelacionTipo.HERENCIA, RelacionTipo.IMPLEMENTACION,
+    RelacionTipo.COMPOSICION, RelacionTipo.AGREGACION -> rel.destino to rel.origen
+    RelacionTipo.ASOCIACION, RelacionTipo.DEPENDENCIA, RelacionTipo.ENLACE -> rel.origen to rel.destino
+}
+
+/**
+ * Orden dentro de cada capa por baricentro: cada caja se acerca a la media de
+ * sus vecinas de la capa contigua, con pasadas hacia abajo y hacia arriba.
+ * Reduce los cruces entre flechas; a igual posición manda el orden del texto.
+ */
+internal fun ordenarCapas(
+    ids: List<String>,
+    nivel: Map<String, Int>,
+    aristas: List<Pair<String, String>>,
+): List<String> {
+    val capas = ids.groupBy { nivel[it] ?: 0 }.toSortedMap().values.map { it.toMutableList() }
+    if (capas.size < 2) return ids
+    val vecinos = mutableMapOf<String, MutableSet<String>>()
+    for ((x, y) in aristas) {
+        if (x == y) continue
+        vecinos.getOrPut(x) { mutableSetOf() } += y
+        vecinos.getOrPut(y) { mutableSetOf() } += x
+    }
+    fun reordenar(capa: MutableList<String>, referencia: List<String>) {
+        val posicion = referencia.withIndex().associate { (i, id) -> id to i.toFloat() }
+        val actual = capa.withIndex().associate { (i, id) -> id to i.toFloat() }
+        val clave = capa.associateWith { id ->
+            val ps = vecinos[id].orEmpty().mapNotNull { posicion[it] }
+            if (ps.isEmpty()) null else ps.average().toFloat()
+        }
+        // Sin vecinas en la capa de referencia, la caja conserva su lugar
+        // relativo (se interpola su clave con la posición actual escalada).
+        val escala = if (capa.size > 1) (referencia.size - 1).coerceAtLeast(1).toFloat() / (capa.size - 1) else 1f
+        val ordenada = capa.sortedWith(compareBy({ clave[it] ?: (actual.getValue(it) * escala) }, { ids.indexOf(it) }))
+        capa.clear()
+        capa.addAll(ordenada)
+    }
+    repeat(4) {
+        for (i in 1 until capas.size) reordenar(capas[i], capas[i - 1])
+        for (i in capas.size - 2 downTo 0) reordenar(capas[i], capas[i + 1])
+    }
+    return capas.flatten()
 }
 
 private fun rutaRect(a: Rect, b: Rect, punta: Punta, tenue: Boolean): Triple<List<Punto>, Punta, Boolean> {

@@ -1,6 +1,8 @@
 package uml
 
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -11,6 +13,7 @@ import uml.layout.Escena
 import uml.layout.FormaCaja
 import uml.layout.Linea
 import uml.layout.LineaVida
+import uml.layout.Punto
 import uml.layout.Texto
 import uml.layout.construirEscena
 import uml.mermaid.ResultadoMermaid
@@ -267,6 +270,71 @@ class MermaidCodecTest {
         val padre = cajas.first { it.titulo.contains("Padre") }
         val hijo = cajas.first { it.titulo.contains("Hijo") }
         assertTrue(padre.y < hijo.y, "el padre debe quedar arriba")
+    }
+
+    @Test
+    fun `un diagrama de dependencias arma capas y ninguna flecha atraviesa una caja`() {
+        val r = parsear(
+            """
+            classDiagram
+                class ChatIA
+                class Controller
+                class Reducer
+                class Estado
+                class Conversaciones
+                class Pedido
+                class Titulo
+                class Conocimiento
+                class Politica
+                class Vigilancia
+                ChatIA ..> Controller
+                ChatIA ..> Conocimiento
+                Controller *-- Reducer
+                Controller ..> Estado
+                Controller ..> Conversaciones
+                Controller ..> Pedido
+                Controller ..> Titulo
+                Conversaciones ..> Politica
+                Pedido ..> Vigilancia
+                ChatIA ..> Vigilancia
+            """.trimIndent(),
+        )
+        val escena = construirEscena(r.diagrama!!)
+        val cajas = escena.elementos.filterIsInstance<Caja>()
+        fun caja(nombre: String) = cajas.first { nombre in it.titulo }
+        assertTrue(caja("ChatIA").y < caja("Controller").y, "quien usa queda arriba")
+        assertTrue(caja("Controller").y < caja("Reducer").y, "el todo queda arriba de la parte")
+        assertTrue(caja("Pedido").y < caja("Vigilancia").y)
+        assertTrue(cajas.map { it.y }.distinct().size >= 3, "con sólo dependencias igual hay varias filas")
+        for (linea in escena.elementos.filterIsInstance<Linea>()) {
+            for ((p, q) in linea.puntos.zipWithNext()) {
+                for (c in cajas) {
+                    assertFalse(
+                        segmentoCruza(p, q, c),
+                        "un tramo de ${linea.puntos} atraviesa la caja ${c.titulo}",
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `dos padres que llegan a la misma clase no comparten carril ni entrada`() {
+        val r = parsear(
+            """
+            classDiagram
+                class A
+                class B
+                class C
+                A ..> C
+                B ..> C
+            """.trimIndent(),
+        )
+        val lineas = construirEscena(r.diagrama!!).elementos.filterIsInstance<Linea>()
+        assertEquals(2, lineas.size)
+        val (l1, l2) = lineas
+        assertNotEquals(l1.puntos[1].y, l2.puntos[1].y, "cada padre baja por su carril")
+        assertNotEquals(l1.puntos.last().x, l2.puntos.last().x, "entran por puntos distintos de C")
     }
 
     @Test
@@ -558,5 +626,14 @@ class MermaidCodecTest {
         val documento = fabrica.newDocumentBuilder()
             .parse(ByteArrayInputStream(svg.toByteArray(Charsets.UTF_8)))
         assertEquals("svg", documento.documentElement.tagName)
+    }
+
+    /** ¿El tramo ortogonal p-q pasa por el interior de la caja (sin contar el borde)? */
+    private fun segmentoCruza(p: Punto, q: Punto, c: Caja): Boolean {
+        val x1 = minOf(p.x, q.x)
+        val x2 = maxOf(p.x, q.x)
+        val y1 = minOf(p.y, q.y)
+        val y2 = maxOf(p.y, q.y)
+        return x1 < c.x + c.ancho - 1f && x2 > c.x + 1f && y1 < c.y + c.alto - 1f && y2 > c.y + 1f
     }
 }
