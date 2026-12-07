@@ -1,6 +1,7 @@
 package binarios
 
 import java.nio.file.Path
+import kotlin.io.path.invariantSeparatorsPathString
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
@@ -17,15 +18,18 @@ class HardwareYVariantesTest {
     private val linux = Plataforma(So.LINUX, Arch.X64)
     private val windows = Plataforma(So.WINDOWS, Arch.X64)
 
-    /** Sistema falso: responde por el primer elemento del comando. */
+    /**
+     * Sistema falso: responde por el primer elemento del comando. Las rutas se
+     * comparan con `/` para que las de Linux sirvan también corriendo en Windows.
+     */
     private class SistemaFalso(
         val salidas: Map<String, Salida> = emptyMap(),
         val existentes: Set<String> = emptySet(),
         val carpetas: Map<String, List<String>> = emptyMap(),
     ) : Sistema {
         override fun ejecutar(cmd: List<String>, timeoutMs: Long) = salidas[cmd.first()]
-        override fun existe(ruta: Path) = ruta.toString() in existentes
-        override fun listar(dir: Path) = carpetas[dir.toString()].orEmpty()
+        override fun existe(ruta: Path) = ruta.invariantSeparatorsPathString in existentes
+        override fun listar(dir: Path) = carpetas[dir.invariantSeparatorsPathString].orEmpty()
     }
 
     private val vulkaninfoRadeon = """
