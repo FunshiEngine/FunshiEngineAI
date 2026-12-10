@@ -121,4 +121,39 @@ class FunshiEcosystemRegistryTest {
         // Segunda ejecucion es no-op.
         assertFalse(FunshiEcosystemRegistry.migrateLegacyDocsChatbotIfNeeded(legacy, target))
     }
+
+    @Test
+    fun `autodescubre FunshiAssets desde registry y anuncia capabilities en ai json`(@TempDir home: Path) {
+        FunshiEcosystemRegistry.registerAi(home, version = "1.2.0", executable = "/opt/FunshiEngineAI")
+        val aiRecord = AppJson.decodeFromString(
+            FunshiToolRecord.serializer(),
+            Files.readString(home.resolve("registry/ai.json")),
+        )
+        assertEquals(listOf("--asset-worker"), aiRecord.args)
+        assertEquals("jsonl-stdio", aiRecord.transport)
+        assertTrue("pixel.agent" in aiRecord.capabilities)
+
+        val fakeAssets = Files.writeString(home.resolve("FunshiAssets"), "#!/bin/sh\n")
+        Files.writeString(
+            home.resolve("registry/assets.json"),
+            AppJson.encodeToString(
+                FunshiToolRecord(
+                    schemaVersion = 1,
+                    tool = "assets",
+                    version = "0.2.0",
+                    executable = fakeAssets.toString(),
+                    command = fakeAssets.toString(),
+                    args = listOf("--serve-jsonl"),
+                    transport = "jsonl-stdio",
+                    capabilities = listOf("pixel", "terrain"),
+                ),
+            ),
+        )
+        val discovered = FunshiEcosystemRegistry.discoverFunshiAssets(
+            funshiHome = home,
+            configuredPath = "",
+            workingDir = home,
+        )
+        assertEquals(fakeAssets.toAbsolutePath().normalize(), discovered)
+    }
 }

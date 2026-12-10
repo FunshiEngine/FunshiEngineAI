@@ -16,4 +16,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "docs-chatbot"
-include(":binarios", ":llm-api", ":voice-api", ":backend", ":frontend", ":estructuras", ":uml")
+include(":binarios", ":llm-api", ":voice-api", ":assets-api", ":backend", ":frontend", ":estructuras", ":uml")

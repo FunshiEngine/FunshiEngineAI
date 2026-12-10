@@ -7,6 +7,8 @@ dependencies {
     api(project(":llm-api"))
     // Voz: audio, dictado y locución (módulo hermano de llm-api).
     api(project(":voice-api"))
+    // Assets y Pixel Art (agente pintor, puente FunshiAssets y difusión SDXL).
+    api(project(":assets-api"))
 
     // Tests: JUnit 5. Ver doc/TESTING.md.
     testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")

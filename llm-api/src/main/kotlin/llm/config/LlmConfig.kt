@@ -257,8 +257,10 @@ data class LlmConfig(
          *    sugerencias del redactor) entra vacío.
          * v12: `voice.tts.avisoKokoroOculto`: el aviso de voz lenta se puede
          *    silenciar para siempre (entra en `false`, o sea, se muestra).
+         * v13: `assets: AssetsConfig` (P19: estudio Pixel Art, FunshiAssets y
+         *    difusión local Pixel Art XL) entra con valores por defecto seguros.
          */
-        const val CURRENT_CONFIG_VERSION = 12
+        const val CURRENT_CONFIG_VERSION = 13
 
         /**
          * Catálogo inicial: el Phi-4-mini (el por defecto) + dos

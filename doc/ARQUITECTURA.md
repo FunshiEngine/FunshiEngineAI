@@ -21,11 +21,12 @@ no hay una referencia que respalde la respuesta, lo dice.
 | Herramientas | El modelo pide acciones a la app: hora, archivos, web, LaTeX y servidores MCP, con permiso por chat |
 | Voz | Dictado, chat por voz y un **Modo voz** dedicado; motores remotos o locales |
 | Diagramas UML | Editor Mermaid con vista previa, pestañas, IA que genera o corrige y contexto de código |
+| Assets y Pixel Art | Estudio de pixel art con agente pintor por herramientas, difusión local Pixel Art XL (`stable-diffusion.cpp`), cuantización 8×, autotile 16 y puente directo con `FunshiAssets` / MCP |
 
 Sistemas externos:
 - Hugging Face, para buscar y descargar modelos GGUF y de voz.
-- GitHub, para los binarios oficiales de `llama-server`, `whisper-cli` y `sherpa-onnx`, y para los repos de documentación.
-- Los procesos `llama-server`, `whisper-cli` y `sherpa-onnx-offline-tts`.
+- GitHub, para los binarios oficiales de `llama-server`, `whisper-cli`, `sherpa-onnx` y `stable-diffusion.cpp`, y para los repos de documentación.
+- Los procesos `llama-server`, `whisper-cli`, `sherpa-onnx-offline-tts`, `sd` y `FunshiAssets --serve-jsonl`.
 - Los servidores MCP, que la app lanza como procesos hijos.
 - La API remota que elija el usuario.
 
@@ -65,6 +66,7 @@ Reglas:
 | `binarios` | Bajar, instalar, validar y revertir binarios oficiales según el hardware | `GestorBinario`, `DetectorHardware`, `clasificarFallo()`, `Registro` | — |
 | `llm-api` | Gateway OpenAI-compatible con streaming SSE; `llama-server` local; catálogo y descarga de modelos; claves por proveedor; imágenes | `LlmService`, `LlmGateway`, `OpenAiCompatibleGateway`, `LocalServerManager`, `ModelManager`, `CredentialStore`, `ImagePrep` | binarios |
 | `voice-api` | Audio, dictado y locución; sesión de voz; voces y modelos locales | `VoiceService`, `VoiceSession`, `LectorEnVoz`, `SpeechToTextGateway`, `TextToSpeechGateway`, `SilenceDetector` | binarios |
+| `assets-api` | Puente JSONL a `FunshiAssets`, agente pintor de pixel art, difusión local Pixel Art XL (`sd.cpp`) y pipeline híbrido | `AssetsClient`, `JsonlAssetsBridge`, `PixelArtAgent`, `DiffusionService`, `ImageModelCatalog`, `HybridPixelPipeline` | llm-api, binarios |
 | `backend` · `rag.config` | Config persistida con migraciones, rutas del `app-home` | `AppConfig`, `AppPaths` | llm-api, voice-api |
 | `backend` · `rag.retrieval` | Fuentes, fragmentos e índice BM25 | `KnowledgeBase`, `Chunker`, `Bm25Index`, `Sources` | — |
 | `backend` · `rag.engine` | Arma el prompt (sistema, contexto, historial) y verifica citas | `RagEngine.prepare()`, `RagEngine.verify()`, `CitationVerifier` | retrieval, llm-api |

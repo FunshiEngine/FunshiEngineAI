@@ -15,9 +15,15 @@ import app.chat.saveWindow
 import app.shell.AppShell
 import app.shell.ShellUi
 import app.theme.AppTheme
+import rag.assets.AssetWorkerMain
 import java.awt.Dimension
+import kotlin.system.exitProcess
 
-fun main() = application {
+fun main(args: Array<String>) {
+    if ("--asset-worker" in args) {
+        exitProcess(AssetWorkerMain.run(args))
+    }
+    application {
     val vm = remember { ChatViewModel() }
     val shell = remember { ShellUi() }
     // Tamaño y posición del último cierre (P3); la primera vez, 1280x800 centrada.
@@ -51,6 +57,7 @@ fun main() = application {
         AppTheme.Tema(dark = vm.isDark, accentArgb = vm.accentColor) {
             AppShell(vm, shell)
         }
+    }
     }
 }
 

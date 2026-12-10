@@ -15,6 +15,7 @@ import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
+import app.assets.AssetsState
 import app.chat.ChatPane
 import app.chat.ChatViewModel
 import app.chat.LoadingPane
@@ -68,6 +69,7 @@ class ShellUi {
 fun AppShell(vm: ChatViewModel, shell: ShellUi) {
     val cs = MaterialTheme.colorScheme
     val umlState = remember { UmlState(vm) }
+    val assetsState = remember { AssetsState(vm) }
     Row(Modifier.fillMaxSize().background(cs.surface)) {
         Sidebar(vm, shell)
         Column(Modifier.weight(1f).fillMaxHeight()) {
@@ -84,7 +86,7 @@ fun AppShell(vm: ChatViewModel, shell: ShellUi) {
                 Screen.CHAT -> ChatPane(vm)
                 Screen.VOICE -> VoiceModePane(vm)
                 Screen.UML -> UmlPane(vm, umlState)
-                Screen.ASSETS -> AssetsPane()
+                Screen.ASSETS -> AssetsPane(vm, assetsState)
                 else -> Surface(Modifier.fillMaxSize(), color = cs.surface) {
                     Box(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp)) {
                         when (vm.screen) {

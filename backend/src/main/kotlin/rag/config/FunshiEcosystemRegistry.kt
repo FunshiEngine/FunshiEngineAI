@@ -21,6 +21,7 @@ data class FunshiToolRecord(
     val command: String = "",
     val args: List<String> = emptyList(),
     val transport: String = "",
+    val capabilities: List<String> = emptyList(),
 )
 
 /**
@@ -64,7 +65,7 @@ object FunshiEcosystemRegistry {
         return Path.of(userHome, ".local", "share", "FunshiEngine").toAbsolutePath().normalize()
     }
 
-    /** Publica `registry/ai.json` de forma atómica (best-effort). */
+    /** Publica `registry/ai.json` de forma atómica (best-effort), anunciando `--asset-worker`. */
     fun registerAi(
         funshiHome: Path = AppPaths.funshiHome,
         version: String = "",
@@ -77,11 +78,53 @@ object FunshiEcosystemRegistry {
                 tool = "ai",
                 version = version,
                 executable = executable,
+                command = executable,
+                args = if (executable.isNotBlank()) listOf("--asset-worker") else emptyList(),
+                transport = if (executable.isNotBlank()) "jsonl-stdio" else "",
+                capabilities = listOf("pixel.agent", "pixel.diffusion", "pixel.hybrid"),
             )
             EscrituraAtomica.escribir(target, AppJson.encodeToString(record))
         } catch (_: Exception) {
             // Best-effort: nunca bloquear el arranque si la carpeta es de solo lectura.
         }
+    }
+
+    /**
+     * Descubre el ejecutable `FunshiAssets` en este orden:
+     *   1. Ruta manual configurada en `assets.funshiAssetsPath`.
+     *   2. `<funshiHome>/registry/assets.json` (`command` / `executable`).
+     *   3. Respaldo de desarrollo en el repo hermano `../FunshiEngineAssets/build/FunshiAssets(.exe)`.
+     */
+    fun discoverFunshiAssets(
+        funshiHome: Path = AppPaths.funshiHome,
+        configuredPath: String = "",
+        workingDir: Path = Path.of("").toAbsolutePath().normalize(),
+    ): Path? {
+        configuredPath.trim().takeIf { it.isNotEmpty() }?.let { raw ->
+            val p = runCatching { Path.of(raw).toAbsolutePath().normalize() }.getOrNull()
+            if (p != null && Files.isRegularFile(p)) return p
+        }
+        val regFile = funshiHome.resolve("registry").resolve("assets.json")
+        if (Files.isRegularFile(regFile)) {
+            val record = runCatching {
+                AppJson.decodeFromString(FunshiToolRecord.serializer(), Files.readString(regFile))
+            }.getOrNull()
+            val cmd = record?.command?.ifBlank { record.executable }?.trim().orEmpty()
+            if (cmd.isNotEmpty()) {
+                val p = runCatching { Path.of(cmd).toAbsolutePath().normalize() }.getOrNull()
+                if (p != null && Files.isRegularFile(p)) return p
+            }
+        }
+        val exeName = if (System.getProperty("os.name").orEmpty().contains("win", ignoreCase = true)) {
+            "FunshiAssets.exe"
+        } else {
+            "FunshiAssets"
+        }
+        val siblingCandidates = listOf(
+            workingDir.resolve("../FunshiEngineAssets/build/$exeName").normalize(),
+            workingDir.resolve("FunshiEngineAssets/build/$exeName").normalize(),
+        )
+        return siblingCandidates.firstOrNull { Files.isRegularFile(it) }
     }
 
     /**

@@ -12,6 +12,8 @@ import rag.agent.tools.CreateFileTool
 import rag.agent.tools.DownloadUrlTool
 import rag.agent.tools.GetTimeTool
 import rag.agent.tools.LatexCompileTool
+import rag.agent.tools.PixelArtRenderTool
+import rag.agent.tools.PixelArtTilesetTool
 import rag.agent.tools.WebFetchTool
 import rag.agent.tools.WebSearchTool
 import rag.mcp.DefaultMcpConnector
@@ -46,6 +48,8 @@ internal fun ChatViewModel.rebuildLocalTools() {
                 timeoutSeconds = (cfg.latex.timeoutMs / 1000).coerceAtLeast(1),
                 maxDocumentBytes = cfg.latex.maxDocumentBytes,
             ),
+            PixelArtRenderTool(cfg.assets.funshiAssetsPath),
+            PixelArtTilesetTool(cfg.assets.funshiAssetsPath),
         )
     }
     tools.replaceOrigin(ToolOrigin.LOCAL, lista)

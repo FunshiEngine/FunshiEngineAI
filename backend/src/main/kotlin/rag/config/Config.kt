@@ -5,6 +5,7 @@ import java.nio.file.Path
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import assets.config.AssetsConfig
 import llm.config.LlmConfig
 import llm.provider.CredentialStore
 import rag.util.EscrituraAtomica
@@ -58,8 +59,8 @@ internal fun moveLlmModelsToTextoDir(home: Path): Boolean {
     var ok = true
     for (item in items) {
         val nombre = item.fileName.toString()
-        // La carpeta de voz ya está donde debe: no se toca.
-        if (nombre == "voz" || nombre == "texto") continue
+        // Las carpetas de voz, voces, imagen y texto ya están donde deben: no se tocan.
+        if (nombre == "voz" || nombre == "voces" || nombre == "imagen" || nombre == "texto") continue
         val destino = nueva.resolve(nombre)
         try {
             Files.createDirectories(nueva)
@@ -159,6 +160,8 @@ data class AppConfig(
     val mcp: McpConfig = McpConfig(),
     /** Voz: dictado por voz y chat por voz (V1). */
     val voice: VoiceConfig = VoiceConfig(),
+    /** Assets y Pixel Art: FunshiAssets, agente pintor y difusión Pixel Art XL (P19). */
+    val assets: AssetsConfig = AssetsConfig(),
     /** Perfiles de color guardados por el usuario (tema + acento con nombre). */
     val uiColorProfiles: List<ColorProfile> = emptyList(),
     /** Ventana y barra lateral (P3). */
@@ -214,7 +217,7 @@ Reglas:
                 Files.createDirectories(internal)
                 Files.writeString(internal.resolve("bienvenida.md"), "# Bienvenida\n\nColoca aquí tus documentos internos (.md, .txt, .rst, .adoc).\n")
             }
-            FunshiEcosystemRegistry.registerAi(AppPaths.funshiHome)
+            FunshiEcosystemRegistry.registerAi(AppPaths.funshiHome, version = "1.2.0")
             val loaded = AppJson.decodeFromString<AppConfig>(Files.readString(file)).migrate()
             return FunshiEcosystemRegistry.mergeDiscoveredMcp(loaded, AppPaths.funshiHome)
         }
@@ -321,6 +324,7 @@ Reglas:
         // alfabéticas hasta que el usuario use comandos.
         // v12: `voice.tts.avisoKokoroOculto` también entra con su default
         // (`false` = mostrar el aviso); no hay datos que migrar.
+        // v13: `assets: AssetsConfig` entra con sus valores por defecto seguros.
         l = l.copy(configVersion = LlmConfig.CURRENT_CONFIG_VERSION)
         return copy(llm = l, voice = v, rag = r)
     }

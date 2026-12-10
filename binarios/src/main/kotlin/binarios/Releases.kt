@@ -242,3 +242,80 @@ object DescriptorSherpa : DescriptorRelease {
         return listOfNotNull(release.asset(Regex("sherpa-onnx-$t-$nombre\\.tar\\.bz2"))).ifEmpty { null }
     }
 }
+
+/**
+ * stable-diffusion.cpp: `leejet/stable-diffusion.cpp`, releases `master-<num>-<hash>`
+ * (P19: inferencia local de SDXL + LoRA Pixel Art XL en proceso aislado).
+ */
+object DescriptorStableDiffusion : DescriptorRelease {
+    override val id = "sd"
+    override val repo = "leejet/stable-diffusion.cpp"
+    override val aceptaPrerelease = true
+    override val ejecutable = "sd"
+
+    override fun tagValido(tag: String) = Regex("""master-\d+-[0-9a-fA-F]+""").matches(tag)
+
+    override fun orden(tag: String): List<Int> {
+        val num = Regex("""master-(\d+)-""").find(tag)?.groupValues?.getOrNull(1)?.toIntOrNull()
+        return if (num != null) listOf(num) else super.orden(tag)
+    }
+
+    override fun candidatas(perfil: PerfilHardware, plataforma: Plataforma): List<String> = when (plataforma.so) {
+        So.MACOS -> if (plataforma.arch == Arch.ARM64) listOf("nativa") else emptyList()
+        So.WINDOWS -> buildList {
+            if (plataforma.arch == Arch.X64) {
+                val nvidia = perfil.gpus.any { it.vendor == VendorGpu.NVIDIA } &&
+                    (perfil.driverNvidiaMayor ?: 0) >= 525
+                if (nvidia) add("cuda-12")
+                if (perfil.vulkan) add("vulkan")
+                if (perfil.rocm && perfil.gpus.any { it.vendor == VendorGpu.AMD && !it.integrada }) add("rocm")
+                add("cpu")
+            }
+        }
+        So.LINUX -> buildList {
+            if (plataforma.arch == Arch.X64) {
+                if (perfil.rocm && perfil.gpus.any { it.vendor == VendorGpu.AMD && !it.integrada }) add("rocm")
+                if (perfil.vulkan) add("vulkan")
+                add("cpu")
+            }
+        }
+        So.OTRO -> emptyList()
+    }
+
+    override fun assets(release: ReleaseGithub, variante: String, plataforma: Plataforma, perfil: PerfilHardware): List<AssetGithub>? {
+        val hash = release.tag.substringAfterLast('-', "")
+        val pref = if (hash.isNotEmpty()) "sd-master-${Regex.escape(hash)}" else "sd-master-[0-9a-fA-F]+"
+        return when (plataforma.so) {
+            So.LINUX -> {
+                if (plataforma.arch != Arch.X64) return null
+                val patron = when (variante) {
+                    "cpu" -> Regex("$pref-bin-Linux-Ubuntu-[\\d.]+-x86_64\\.zip")
+                    "vulkan" -> Regex("$pref-bin-Linux-Ubuntu-[\\d.]+-x86_64-vulkan\\.zip")
+                    "rocm" -> Regex("$pref-bin-Linux-Ubuntu-[\\d.]+-x86_64-rocm-[\\d.]+\\.zip")
+                    else -> return null
+                }
+                listOfNotNull(release.asset(patron)).ifEmpty { null }
+            }
+            So.WINDOWS -> {
+                if (plataforma.arch != Arch.X64) return null
+                val patron = when (variante) {
+                    "cpu" -> Regex("$pref-bin-win-cpu-x64\\.zip")
+                    "vulkan" -> Regex("$pref-bin-win-vulkan-x64\\.zip")
+                    "cuda-12" -> Regex("$pref-bin-win-cuda12-x64\\.zip")
+                    "rocm" -> Regex("$pref-bin-win-rocm-[\\d.]+-x64\\.zip")
+                    else -> return null
+                }
+                val main = release.asset(patron) ?: return null
+                val extras = if (variante == "cuda-12") {
+                    listOfNotNull(release.asset(Regex("cudart-sd-bin-win-cu12-x64\\.zip")))
+                } else emptyList()
+                listOf(main) + extras
+            }
+            So.MACOS -> {
+                if (variante != "nativa" || plataforma.arch != Arch.ARM64) return null
+                listOfNotNull(release.asset(Regex("$pref-bin-Darwin-macOS-[\\d.]+-arm64\\.zip"))).ifEmpty { null }
+            }
+            So.OTRO -> null
+        }
+    }
+}
