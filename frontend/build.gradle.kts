@@ -48,7 +48,17 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
             packageName = "FunshiEngineAI"
-            packageVersion = "1.1.0"
+            packageVersion = "1.1.1"
+            // Incluye todos los modulos del JDK (java.net.http, jdk.crypto.ec,
+            // java.management, java.naming, etc.) para evitar NoClassDefFoundError
+            // en el runtime empaquetado por jpackage/jlink.
+            includeAllModules = true
+            linux {
+                iconFile.set(project.file("src/main/resources/icon.png"))
+            }
+            windows {
+                iconFile.set(project.file("src/main/resources/icon.ico"))
+            }
         }
     }
 }
