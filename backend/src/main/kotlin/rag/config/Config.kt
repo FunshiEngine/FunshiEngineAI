@@ -14,13 +14,16 @@ import voice.config.VoiceConfig
 
 val AppJson = Json { prettyPrint = true; ignoreUnknownKeys = true; encodeDefaults = true }
 
-/** Carpeta de trabajo (config, modelos, caché, docs internas). */
+/** Carpeta de trabajo (config, modelos, caché, docs internas) y raíz del ecosistema. */
 object AppPaths {
-    val home: Path = Path.of(
-        System.getProperty("app.home")
-            ?: System.getenv("DOCS_CHATBOT_HOME")
-            ?: "${System.getProperty("user.home")}/.docs-chatbot"
-    ).toAbsolutePath().normalize()
+    /** Raíz compartida del ecosistema FunshiEngine (`FUNSHI_HOME`). */
+    val funshiHome: Path = FunshiEcosystemRegistry.resolveFunshiHome()
+
+    val home: Path = (
+        System.getProperty("app.home")?.trim()?.takeIf { it.isNotEmpty() }?.let { Path.of(it) }
+            ?: System.getenv("DOCS_CHATBOT_HOME")?.trim()?.takeIf { it.isNotEmpty() }?.let { Path.of(it) }
+            ?: funshiHome
+        ).toAbsolutePath().normalize()
 
     fun resolve(p: String): Path = home.resolve(p).normalize()
 }
@@ -188,6 +191,12 @@ Reglas:
 
         /** Carga la config; si es la primera vez crea config, system prompt y carpeta de docs internas. */
         fun loadOrCreate(): AppConfig {
+            if (System.getProperty("app.home").isNullOrBlank() &&
+                System.getenv("DOCS_CHATBOT_HOME").isNullOrBlank()
+            ) {
+                val legacy = Path.of(System.getProperty("user.home"), ".docs-chatbot")
+                FunshiEcosystemRegistry.migrateLegacyDocsChatbotIfNeeded(legacy, AppPaths.home)
+            }
             val file = AppPaths.resolve("config/app-config.json")
             Files.createDirectories(file.parent)
             if (!Files.exists(file)) Files.writeString(file, AppJson.encodeToString(AppConfig()))
@@ -205,7 +214,9 @@ Reglas:
                 Files.createDirectories(internal)
                 Files.writeString(internal.resolve("bienvenida.md"), "# Bienvenida\n\nColoca aquí tus documentos internos (.md, .txt, .rst, .adoc).\n")
             }
-            return AppJson.decodeFromString<AppConfig>(Files.readString(file)).migrate()
+            FunshiEcosystemRegistry.registerAi(AppPaths.funshiHome)
+            val loaded = AppJson.decodeFromString<AppConfig>(Files.readString(file)).migrate()
+            return FunshiEcosystemRegistry.mergeDiscoveredMcp(loaded, AppPaths.funshiHome)
         }
     }
 
