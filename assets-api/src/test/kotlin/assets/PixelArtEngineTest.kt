@@ -17,6 +17,9 @@ import assets.diffusion.SdProcessResult
 import assets.diffusion.SdProcessRunner
 import assets.pipeline.HybridPipelineRequest
 import assets.pipeline.HybridPixelPipeline
+import assets.pipeline.SdResolution
+import assets.pipeline.maxColorsFor
+import assets.pipeline.sdResolutionFor
 import binarios.Gpu
 import binarios.PerfilHardware
 import binarios.VendorGpu
@@ -147,6 +150,41 @@ class PixelArtEngineTest {
 
         agent.refine(session, "agregá contorno oscuro")
         assertEquals(3, fakeAssets.calls.count { it.first == "pixel.render" })
+    }
+
+    @Test
+    fun `si la ronda se corta las llamadas que quedan igual reciben respuesta`(@TempDir tmp: Path) = runBlocking {
+        val fakeAssets = FakeAssetsExecutor()
+        val gw = ScriptedGateway(
+            listOf(
+                listOf(
+                    LlmChunk.ToolCall(id = "c1", name = "finish", argsJson = """{"notes":"Listo"}"""),
+                    LlmChunk.ToolCall(id = "c2", name = "outline", argsJson = """{"color":0}"""),
+                    LlmChunk.ToolCall(id = "c3", name = "outline", argsJson = """{"color":1}"""),
+                ),
+            ),
+        )
+        val session = PixelArtAgent(gw, AssetsClient(fakeAssets)).generate(
+            PixelAgentRequest(
+                prompt = "moneda",
+                width = 4,
+                height = 4,
+                palette = listOf("#181425", "#feae34"),
+                useNativeTools = true,
+                workDir = tmp,
+            ),
+        )
+
+        // Toda tool_call del asistente tiene su mensaje tool: si no, el siguiente
+        // pedido (refine) lo rechazaría la API.
+        val pedidas = session.messages
+            .filter { it.role == "assistant" && it.toolCalls != null }
+            .flatMap { m -> (m.toolCalls as JsonArray).map { it.jsonObject["id"]!!.jsonPrimitive.content } }
+        val respondidas = session.messages.filter { it.role == "tool" }.map { it.toolCallId }
+        assertEquals(listOf("c1", "c2", "c3"), pedidas)
+        assertEquals(pedidas, respondidas)
+        // Las omitidas no se ejecutan: solo el render inicial del lienzo.
+        assertEquals(1, fakeAssets.calls.count { it.first == "pixel.render" })
     }
 
     @Test
@@ -289,5 +327,74 @@ class PixelArtEngineTest {
         assertNotNull(hybridRes.licenseWarning)
         assertTrue(fakeAssets.calls.any { it.first == "pixel.quantize" })
         assertTrue(fakeAssets.calls.any { it.first == "pixel.render" })
+    }
+
+    @Test
+    fun `la resolucion de sd respeta la relacion de aspecto del lienzo`() {
+        // 128x128 con factor 8: la imagen nativa 1024x1024 se reduce por factor.
+        assertEquals(SdResolution(1024, 1024, exactFactor = true), sdResolutionFor(128, 128, 8))
+        assertEquals(SdResolution(1024, 768, exactFactor = true), sdResolutionFor(128, 96, 8))
+        // 32x32: sigue siendo cuadrada y se cuantiza a la medida pedida.
+        assertEquals(SdResolution(1024, 1024, exactFactor = false), sdResolutionFor(32, 32, 8))
+        // 32x64 ya no se genera cuadrada: alto el doble de ancho y lados múltiplos de 64.
+        val alta = sdResolutionFor(32, 64, 8)
+        assertFalse(alta.exactFactor)
+        assertEquals(0, alta.width % 64)
+        assertEquals(0, alta.height % 64)
+        assertEquals(2.0, alta.height.toDouble() / alta.width, 0.15)
+        // Relaciones extremas quedan dentro de lo que SDXL soporta.
+        val extrema = sdResolutionFor(8, 256, 8)
+        assertTrue(extrema.width >= 512 && extrema.height <= 2048)
+    }
+
+    @Test
+    fun `sin paleta se cuantiza con 16 colores y no con 4`() {
+        assertEquals(16, maxColorsFor(emptyList()))
+        assertEquals(4, maxColorsFor(listOf("#000000", "#ffffff")))
+        assertEquals(8, maxColorsFor(List(8) { "#000000" }))
+    }
+
+    @Test
+    fun `difusion de un lienzo 32x64 sin paleta pide imagen alta y 16 colores`(@TempDir tmp: Path) = runBlocking {
+        val modelsRoot = tmp.resolve("models/imagen")
+        val fakeAssets = FakeAssetsExecutor()
+        val client = AssetsClient(fakeAssets)
+        writeFakeSafetensors(ImageModelCatalog.roleDir(modelsRoot, ImageModelRole.BASE).resolve("sd_xl_base_1.0.safetensors"))
+        writeFakeSafetensors(ImageModelCatalog.roleDir(modelsRoot, ImageModelRole.VAE).resolve("sdxl_vae.safetensors"))
+        writeFakeSafetensors(ImageModelCatalog.roleDir(modelsRoot, ImageModelRole.LORA).resolve("pixel-art-xl.safetensors"))
+        val args = mutableListOf<String>()
+        val runner = object : SdProcessRunner {
+            override suspend fun run(executable: Path, args: List<String>, workDir: Path): SdProcessResult {
+                capturar(args)
+                Files.write(Path.of(args[args.indexOf("-o") + 1]), byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47))
+                return SdProcessResult(0, "ok")
+            }
+            fun capturar(a: List<String>) { args.addAll(a) }
+        }
+        val pipeline = HybridPixelPipeline(
+            assets = client,
+            agent = null,
+            diffusion = DiffusionService(modelsRoot, client, runner),
+            sdExecutable = Files.writeString(tmp.resolve("sd"), "#!/bin/sh\n"),
+            config = AssetsConfig(useLcm = false),
+        )
+        pipeline.execute(
+            HybridPipelineRequest(
+                mode = PixelGenerationMode.DIFFUSION,
+                prompt = "torre",
+                width = 32,
+                height = 64,
+                palette = emptyList(),
+                workDir = tmp.resolve("work"),
+            ),
+        )
+
+        val ancho = args[args.indexOf("-W") + 1].toInt()
+        val alto = args[args.indexOf("-H") + 1].toInt()
+        assertTrue(alto > ancho, "sd generó ${ancho}x$alto")
+        val cuantizar = fakeAssets.calls.single { it.first == "pixel.quantize" }.second
+        assertEquals(16, cuantizar["maxColors"]!!.jsonPrimitive.int)
+        assertEquals(32, cuantizar["targetWidth"]!!.jsonPrimitive.int)
+        assertEquals(64, cuantizar["targetHeight"]!!.jsonPrimitive.int)
     }
 }

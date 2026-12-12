@@ -41,6 +41,49 @@ data class HybridPipelineResult(
     val licenseWarning: String?,
 )
 
+/** Colores al cuantizar sin paleta: el mismo valor por defecto que usa FunshiAssets. */
+internal const val DEFAULT_MAX_COLORS = 16
+
+/**
+ * Cantidad de colores para cuantizar. Sin paleta ("extraer de la imagen") antes salía
+ * con 4 colores porque `0.coerceIn(4, 32)` da 4.
+ */
+internal fun maxColorsFor(palette: List<String>): Int =
+    if (palette.isEmpty()) DEFAULT_MAX_COLORS else palette.size.coerceIn(4, 32)
+
+/** Resolución para `sd` y si el lienzo pedido sale de dividirla por el factor de la config. */
+internal data class SdResolution(val width: Int, val height: Int, val exactFactor: Boolean)
+
+private const val SD_TARGET_AREA = 1024.0 * 1024.0
+private const val SD_MIN_SIDE = 512
+private const val SD_MAX_SIDE = 2048
+
+/**
+ * Elige la resolución de SDXL con la misma relación de aspecto que el lienzo: lados
+ * múltiplos de 64 y un área cercana a 1 MP. Antes `sd` generaba siempre 1024×1024 y un
+ * pedido de 32×64 se cuantizaba estirado.
+ */
+internal fun sdResolutionFor(targetWidth: Int, targetHeight: Int, downscaleFactor: Int): SdResolution {
+    val w = targetWidth.coerceAtLeast(1)
+    val h = targetHeight.coerceAtLeast(1)
+    val nativeW = w * downscaleFactor
+    val nativeH = h * downscaleFactor
+    val nativeArea = nativeW.toDouble() * nativeH
+    if (downscaleFactor > 0 && nativeW % 64 == 0 && nativeH % 64 == 0 &&
+        nativeW in SD_MIN_SIDE..SD_MAX_SIDE && nativeH in SD_MIN_SIDE..SD_MAX_SIDE &&
+        nativeArea in SD_TARGET_AREA * 0.5..SD_TARGET_AREA * 1.6
+    ) {
+        return SdResolution(nativeW, nativeH, exactFactor = true)
+    }
+    val aspect = w.toDouble() / h
+    fun side(ideal: Double) = (Math.round(ideal / 64.0).toInt() * 64).coerceIn(SD_MIN_SIDE, SD_MAX_SIDE)
+    return SdResolution(
+        width = side(Math.sqrt(SD_TARGET_AREA * aspect)),
+        height = side(Math.sqrt(SD_TARGET_AREA / aspect)),
+        exactFactor = false,
+    )
+}
+
 /**
  * Orquesta los 4 modos de generación de Pixel Art:
  *  - [PixelGenerationMode.AGENT]: agente pintor directo sobre FunshiAssets.
@@ -98,19 +141,24 @@ class HybridPixelPipeline(
                 onEvent(PixelAgentEvent.Log(0, "Generando con Pixel Art XL (stable-diffusion.cpp)..."))
                 val rawOut = req.workDir.resolve("sdxl_raw.png")
                 val pxOut = req.workDir.resolve("sdxl_pixel.png")
+                val sd = sdResolutionFor(req.width, req.height, config.downscaleFactor)
                 val res = diff.generate(
                     sdExecutable = exe,
                     config = config,
                     request = DiffusionRequest(
                         prompt = req.prompt,
                         seed = req.seed,
+                        width = sd.width,
+                        height = sd.height,
                         isometric = req.isometric,
                         targetPalette = req.palette.ifEmpty { null },
-                        maxColors = req.palette.size.coerceIn(4, 32),
+                        maxColors = maxColorsFor(req.palette),
                         removeBackground = req.removeBackground,
                         downscaleFactor = config.downscaleFactor,
-                        targetWidth = if (req.width != 128) req.width else 0,
-                        targetHeight = if (req.height != 128) req.height else 0,
+                        // Si el lienzo es justo la imagen de sd dividida por el factor, se
+                        // reduce por factor (más nítido); si no, a la medida pedida.
+                        targetWidth = if (sd.exactFactor) 0 else req.width,
+                        targetHeight = if (sd.exactFactor) 0 else req.height,
                         quantizeMethod = config.quantizeMethod,
                         outputRawPng = rawOut,
                         outputPixelPng = pxOut,
@@ -146,15 +194,18 @@ class HybridPixelPipeline(
                 onEvent(PixelAgentEvent.Log(0, "Paso 1/2: generando concepto base con Pixel Art XL..."))
                 val rawOut = req.workDir.resolve("hybrid_raw.png")
                 val quantOut = req.workDir.resolve("hybrid_quant.png")
+                val sd = sdResolutionFor(req.width, req.height, config.downscaleFactor)
                 val diffRes = diff.generate(
                     sdExecutable = exe,
                     config = config,
                     request = DiffusionRequest(
                         prompt = req.prompt,
                         seed = req.seed,
+                        width = sd.width,
+                        height = sd.height,
                         isometric = req.isometric,
                         targetPalette = req.palette.ifEmpty { null },
-                        maxColors = req.palette.size.coerceIn(4, 32),
+                        maxColors = maxColorsFor(req.palette),
                         removeBackground = req.removeBackground,
                         downscaleFactor = 0,
                         targetWidth = req.width,
@@ -206,7 +257,7 @@ class HybridPixelPipeline(
                     targetHeight = req.height,
                     method = "box",
                     palette = req.palette.ifEmpty { null },
-                    maxColors = req.palette.size.coerceIn(4, 32),
+                    maxColors = maxColorsFor(req.palette),
                     removeBackground = req.removeBackground,
                     includeGrid = true,
                     includePixelData = true,
