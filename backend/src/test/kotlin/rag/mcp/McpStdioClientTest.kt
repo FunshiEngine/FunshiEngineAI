@@ -37,8 +37,11 @@ class McpStdioClientTest {
     private class FakeMcpProcess(
         private val responder: (method: String, params: JsonObject, id: Int) -> String?,
     ) : McpProcess {
-        /** Todos los mensajes que mandó el cliente, en orden. */
-        val received = mutableListOf<JsonObject>()
+        /**
+         * Todos los mensajes que mandó el cliente, en orden. El cliente escribe desde
+         * su propio hilo mientras el test la recorre: por eso es copy-on-write.
+         */
+        val received: MutableList<JsonObject> = java.util.concurrent.CopyOnWriteArrayList()
 
         /** Líneas que se cuelan antes de cada respuesta (ruido del servidor). */
         var ruido: String? = null
