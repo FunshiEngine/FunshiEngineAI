@@ -19,16 +19,44 @@ class Bm25Index(private val chunks: List<Chunk>) {
     private val k1 = 1.5
     private val b = 0.75
 
-    private val tfs: List<Map<String, Int>> = chunks.map { c ->
-        val titulos = tokenize("${c.seccion} ${c.base.substringAfterLast('/')}")
-        (titulos + titulos + tokenize(c.text)).groupingBy { it }.eachCount()
+    /**
+     * Índice invertido: para cada término, los fragmentos que lo contienen (en orden)
+     * y cuántas veces. Buscar sólo toca esos fragmentos, en vez de recorrer todos por
+     * cada término de la consulta.
+     */
+    private class Postings {
+        var ids = IntArray(4)
+        var tfs = IntArray(4)
+        var size = 0
+
+        fun add(id: Int, tf: Int) {
+            if (size == ids.size) {
+                ids = ids.copyOf(size * 2)
+                tfs = tfs.copyOf(size * 2)
+            }
+            ids[size] = id
+            tfs[size] = tf
+            size++
+        }
+
+        /** Frecuencia del término en el fragmento [id], o 0. */
+        fun tf(id: Int): Int {
+            val pos = java.util.Arrays.binarySearch(ids, 0, size, id)
+            return if (pos >= 0) tfs[pos] else 0
+        }
     }
-    private val lens = tfs.map { it.values.sum() }
+
+    private val lens = IntArray(chunks.size)
+    private val postings: Map<String, Postings> = HashMap<String, Postings>().also { m ->
+        chunks.forEachIndexed { i, c ->
+            val titulos = tokenize("${c.seccion} ${c.base.substringAfterLast('/')}")
+            val tf = (titulos + titulos + tokenize(c.text)).groupingBy { it }.eachCount()
+            lens[i] = tf.values.sum()
+            for ((term, f) in tf) m.getOrPut(term) { Postings() }.add(i, f)
+        }
+    }
     private val conCodigo = BooleanArray(chunks.size) { "```" in chunks[it].text }
     private val avgLen = if (lens.isEmpty()) 1.0 else lens.average().coerceAtLeast(1.0)
-    private val df: Map<String, Int> = HashMap<String, Int>().also { m ->
-        tfs.forEach { tf -> tf.keys.forEach { m.merge(it, 1, Int::plus) } }
-    }
 
     /** Idiomas disponibles de cada documento (fuente + ruta sin sufijo). */
     private val variantes: Map<String, Set<String>> =
@@ -66,16 +94,22 @@ class Bm25Index(private val chunks: List<Chunk>) {
                 for (t in tokenize(extra)) pesos.merge(t, w * 0.6) { a, c -> maxOf(a, c) }
             }
         }
+        val tocados = java.util.BitSet(chunks.size)
         for ((term, w) in pesos) {
-            val d = df[term] ?: continue
+            val p = postings[term] ?: continue
+            val d = p.size
             val idf = ln(1 + (n - d + 0.5) / (d + 0.5))
-            for (i in chunks.indices) {
-                val f = tfs[i][term] ?: continue
+            for (j in 0 until p.size) {
+                val i = p.ids[j]
+                val f = p.tfs[j]
                 scores[i] += w * idf * f * (k1 + 1) / (f + k1 * (1 - b + b * lens[i] / avgLen))
+                tocados.set(i)
             }
         }
         val vistos = HashSet<String>()
-        return scores.withIndex()
+        // Sólo los fragmentos con algún término, en el orden del índice: el orden de
+        // los empates queda igual que cuando se recorrían todos.
+        return tocados.stream().mapToObj { IndexedValue(it, scores[it]) }.toList()
             .filter { it.value > 0 && usar(chunks[it.index], idioma) }
             // Al pedir un ejemplo/plantilla, el fragmento que trae el código
             // va antes que el que sólo lo describe (aunque éste repita más
@@ -92,8 +126,9 @@ class Bm25Index(private val chunks: List<Chunk>) {
         val i = chunks.indexOf(c); if (i < 0) return emptyMap()
         val n = chunks.size.toDouble()
         return tokenize(query).distinct().associateWith { term ->
-            val d = df[term] ?: return@associateWith 0.0
-            val f = tfs[i][term] ?: return@associateWith 0.0
+            val p = postings[term] ?: return@associateWith 0.0
+            val d = p.size
+            val f = p.tf(i).takeIf { it > 0 } ?: return@associateWith 0.0
             ln(1 + (n - d + 0.5) / (d + 0.5)) * f * (k1 + 1) / (f + k1 * (1 - b + b * lens[i] / avgLen))
         }
     }
