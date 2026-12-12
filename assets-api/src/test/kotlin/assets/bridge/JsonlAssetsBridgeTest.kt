@@ -8,6 +8,10 @@ import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
 import java.nio.file.Path
+import java.time.Duration
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.TimeoutCancellationException
 
 /**
  * [JsonlAssetsBridge] contra un proceso real ([FakeFunshiAssets] en otra JVM).
@@ -16,23 +20,28 @@ import java.nio.file.Path
  * se prueba lo que está entre los dos: lanzar el proceso, el pipe, los ids,
  * los errores y el reinicio cuando el proceso se cae.
  *
- * Dos cosas del puente quedan sin prueba porque hoy no funcionan (ver
- * `doc/TESTING.md`, "Hallazgos"): el timeout no corta una lectura que se
- * cuelga, y el stderr de FunshiAssets no se lee (si se llena, se bloquea).
+ * Las pruebas que pueden colgarse (un FunshiAssets que no responde o que
+ * llena stderr) corren con [assertTimeoutPreemptively]: si el puente vuelve a
+ * quedarse esperando, la prueba falla en vez de trabar toda la suite.
  */
 class JsonlAssetsBridgeTest {
 
     private fun puente(
         funshiHome: Path? = null,
         noRegister: Boolean = false,
+        timeoutMs: Long = 30_000L,
         vararg extra: String,
     ) = JsonlAssetsBridge(
         commandLine = FakeFunshiAssets.commandLine(*extra),
         executableLabel = "FakeFunshiAssets",
         funshiHome = funshiHome,
-        timeoutMs = 30_000L,
+        timeoutMs = timeoutMs,
         noRegister = noRegister,
     )
+
+    /** Falla (sin colgar la suite) si [bloque] tarda más de [segundos]. */
+    private fun <T> antesDe(segundos: Long, bloque: () -> T): T =
+        assertTimeoutPreemptively(Duration.ofSeconds(segundos), bloque)
 
     @Test
     fun `manda el comando y los argumentos y devuelve solo el resultado`() = runBlocking {
@@ -176,6 +185,91 @@ class JsonlAssetsBridgeTest {
             assertEquals(listOf("endesga16", "pico8"), cliente.listPalettePresets())
         } finally {
             cliente.close()
+        }
+    }
+
+    @Test
+    fun `si FunshiAssets no responde la llamada vence con assets_timeout`() {
+        val p = puente(timeoutMs = 500L)
+        try {
+            val pid = runBlocking { p.call("eco") }["pid"]!!.jsonPrimitive.long
+            val e = antesDe(15) { assertThrows<AssetsBridgeException> { runBlocking { p.call("colgar") } } }
+            assertEquals("assets_timeout", e.code)
+            assertTrue(e.message.contains("colgar"), e.message)
+            // El proceso trabado se termina: no queda vivo esperando.
+            val viejo = ProcessHandle.of(pid)
+            if (viejo.isPresent) viejo.get().onExit().get(10, TimeUnit.SECONDS)
+            // Y la llamada siguiente arranca un FunshiAssets nuevo.
+            val nuevo = antesDe(15) { runBlocking { p.call("eco") } }["pid"]!!.jsonPrimitive.long
+            assertNotEquals(pid, nuevo)
+        } finally {
+            antesDe(10) { p.close() }
+        }
+    }
+
+    @Test
+    fun `cancelar la llamada no espera a que FunshiAssets responda`() {
+        val p = puente(timeoutMs = 60_000L)
+        try {
+            antesDe(15) {
+                assertThrows<TimeoutCancellationException> {
+                    runBlocking { withTimeout(500L) { p.call("colgar") } }
+                }
+            }
+            assertEquals("eco", antesDe(15) { runBlocking { p.call("eco") } }["command"]?.jsonPrimitive?.content)
+        } finally {
+            antesDe(10) { p.close() }
+        }
+    }
+
+    @Test
+    fun `close no se traba con un FunshiAssets colgado`() {
+        val p = puente(timeoutMs = 60_000L)
+        val pid = runBlocking { p.call("eco") }["pid"]!!.jsonPrimitive.long
+        val hilo = Thread { runCatching { runBlocking { p.call("colgar") } } }.apply { isDaemon = true; start() }
+        Thread.sleep(300)
+        antesDe(10) { p.close() }
+        val proceso = ProcessHandle.of(pid)
+        if (proceso.isPresent) proceso.get().onExit().get(10, TimeUnit.SECONDS)
+        hilo.join(10_000)
+        assertFalse(hilo.isAlive, "la llamada colgada tiene que terminar al cerrar el puente")
+    }
+
+    @Test
+    fun `mucho texto en stderr no traba a FunshiAssets`() {
+        val p = puente()
+        try {
+            val res = antesDe(30) {
+                runBlocking { p.call("ruido", buildJsonObject { put("bytes", 1_000_000) }) }
+            }
+            assertEquals("ruido", res["command"]?.jsonPrimitive?.content)
+        } finally {
+            antesDe(10) { p.close() }
+        }
+    }
+
+    @Test
+    fun `si FunshiAssets se cae el error trae lo ultimo que escribio en stderr`() {
+        val p = puente()
+        try {
+            val e = antesDe(30) {
+                assertThrows<AssetsBridgeException> {
+                    runBlocking {
+                        p.call(
+                            "ruido",
+                            buildJsonObject {
+                                put("bytes", 0)
+                                put("ultima", "no encontré la paleta del ñandú")
+                                put("despues", "morir")
+                            },
+                        )
+                    }
+                }
+            }
+            assertEquals("assets_eof", e.code)
+            assertTrue(e.message.contains("no encontré la paleta del ñandú"), e.message)
+        } finally {
+            antesDe(10) { p.close() }
         }
     }
 }

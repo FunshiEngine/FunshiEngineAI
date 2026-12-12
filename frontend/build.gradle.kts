@@ -48,7 +48,8 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
             packageName = "FunshiEngineAI"
-            packageVersion = "1.1.2"
+            // Una sola version para toda la app: appVersion en gradle.properties.
+            packageVersion = providers.gradleProperty("appVersion").get()
             // Incluye todos los modulos del JDK (java.net.http, jdk.crypto.ec,
             // java.management, java.naming, etc.) para evitar NoClassDefFoundError
             // en el runtime empaquetado por jpackage/jlink.

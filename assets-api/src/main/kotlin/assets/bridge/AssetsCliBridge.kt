@@ -1,19 +1,24 @@
 package assets.bridge
 
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.future.await
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.*
 import java.io.BufferedReader
 import java.io.BufferedWriter
+import java.io.InputStream
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import java.nio.charset.StandardCharsets
 import java.nio.file.Path
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 
 /** Error tipado del puente con FunshiEngineAssets. */
@@ -76,6 +81,16 @@ data class AutotileResult(
  * Cliente persistente sobre `FunshiAssets --serve-jsonl` (stdio línea a línea).
  * Mantiene vivo el proceso para que las operaciones del agente pintor tengan
  * latencia sub-milisegundo, reiniciándolo automáticamente si se corta.
+ *
+ * La lectura de la respuesta es bloqueante y una corrutina cancelada no la
+ * interrumpe, así que corre en un hilo aparte y la llamada espera ese
+ * resultado de forma cancelable. Si vence [timeoutMs] o se cancela la
+ * llamada, se termina el proceso (eso libera la lectura) y la próxima llamada
+ * arranca uno nuevo.
+ *
+ * stderr de FunshiAssets se lee todo el tiempo en otro hilo (si nadie lo lee,
+ * el pipe se llena y el proceso se traba escribiendo). Se guardan las últimas
+ * líneas para sumarlas a los errores: suelen explicar por qué se cayó.
  */
 class JsonlAssetsBridge internal constructor(
     /** Línea de comando completa (ejecutable y argumentos). */
@@ -102,16 +117,25 @@ class JsonlAssetsBridge internal constructor(
 
     private val mutex = Mutex()
     private val nextId = AtomicLong(1L)
+    /** Cuántas veces se llamó a [close]: una llamada en curso no reintenta si cambió. */
+    private val cierres = AtomicLong(0L)
     private val compactJson = Json { ignoreUnknownKeys = true; prettyPrint = false }
 
-    private var proc: Process? = null
-    private var writer: BufferedWriter? = null
-    private var reader: BufferedReader? = null
+    /** Todo lo de un proceso lanzado: se reemplaza entero al reiniciar. */
+    private class Proceso(
+        val process: Process,
+        val writer: BufferedWriter,
+        val reader: BufferedReader,
+        val stderr: StderrTail,
+    )
 
-    private fun ensureProcessLocked() {
-        val current = proc
-        if (current != null && current.isAlive && writer != null && reader != null) return
-        closeLocked()
+    @Volatile
+    private var actual: Proceso? = null
+
+    private fun ensureProcess(): Proceso {
+        val current = actual
+        if (current != null && current.process.isAlive) return current
+        cerrar(fuerte = true)
         val pb = ProcessBuilder(commandLine)
         pb.redirectErrorStream(false)
         funshiHome?.let { pb.environment()["FUNSHI_HOME"] = it.toAbsolutePath().normalize().toString() }
@@ -126,25 +150,48 @@ class JsonlAssetsBridge internal constructor(
                 cause = e,
             )
         }
-        proc = started
-        writer = BufferedWriter(OutputStreamWriter(started.outputStream, StandardCharsets.UTF_8))
-        reader = BufferedReader(InputStreamReader(started.inputStream, StandardCharsets.UTF_8))
+        val nuevo = Proceso(
+            process = started,
+            writer = BufferedWriter(OutputStreamWriter(started.outputStream, StandardCharsets.UTF_8)),
+            reader = BufferedReader(InputStreamReader(started.inputStream, StandardCharsets.UTF_8)),
+            stderr = StderrTail.drenar(started.errorStream, "funshiassets-stderr-${started.pid()}"),
+        )
+        actual = nuevo
+        return nuevo
     }
 
-    private fun closeLocked() {
-        runCatching { writer?.close() }
-        runCatching { reader?.close() }
-        proc?.let { p ->
-            runCatching { p.destroy() }
-            if (p.isAlive) runCatching { p.destroyForcibly() }
+    /**
+     * Termina el proceso actual sin bloquear a quien llama más de lo necesario.
+     *
+     * Primero el proceso y después los streams: cerrar un stream mientras otro
+     * hilo está leyendo o escribiendo en él espera a ese hilo, y ese hilo
+     * espera al proceso. Con [fuerte] (timeout o cancelación: el proceso está
+     * trabado) se mata enseguida; si no, se le da un momento para terminar.
+     */
+    private fun cerrar(fuerte: Boolean) {
+        val p = actual ?: return
+        actual = null
+        val proceso = p.process
+        val hijos = runCatching { proceso.descendants().toList() }.getOrDefault(emptyList())
+        if (fuerte) {
+            runCatching { proceso.destroyForcibly() }
+        } else {
+            runCatching { proceso.destroy() }
+            val termino = runCatching { proceso.waitFor(2, TimeUnit.SECONDS) }.getOrDefault(false)
+            if (!termino) runCatching { proceso.destroyForcibly() }
         }
-        proc = null
-        writer = null
-        reader = null
+        hijos.forEach { h -> runCatching { h.destroyForcibly() } }
+        // Los streams se cierran en otro hilo: si el lector sigue adentro de
+        // readLine, cerrar el reader acá esperaría a que termine.
+        LECTORES.execute {
+            runCatching { proceso.waitFor(5, TimeUnit.SECONDS) }
+            runCatching { p.writer.close() }
+            runCatching { p.reader.close() }
+        }
     }
 
-    private fun sendOnceLocked(command: String, args: JsonObject): JsonObject {
-        ensureProcessLocked()
+    /** Un pedido y su respuesta; bloqueante, corre en [LECTORES]. */
+    private fun sendOnce(p: Proceso, command: String, args: JsonObject): JsonObject {
         val id = nextId.getAndIncrement()
         val req = buildJsonObject {
             put("id", id)
@@ -152,13 +199,20 @@ class JsonlAssetsBridge internal constructor(
             put("args", args)
         }
         val line = compactJson.encodeToString(req)
-        val w = writer!!
-        val r = reader!!
-        w.write(line)
-        w.newLine()
-        w.flush()
-        val respLine = r.readLine()
-            ?: throw AssetsBridgeException("assets_eof", "FunshiAssets cerró la conexión inesperadamente.", retryable = true)
+        p.writer.write(line)
+        p.writer.newLine()
+        p.writer.flush()
+        val respLine = p.reader.readLine()
+        if (respLine == null) {
+            // stdout y stderr se cierran casi juntos: se espera un momento a que
+            // el lector de stderr termine para no perder la última línea.
+            p.stderr.esperarFin(1_000L)
+            throw AssetsBridgeException(
+                "assets_eof",
+                "FunshiAssets cerró la conexión inesperadamente." + p.stderr.comoDetalle(),
+                retryable = true,
+            )
+        }
         val parsed = try {
             compactJson.parseToJsonElement(respLine).jsonObject
         } catch (e: Exception) {
@@ -174,29 +228,100 @@ class JsonlAssetsBridge internal constructor(
         return (parsed["result"] as? JsonObject) ?: buildJsonObject {}
     }
 
-    override suspend fun call(command: String, args: JsonObject): JsonObject = withContext(Dispatchers.IO) {
-        mutex.withLock {
-            withTimeout(timeoutMs) {
-                try {
-                    sendOnceLocked(command, args)
-                } catch (e: CancellationException) {
-                    closeLocked()
-                    throw e
-                } catch (e: AssetsBridgeException) {
-                    if (!e.retryable) throw e
-                    // Un reintento tras reinicio limpio si el proceso cayó.
-                    closeLocked()
-                    sendOnceLocked(command, args)
-                } catch (e: Exception) {
-                    closeLocked()
-                    throw AssetsBridgeException("assets_io", "Error de E/S con FunshiAssets: ${e.message}", retryable = true, cause = e)
-                }
-            }
+    /** Un intento con su propio timeout. Lo que no es un error de FunshiAssets reinicia el proceso. */
+    private suspend fun intento(command: String, args: JsonObject): JsonObject {
+        val futuro = CompletableFuture.supplyAsync({ sendOnce(ensureProcess(), command, args) }, LECTORES)
+        val res = try {
+            // withTimeoutOrNull y no withTimeout: así un timeout de quien llama
+            // (que también es TimeoutCancellationException) no se confunde con este.
+            withTimeoutOrNull(timeoutMs) { futuro.await() }
+        } catch (e: CancellationException) {
+            cerrar(fuerte = true)
+            throw e
+        } catch (e: AssetsBridgeException) {
+            if (e.retryable) cerrar(fuerte = true)
+            throw e
+        } catch (e: Exception) {
+            cerrar(fuerte = true)
+            throw AssetsBridgeException("assets_io", "Error de E/S con FunshiAssets: ${e.message}", retryable = true, cause = e)
+        }
+        if (res == null) {
+            val detalle = actual?.stderr?.comoDetalle().orEmpty()
+            cerrar(fuerte = true)
+            throw AssetsBridgeException(
+                "assets_timeout",
+                "FunshiAssets no respondió a '$command' en $timeoutMs ms.$detalle",
+                retryable = false,
+            )
+        }
+        return res
+    }
+
+    override suspend fun call(command: String, args: JsonObject): JsonObject = mutex.withLock {
+        val gen = cierres.get()
+        try {
+            intento(command, args)
+        } catch (e: AssetsBridgeException) {
+            // Un reintento tras reinicio limpio si el proceso cayó, salvo que
+            // lo haya cerrado close(): eso no es una caída.
+            if (!e.retryable || cierres.get() != gen) throw e
+            intento(command, args)
         }
     }
 
     override fun close() {
-        closeLocked()
+        cierres.incrementAndGet()
+        cerrar(fuerte = false)
+    }
+
+    private companion object {
+        /** Hilos para las lecturas bloqueantes y los cierres; daemon para no frenar la salida de la app. */
+        val LECTORES: ExecutorService = Executors.newCachedThreadPool { r ->
+            Thread(r, "funshiassets-puente").apply { isDaemon = true }
+        }
+    }
+}
+
+/**
+ * Lee un stderr hasta el final en un hilo daemon y se queda con las últimas
+ * [maxLineas] líneas (las demás se descartan: sólo se leen para que el pipe no
+ * se llene).
+ */
+internal class StderrTail private constructor(private val maxLineas: Int) {
+    private val lineas = ArrayDeque<String>()
+    private val fin = CountDownLatch(1)
+
+    /** Espera hasta [ms] a que stderr llegue al final (el proceso terminó). */
+    fun esperarFin(ms: Long) {
+        runCatching { fin.await(ms, TimeUnit.MILLISECONDS) }
+    }
+
+    private fun agregar(linea: String) = synchronized(lineas) {
+        lineas.addLast(if (linea.length > 500) linea.take(500) + "…" else linea)
+        while (lineas.size > maxLineas) lineas.removeFirst()
+    }
+
+    fun ultimas(): List<String> = synchronized(lineas) { lineas.toList() }
+
+    /** Texto para sumar a un mensaje de error, o vacío si no hubo nada. */
+    fun comoDetalle(): String {
+        val ult = ultimas().filter { it.isNotBlank() }
+        return if (ult.isEmpty()) "" else " Últimas líneas de stderr:\n" + ult.joinToString("\n")
+    }
+
+    companion object {
+        fun drenar(stream: InputStream, nombreHilo: String, maxLineas: Int = 20): StderrTail {
+            val tail = StderrTail(maxLineas)
+            Thread({
+                runCatching {
+                    BufferedReader(InputStreamReader(stream, StandardCharsets.UTF_8)).use { r ->
+                        while (true) tail.agregar(r.readLine() ?: break)
+                    }
+                }
+                tail.fin.countDown()
+            }, nombreHilo).apply { isDaemon = true; start() }
+            return tail
+        }
     }
 }
 

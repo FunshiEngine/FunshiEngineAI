@@ -6,6 +6,9 @@ a que el proceso termine. Este script hace lo mismo con el binario que se le
 pase y falla si la respuesta no es la esperada.
 
 Uso: python probar_worker.py <ejecutable> [args...]
+
+Con la variable VERSION_ESPERADA, ademas comprueba que el worker informe esa
+version (la de appVersion en gradle.properties, la misma del instalador).
 """
 
 import json
@@ -43,7 +46,16 @@ def main() -> int:
         print("uso: probar_worker.py <ejecutable> [args...]", file=sys.stderr)
         return 2
     fallos = 0
-    for pedido, ok in PEDIDOS:
+    esperada = os.environ.get("VERSION_ESPERADA", "").strip()
+    pedidos = list(PEDIDOS)
+    if esperada:
+        pedidos.append(
+            (
+                {"id": 3, "command": "version"},
+                lambda r: r.get("ok") is True and r["result"].get("version") == esperada,
+            )
+        )
+    for pedido, ok in pedidos:
         with tempfile.TemporaryDirectory() as home:
             entorno = dict(os.environ, FUNSHI_HOME=home)
             proc = subprocess.run(
@@ -55,18 +67,25 @@ def main() -> int:
                 cwd=home,
                 timeout=300,
             )
-        salida = proc.stdout.decode("utf-8", errors="replace")
-        primera = salida.splitlines()[0].rstrip("\r") if salida else ""
+        crudo = proc.stdout
+        salida = crudo.decode("utf-8", errors="replace")
+        primera = salida.split("\n")[0] if salida else ""
         print(f"> {json.dumps(pedido)}")
         print(f"< {primera}")
         print(f"  codigo de salida {proc.returncode}")
-        if "\ufffd" in primera:
-            # Hallazgo conocido (doc/TESTING.md): en Windows el worker no escribe
-            # stdout en UTF-8. Se avisa sin fallar hasta que se arregle.
-            print(f"::warning::La respuesta al pedido {pedido['id']} no llego en UTF-8 valido")
+        problemas = []
+        try:
+            # FunshiEngineAssets (nlohmann::json) rechaza una linea que no es UTF-8.
+            crudo.decode("utf-8")
+        except UnicodeDecodeError as e:
+            problemas.append(f"stdout no es UTF-8 valido ({e})")
+        if b"\r" in crudo:
+            problemas.append("las respuestas tienen que terminar en \\n, sin \\r")
+        for problema in problemas:
+            print(f"::error::Pedido {pedido['id']}: {problema}")
         try:
             respuesta = json.loads(primera)
-            bien = ok(respuesta) and proc.returncode == 0
+            bien = ok(respuesta) and proc.returncode == 0 and not problemas
         except (ValueError, KeyError, TypeError):
             bien = False
         if not bien:

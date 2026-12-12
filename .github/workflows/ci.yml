@@ -91,7 +91,11 @@ jobs:
 
       - name: Hablar con el worker como FunshiEngineAssets
         shell: bash
-        run: python .github/scripts/probar_worker.py "$GITHUB_WORKSPACE/${{ matrix.binario }}" --asset-worker
+        # Ademas de la respuesta, falla si stdout no es UTF-8, si tiene \r o si
+        # la version no es la de gradle.properties.
+        run: |
+          export VERSION_ESPERADA="$(sed -n 's/^appVersion=//p' gradle.properties | tr -d '\r')"
+          python .github/scripts/probar_worker.py "$GITHUB_WORKSPACE/${{ matrix.binario }}" --asset-worker
 
   contrato-assets:
     name: Contrato con FunshiAssets (${{ matrix.nombre }})

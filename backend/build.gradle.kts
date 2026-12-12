@@ -15,8 +15,20 @@ dependencies {
     testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.11.4")
 }
 
+// La version de la app (gradle.properties) entra en los recursos para que el
+// worker de assets y registry/ai.json informen la misma que el instalador.
+val appVersion = providers.gradleProperty("appVersion")
+
+tasks.processResources {
+    inputs.property("appVersion", appVersion)
+    filesMatching("funshiengineai/version.properties") {
+        expand("appVersion" to appVersion.get())
+    }
+}
+
 tasks.test {
     useJUnitPlatform()
+    systemProperty("funshi.appVersion", appVersion.get())
     // Los tests tocan AWT (render de math) y Swing: nunca un escritorio.
     systemProperty("java.awt.headless", "true")
     // Contrato con el FunshiAssets real (ContratoFunshiAssetsTest): si cambia

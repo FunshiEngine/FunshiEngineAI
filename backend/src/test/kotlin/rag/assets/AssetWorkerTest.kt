@@ -73,6 +73,37 @@ class AssetWorkerTest {
     }
 
     @Test
+    fun `informa la misma version que la app empaquetada`() {
+        // Gradle pasa appVersion (gradle.properties), la misma que usa jpackage.
+        val esperada = System.getProperty("funshi.appVersion")
+        assertNotNull(esperada, "el build tiene que pasar funshi.appVersion a los tests")
+        for (comando in listOf("version", "worker.capabilities")) {
+            val r = correr("""{"id":1,"command":"$comando"}""" + "\n")
+            assertEquals(esperada, r.lineas.single().resultado()["version"]!!.jsonPrimitive.content, comando)
+        }
+    }
+
+    @Test
+    fun `responde en UTF-8 y con LF aunque la salida use otra codificacion`() {
+        // Así llega System.out en Windows cuando stdout es un pipe: con la
+        // página de códigos del sistema. El worker igual tiene que mandar UTF-8.
+        val bytes = ByteArrayOutputStream()
+        val salida = PrintStream(bytes, true, StandardCharsets.ISO_8859_1)
+        AssetWorker(AppConfig(), null, null, Path.of("modelos-que-no-existen"), hardware = null, ensureGateway = { error("sin LLM") })
+            .serve(
+                BufferedReader(StringReader("""{"id":1,"command":"pixel.generate_agent","args":{"prompt":"un cofre","output":"c.png"}}""" + "\n")),
+                salida,
+            )
+        val crudo = bytes.toByteArray()
+        val texto = StandardCharsets.UTF_8.newDecoder()
+            .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+            .decode(java.nio.ByteBuffer.wrap(crudo)).toString()
+        assertTrue(texto.endsWith("\n") && !texto.contains('\r'), "cada respuesta termina en \\n, sin \\r: ${texto.toByteArray().toList()}")
+        val linea = Json.parseToJsonElement(texto.trim()).jsonObject
+        assertTrue(linea.mensaje().contains("está"), linea.mensaje())
+    }
+
+    @Test
     fun `con FunshiAssets y sd disponibles lo anuncia`(@TempDir tmp: Path) {
         val sd = Files.writeString(tmp.resolve("sd"), "")
         val r = correr(
