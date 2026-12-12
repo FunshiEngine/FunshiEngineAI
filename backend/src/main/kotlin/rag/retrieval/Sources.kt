@@ -60,7 +60,7 @@ class GithubDocsSource(
                     val inPaths = cfg.paths.isEmpty() || cfg.paths.any { rel.startsWith(it.trimStart('/')) }
                     if (ext in exts && inPaths && !rel.contains("node_modules/")) {
                         val bytes = zin.readBytes()
-                        if (bytes.size < 1_000_000) docs += Doc(name, rel, String(bytes, UTF_8))
+                        if (bytes.size < 1_000_000) docs += Doc(name, rel, textoUtf8(bytes))
                     }
                 }
                 e = zin.nextEntry
@@ -81,8 +81,11 @@ class LocalDocsSource(
         if (!Files.isDirectory(dir)) return emptyList()
         return Files.walk(dir).use { s ->
             s.filter { Files.isRegularFile(it) && it.extension.lowercase() in exts && Files.size(it) < 2_000_000 }
-                .map { Doc(label, dir.relativize(it).toString().replace('\\', '/'), String(Files.readAllBytes(it), UTF_8)) }
+                .map { Doc(label, dir.relativize(it).toString().replace('\\', '/'), textoUtf8(Files.readAllBytes(it))) }
                 .toList()
         }
     }
 }
+
+/** Decodifica UTF-8 sin el BOM inicial que dejan algunos editores de Windows. */
+internal fun textoUtf8(bytes: ByteArray): String = String(bytes, UTF_8).removePrefix("\uFEFF")
