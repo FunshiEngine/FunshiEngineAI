@@ -202,21 +202,38 @@ class JsonlAssetsBridge internal constructor(
         p.writer.write(line)
         p.writer.newLine()
         p.writer.flush()
-        val respLine = p.reader.readLine()
-        if (respLine == null) {
-            // stdout y stderr se cierran casi juntos: se espera un momento a que
-            // el lector de stderr termine para no perder la última línea.
-            p.stderr.esperarFin(1_000L)
-            throw AssetsBridgeException(
-                "assets_eof",
-                "FunshiAssets cerró la conexión inesperadamente." + p.stderr.comoDetalle(),
-                retryable = true,
-            )
-        }
-        val parsed = try {
-            compactJson.parseToJsonElement(respLine).jsonObject
-        } catch (e: Exception) {
-            throw AssetsBridgeException("assets_invalid_json", "Respuesta no válida de FunshiAssets: $respLine", retryable = false, cause = e)
+        // Se lee hasta la respuesta de ESTE pedido: una línea que no es JSON
+        // (un aviso de una librería que se coló en stdout) o una respuesta con
+        // otro id se descartan, con un tope para no leer basura para siempre.
+        var descartadas = 0
+        var respLine: String
+        var parsed: JsonObject
+        while (true) {
+            respLine = p.reader.readLine() ?: run {
+                // stdout y stderr se cierran casi juntos: se espera un momento a que
+                // el lector de stderr termine para no perder la última línea.
+                p.stderr.esperarFin(1_000L)
+                throw AssetsBridgeException(
+                    "assets_eof",
+                    "FunshiAssets cerró la conexión inesperadamente." + p.stderr.comoDetalle(),
+                    retryable = true,
+                )
+            }
+            val candidato = if (respLine.isBlank()) null else runCatching {
+                compactJson.parseToJsonElement(respLine) as? JsonObject
+            }.getOrNull()
+            val idRespuesta = candidato?.get("id")?.let { (it as? JsonPrimitive)?.longOrNull }
+            if (candidato != null && (candidato["id"] == null || idRespuesta == id)) {
+                parsed = candidato
+                break
+            }
+            if (++descartadas > MAX_LINEAS_DESCARTADAS) {
+                throw AssetsBridgeException(
+                    "assets_invalid_json",
+                    "FunshiAssets mandó $descartadas líneas sin una respuesta válida a '$command'. Última: $respLine",
+                    retryable = false,
+                )
+            }
         }
         val ok = parsed["ok"]?.jsonPrimitive?.booleanOrNull == true
         if (!ok) {
@@ -275,6 +292,9 @@ class JsonlAssetsBridge internal constructor(
     }
 
     private companion object {
+        /** Líneas que no son la respuesta (ruido u otro id) que se toleran por pedido. */
+        const val MAX_LINEAS_DESCARTADAS = 100
+
         /** Hilos para las lecturas bloqueantes y los cierres; daemon para no frenar la salida de la app. */
         val LECTORES: ExecutorService = Executors.newCachedThreadPool { r ->
             Thread(r, "funshiassets-puente").apply { isDaemon = true }
