@@ -84,7 +84,7 @@ class GestorBinario(
     private val varianteFijada: () -> String = { AUTO },
     private val autoActualizar: () -> Boolean = { true },
     val plataforma: Plataforma = Plataforma.actual(),
-    private val detector: () -> PerfilHardware = { DetectorHardware(SistemaReal, plataforma).detectar() },
+    private val detector: () -> PerfilHardware = { DetectorHardware.compartido(plataforma) },
     red: Red = RedJdk(),
     private val fuente: FuenteReleases = FuenteReleases(red),
     private val redDescargas: Red = red,
