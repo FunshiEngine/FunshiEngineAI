@@ -12,6 +12,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.*
 import llm.api.LlmGateway
 import rag.config.AppConfig
+import rag.config.AppPaths
 import rag.config.AppVersion
 import java.io.BufferedReader
 import java.io.OutputStream
@@ -42,6 +43,12 @@ class AssetWorker(
     private val modelsRoot: Path,
     private val hardware: binarios.PerfilHardware?,
     private val ensureGateway: suspend () -> LlmGateway,
+    /**
+     * Dónde se crean las carpetas de trabajo de cada pedido (los PNG
+     * intermedios de la difusión y del agente). Nada de eso va a la carpeta
+     * de `output`, que suele ser la del juego del usuario.
+     */
+    private val workRoot: Path = AppPaths.resolve("cache/asset-worker"),
 ) {
     private val compactJson = Json { ignoreUnknownKeys = true; prettyPrint = false }
 
@@ -152,7 +159,36 @@ class AssetWorker(
             DiffusionService(modelsRoot, client)
         } else null
 
-        val workDir = outputPath.parent ?: Files.createTempDirectory("funshi_ai_worker")
+        // Carpeta propia por pedido: los intermedios tienen nombres fijos
+        // (sdxl_raw.png, canvas.png…), así dos pedidos no se pisan y la
+        // carpeta del usuario queda sólo con el PNG pedido.
+        Files.createDirectories(workRoot)
+        val workDir = Files.createTempDirectory(workRoot, "pedido-")
+        try {
+            return generar(id, mode, prompt, outputPath, width, height, palette, spriteType, args, cfg, client, agent, diffusion, sdExe, hardware, workDir)
+        } finally {
+            borrarCarpeta(workDir)
+        }
+    }
+
+    private suspend fun generar(
+        id: JsonElement?,
+        mode: PixelGenerationMode,
+        prompt: String,
+        outputPath: Path,
+        width: Int,
+        height: Int,
+        palette: List<String>,
+        spriteType: PixelSpriteType,
+        args: JsonObject,
+        cfg: AppConfig,
+        client: AssetsClient,
+        agent: PixelArtAgent?,
+        diffusion: DiffusionService?,
+        sdExe: Path?,
+        hardware: binarios.PerfilHardware?,
+        workDir: Path,
+    ): JsonObject {
         val pipeline = HybridPixelPipeline(
             assets = client,
             agent = agent,
@@ -192,6 +228,13 @@ class AssetWorker(
                 res.licenseWarning?.let { put("licenseWarning", it) }
             },
         )
+    }
+
+    /** Borra la carpeta de trabajo de un pedido; si algo queda tomado, no es motivo para fallar. */
+    private fun borrarCarpeta(dir: Path) {
+        runCatching {
+            Files.walk(dir).use { s -> s.sorted(Comparator.reverseOrder()).forEach { runCatching { Files.deleteIfExists(it) } } }
+        }
     }
 
     private fun okJson(id: JsonElement?, result: JsonObject): JsonObject = buildJsonObject {
