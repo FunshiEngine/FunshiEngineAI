@@ -24,8 +24,8 @@ prueban. Así un test puede usar los miembros `internal` del módulo.
 | `binarios` | 6 | 51 | Hardware y variantes, releases, clasificación de fallos, política de versiones |
 | `llm-api` | 5 | 56 | Config, gateway SSE y tool calls, claves por proveedor, proveedores, imágenes |
 | `voice-api` | 13 | 81 | Audio, silencio, sesión, lector por frases, motores locales, catálogos |
-| `assets-api` | 2 | 16 | Agente pintor, difusión, pipeline híbrido y el puente con `FunshiAssets --serve-jsonl` contra un proceso real |
-| `backend` | 28 | 330 | Agente y herramientas, permisos, sanitizador, MCP, RAG, citas, config, chats, worker de assets y contrato con FunshiAssets |
+| `assets-api` | 2 | 21 | Agente pintor, difusión, pipeline híbrido y el puente con `FunshiAssets --serve-jsonl` contra un proceso real |
+| `backend` | 28 | 340 | Agente y herramientas, permisos, sanitizador, MCP, RAG, citas, config, chats, worker de assets y contrato con FunshiAssets |
 | `uml` | 1 | 20 | Parseo Mermaid de los cuatro tipos, avisos, errores, extracción de bloques y layout |
 | `frontend` | 25 | 162 | Lógica pura de la UI: chats, búsqueda, comandos, imágenes, voz, tema, render, UML, assets |
 | `estructuras` | 5 | 30 | Árbol de chats, árbol binario, lista, pila, cola, heap y cola de prioridad |
@@ -142,7 +142,7 @@ recorte, parseo, búsqueda), y Compose queda para la verificación manual.
 | Test | Por qué existe |
 |---|---|
 | `PixelArtEngineTest` | El agente pintor con tool calls nativas y por prompt, el importador de LoRA y la receta de difusión del pipeline híbrido |
-| `JsonlAssetsBridgeTest` | El puente con `FunshiAssets --serve-jsonl` contra un proceso real (`FakeFunshiAssets` en otra JVM): ida y vuelta, variables de entorno, `ok:false`, respuesta no JSON, `\r\n` de Windows, reinicio con reintento, ejecutable inexistente y cierre |
+| `JsonlAssetsBridgeTest` | El puente con `FunshiAssets --serve-jsonl` contra un proceso real (`FakeFunshiAssets` en otra JVM): ida y vuelta, variables de entorno, `ok:false`, respuesta no JSON, `\r\n` de Windows, reinicio con reintento, ejecutable inexistente, cierre, timeout real con un proceso colgado, cancelación, stderr que no traba y su última línea en el error |
 
 ### voice-api
 
@@ -177,8 +177,8 @@ recorte, parseo, búsqueda), y Compose queda para la verificación manual.
 | `ConfigMigrationTest` · `ModelsDirMigrationTest` | Una config vieja se comporta igual después de migrar |
 | `ChatStoreTest` | Los chats sobreviven al reinicio: árbol, adjuntos, permisos y formato viejo |
 | `ResolvedVoiceTest` · `VoiceModelManagerTest` | La voz hereda URL y clave del motor cuando corresponde; catálogo y descarga de modelos de voz |
-| `AssetWorkerTest` | El protocolo JSONL de `--asset-worker` con dependencias falsas: capacidades, eco del `id`, líneas vacías y rotas, `unknown_command`, `invalid_request`, `missing_funshi_assets`, `worker_error`, límites de tamaño, preset de paleta y `pixel.generate_agent` completo con un LLM con guion |
-| `AssetWorkerProcesoTest` | El worker como proceso real, usado como lo usa FunshiEngineAssets: una línea, stdin cerrado, stdout con una sola línea y salida con código 0 |
+| `AssetWorkerTest` | El protocolo JSONL de `--asset-worker` con dependencias falsas: capacidades, eco del `id`, líneas vacías y rotas, `unknown_command`, `invalid_request`, `missing_funshi_assets`, `worker_error`, límites de tamaño, preset de paleta, `pixel.generate_agent` completo con un LLM con guion, respuestas en UTF-8 con `\n` aunque la salida use otra codificación y la misma versión que la app |
+| `AssetWorkerProcesoTest` | El worker como proceso real, usado como lo usa FunshiEngineAssets: una línea, stdin cerrado, stdout con una sola línea en UTF-8 y con `\n` (la JVM arranca con codificación y fin de línea de Windows) y salida con código 0 |
 | `ContratoFunshiAssetsTest` | Contra el `FunshiAssets` real (solo con `FUNSHI_ASSETS_EXE`): versión, presets, `pixel.render` y el worker pintando de punta a punta |
 
 ### uml
@@ -214,20 +214,7 @@ recorte, parseo, búsqueda), y Compose queda para la verificación manual.
 Comportamientos que las pruebas encontraron y que todavía no se cambiaron. Las pruebas no los
 dan por buenos ni fallan por ellos: cuando se arreglen, se suma la prueba que corresponda.
 
-1. **El timeout del puente con FunshiAssets no corta una espera.** `JsonlAssetsBridge.call`
-   usa `withTimeout`, pero la lectura de la respuesta es bloqueante y la cancelación no la
-   interrumpe. Con un timeout de 500 ms y un proceso que no responde, la llamada esperó lo
-   que tardó el proceso en morirse (12 s) y terminó en `assets_eof`, no en timeout. Si
-   FunshiAssets se cuelga, la llamada no vuelve.
-2. **El stderr de FunshiAssets no se lee.** Si escribe mucho por stderr, el pipe se llena y el
-   proceso se bloquea.
-3. **Windows: el worker no escribe en UTF-8.** `println` usa la codificación de stdout del
-   sistema (`stdout.encoding`, la página de códigos de Windows cuando stdout es un pipe), así
-   que los mensajes con tildes llegan a FunshiEngineAssets como bytes que no son UTF-8.
-   La CI lo confirma con la app empaquetada en Windows: el error `missing_funshi_assets`
-   llega con caracteres rotos. El job `worker-empaquetado` lo marca como aviso y no falla.
-4. **Dos versiones.** El worker responde `1.2.0` y la app empaquetada es `1.1.2`.
-5. `ArbolEnlazado` y `ListaDE` no revisan que una posición siga en la estructura. En
+1. `ArbolEnlazado` y `ListaDE` no revisan que una posición siga en la estructura. En
    `ListaDE`, quitar dos veces el mismo nodo descuenta el tamaño dos veces. En `ArbolEnlazado`,
    `remove` sobre un nodo ya quitado lo toma por la raíz (no tiene padre) y deja el árbol
    vacío.

@@ -25,6 +25,10 @@ import kotlin.system.exitProcess
  * - `morir`: termina sin responder.
  * - `morir_una_vez`: termina sin responder si no existe `args.marca`; si
  *   existe, responde como `eco`. Así se prueba el reinicio con reintento.
+ * - `colgar`: no responde nunca (como un FunshiAssets trabado).
+ * - `ruido`: escribe `args.bytes` bytes en stderr (y una última línea
+ *   `args.ultima`, si viene) antes de responder como `eco`. Si nadie lee
+ *   stderr, el pipe se llena y el proceso queda bloqueado escribiendo.
  */
 object FakeFunshiAssets {
     @JvmStatic
@@ -44,6 +48,24 @@ object FakeFunshiAssets {
             val respuesta: String = when (comando) {
                 "basura" -> "esto no es json"
                 "morir" -> exitProcess(3)
+                "colgar" -> {
+                    Thread.sleep(Long.MAX_VALUE)
+                    error("no se llega")
+                }
+                "ruido" -> {
+                    val bytes = argumentos["bytes"]?.jsonPrimitive?.int ?: 0
+                    val linea = "x".repeat(99) + "\n"
+                    val err = PrintStream(System.err, false, StandardCharsets.UTF_8)
+                    var escritos = 0
+                    while (escritos < bytes) {
+                        err.print(linea)
+                        escritos += linea.length
+                    }
+                    argumentos["ultima"]?.jsonPrimitive?.content?.let { err.println(it) }
+                    err.flush()
+                    if (argumentos["despues"]?.jsonPrimitive?.content == "morir") exitProcess(3)
+                    ok(id, eco(comando, argumentos))
+                }
                 "morir_una_vez" -> {
                     val marca = Path.of(argumentos["marca"]!!.jsonPrimitive.content)
                     if (!Files.exists(marca)) {

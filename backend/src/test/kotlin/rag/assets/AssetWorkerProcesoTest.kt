@@ -19,9 +19,8 @@ import java.util.concurrent.TimeUnit
  * antes de la respuesta, que el proceso termine solo al cerrar stdin y que
  * arranque con un `FUNSHI_HOME` vacío.
  *
- * La salida se lee como UTF-8 sin exigir que los textos con tildes lleguen
- * bien: en Windows el worker hoy escribe con la página de códigos del sistema
- * (ver `doc/TESTING.md`, "Hallazgos").
+ * La salida se lee como UTF-8 estricto: un byte inválido hace fallar la
+ * prueba, igual que hace fallar a `nlohmann::json` en FunshiEngineAssets.
  */
 class AssetWorkerProcesoTest {
 
@@ -51,11 +50,17 @@ class AssetWorkerProcesoTest {
         val proceso = pb.start()
         val errores = drenar(proceso.errorStream)
         proceso.outputStream.use { it.write((pedido + "\n").toByteArray(StandardCharsets.UTF_8)) }
-        val salida = proceso.inputStream.readAllBytes().toString(StandardCharsets.UTF_8)
+        val crudo = proceso.inputStream.readAllBytes()
+        val salida = runCatching {
+            StandardCharsets.UTF_8.newDecoder()
+                .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                .decode(java.nio.ByteBuffer.wrap(crudo)).toString()
+        }.getOrElse { fail("stdout del worker no es UTF-8 válido: ${crudo.toList()}") }
         val termino = proceso.waitFor(60, TimeUnit.SECONDS)
         if (!termino) proceso.destroyForcibly()
         assertTrue(termino, "el worker tiene que terminar solo al cerrarse stdin. stderr:\n$errores")
-        val primera = salida.lineSequence().firstOrNull().orEmpty().trimEnd('\r')
+        assertFalse(salida.contains('\r'), "las respuestas terminan en \\n, sin \\r: ${crudo.toList()}")
+        val primera = salida.lineSequence().firstOrNull().orEmpty()
         val codigo = proceso.exitValue()
         proceso.errorStream.close()
         return Resultado(primera, salida, codigo, errores.toString())
@@ -88,6 +93,8 @@ class AssetWorkerProcesoTest {
         val json = Json.parseToJsonElement(r.primeraLinea).jsonObject
         assertFalse(json["ok"]!!.jsonPrimitive.boolean)
         assertEquals("missing_funshi_assets", json["error"]!!.jsonObject["code"]!!.jsonPrimitive.content)
+        // El mensaje lleva tildes: tienen que llegar enteras.
+        assertTrue(json["error"]!!.jsonObject["message"]!!.jsonPrimitive.content.contains("está"), r.primeraLinea)
         assertEquals(0, r.codigo)
     }
 }

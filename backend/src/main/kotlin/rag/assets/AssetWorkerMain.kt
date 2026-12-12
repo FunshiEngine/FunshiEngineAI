@@ -13,7 +13,10 @@ import llm.service.LlmService
 import rag.config.AppConfig
 import rag.config.AppPaths
 import rag.config.FunshiEcosystemRegistry
+import java.io.BufferedOutputStream
 import java.io.BufferedReader
+import java.io.FileDescriptor
+import java.io.FileOutputStream
 import java.io.InputStreamReader
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
@@ -33,6 +36,13 @@ import java.nio.file.Path
 object AssetWorkerMain {
 
     fun run(args: Array<String> = emptyArray()): Int {
+        // El canal del protocolo es el stdout del proceso, tomado directo del
+        // descriptor (sin la codificación de System.out). System.out pasa a
+        // stderr: un println de cualquier parte del código ya no puede meterse
+        // antes de la respuesta, que es la única línea que lee FunshiEngineAssets.
+        val protocolo = BufferedOutputStream(FileOutputStream(FileDescriptor.out))
+        System.setOut(System.err)
+
         val cfg = AppConfig.loadOrCreate()
         val creds = CredentialStore.inHome(AppPaths.home)
         val assetsExe = FunshiEcosystemRegistry.discoverFunshiAssets(
@@ -66,8 +76,9 @@ object AssetWorkerMain {
                         svc.start(onStatus = {}).also { llmGateway = it }
                     }
                 },
-            ).serve(reader, System.out)
+            ).serve(reader, protocolo)
         } finally {
+            runCatching { protocolo.flush() }
             runCatching { assetsBridge?.close() }
             runCatching { llmService?.stop() }
         }
