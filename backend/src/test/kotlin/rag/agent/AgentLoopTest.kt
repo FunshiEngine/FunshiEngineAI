@@ -455,4 +455,111 @@ class AgentLoopTest {
         loop.run(messages(), ctx())
         assertEquals(null, gateway.catalogs[0], "en modo prompt el catálogo va en el prompt, no en el request")
     }
+
+    /* ----------------------------------------------------------------------
+     * Varias llamadas por ronda (E9) y registro concurrente (E8)
+     * ---------------------------------------------------------------------- */
+
+    @Test
+    fun `todas las tool calls nativas de una ronda se ejecutan y se responden por id`() = runTest {
+        val hora = FakeTool("get_time", answer = "son las 10")
+        val clima = FakeTool("get_weather", answer = "soleado")
+        val gateway = ScriptedGateway(
+            listOf(
+                listOf(
+                    LlmChunk.ToolCall(id = "c1", name = "get_time", argsJson = "{}"),
+                    LlmChunk.ToolCall(id = "c2", name = "get_weather", argsJson = "{}"),
+                ),
+                listOf(text("listo")),
+            ),
+        )
+        val loop = AgentLoop(gateway, ToolRegistry(listOf(hora, clima)), nativeToolCalls = true)
+        val answer = loop.run(messages(), ctx())
+
+        assertEquals(1, hora.calls, "la primera llamada se ejecuta")
+        assertEquals(1, clima.calls, "la segunda también: antes se perdía")
+        assertEquals(listOf("c1", "c2"), answer.toolCalls.map { it.callId })
+
+        val segunda = gateway.requests[1]
+        val asistentes = segunda.filter { it.role == "assistant" && it.toolCalls != null }
+        assertEquals(1, asistentes.size, "un solo mensaje assistant con todas las llamadas")
+        assertEquals(2, (asistentes[0].toolCalls as kotlinx.serialization.json.JsonArray).size)
+        val respuestas = segunda.filter { it.role == "tool" }
+        assertEquals(listOf("c1", "c2"), respuestas.map { it.toolCallId }, "una respuesta tool por id, en orden")
+        assertEquals(listOf("son las 10", "soleado"), respuestas.map { it.content })
+    }
+
+    @Test
+    fun `en modo prompt se ejecutan todos los bloques de la respuesta`() = runTest {
+        val hora = FakeTool("get_time")
+        val clima = FakeTool("get_weather")
+        val gateway = ScriptedGateway(
+            listOf(
+                listOf(
+                    text("```tool_call\n{\"tool\":\"get_time\",\"arguments\":{}}\n```\n"),
+                    text("```tool_call\n{\"tool\":\"get_weather\",\"arguments\":{}}\n```\n"),
+                ),
+                listOf(text("listo")),
+            ),
+        )
+        val loop = AgentLoop(gateway, ToolRegistry(listOf(hora, clima)), nativeToolCalls = false)
+        val answer = loop.run(messages(), ctx())
+
+        assertEquals(1, hora.calls)
+        assertEquals(1, clima.calls)
+        val ids = answer.toolCalls.map { it.callId }
+        assertEquals(ids.toSet().size, ids.size, "dos llamadas de la misma ronda no comparten id: $ids")
+    }
+
+    @Test
+    fun `si la ronda se corta las llamadas que faltan se responden como omitidas`() = runTest {
+        val rota = FakeTool("rota", failWith = "falló")
+        val otra = FakeTool("otra")
+        val gateway = ScriptedGateway(
+            listOf(
+                listOf(
+                    LlmChunk.ToolCall(id = "a", name = "rota", argsJson = "{}"),
+                    LlmChunk.ToolCall(id = "b", name = "rota", argsJson = "{}"),
+                    LlmChunk.ToolCall(id = "c", name = "rota", argsJson = "{}"),
+                    LlmChunk.ToolCall(id = "d", name = "otra", argsJson = "{}"),
+                ),
+                listOf(text("no tenía que llegar")),
+            ),
+        )
+        val loop = AgentLoop(gateway, ToolRegistry(listOf(rota, otra)), nativeToolCalls = true)
+        loop.run(messages(), ctx())
+
+        assertEquals(3, rota.calls, "tres errores seguidos cortan el bucle")
+        assertEquals(0, otra.calls, "lo que queda después del corte no se ejecuta")
+    }
+
+    @Test
+    fun `reemplazar herramientas mientras el agente las lee no rompe`() {
+        val registro = ToolRegistry(listOf(FakeTool("fija")))
+        val mcp = object : Tool {
+            override val spec = ToolSpec("mcp__a__b", "de un servidor")
+            override val origin = ToolOrigin.MCP
+            override suspend fun execute(args: JsonObject, ctx: ToolContext) = ToolResult.Ok("ok")
+        }
+        val errores = java.util.concurrent.atomic.AtomicInteger()
+        val faltantes = java.util.concurrent.atomic.AtomicInteger()
+        val escritor = Thread {
+            repeat(10_000) { registro.replaceOrigin(ToolOrigin.MCP, if (it % 2 == 0) listOf(mcp) else listOf(mcp)) }
+        }
+        val lector = Thread {
+            repeat(10_000) {
+                try {
+                    registro.specs()
+                    if (registro.byName("fija") == null) faltantes.incrementAndGet()
+                    registro.describe()
+                } catch (e: Exception) {
+                    errores.incrementAndGet()
+                }
+            }
+        }
+        escritor.start(); lector.start()
+        escritor.join(); lector.join()
+        assertEquals(0, errores.get(), "leer mientras se reemplaza no puede lanzar")
+        assertEquals(0, faltantes.get(), "una herramienta que no se toca nunca desaparece")
+    }
 }

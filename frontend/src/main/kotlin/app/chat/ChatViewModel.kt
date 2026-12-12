@@ -11,6 +11,7 @@ import app.core.ModelCatalogKind
 import app.core.Screen
 import app.core.VozFase
 import app.core.UiAttachment
+import app.core.finishToolCard
 import app.core.UiCitation
 import app.core.UiDocsFile
 import app.core.UiMessage
@@ -612,20 +613,13 @@ class ChatViewModel {
                                 }
                             }
                             is AgentEvent.ToolStart -> {
-                                cards = cards + UiToolCall(ev.name, ev.argsJson, null, "")
+                                cards = cards + UiToolCall(ev.name, ev.argsJson, null, "", ev.callId)
                                 if (activeChatId == originChatId) {
                                     updateLast(sb.toString(), sourceLabels, cards, attachments)
                                 }
                             }
                             is AgentEvent.ToolEnd -> {
-                                val i = cards.indexOfLast { it.name == ev.name && it.ok == null }
-                                cards = if (i >= 0) {
-                                    cards.withIndex().map { (j, c) ->
-                                        if (j == i) c.copy(ok = ev.ok, result = ev.result) else c
-                                    }
-                                } else {
-                                    cards + UiToolCall(ev.name, "", ev.ok, ev.result)
-                                }
+                                cards = cards.finishToolCard(ev.callId, ev.name, ev.ok, ev.result)
                                 // Archivos producidos por la herramienta (adjuntos).
                                 if (ev.artifacts.isNotEmpty()) {
                                     attachments = attachments + ev.artifacts.map {
