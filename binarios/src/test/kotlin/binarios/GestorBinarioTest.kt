@@ -250,6 +250,7 @@ class GestorBinarioTest {
         red.sinConexion = true
         assertTrue(g.prepararArranque().exists())
         assertInstanceOf(Actualizacion.SinConexion::class.java, g.buscarActualizacion())
+        Unit // JUnit no corre un test que devuelve un valor
     }
 
     @Test
