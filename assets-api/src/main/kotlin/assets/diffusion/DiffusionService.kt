@@ -90,6 +90,10 @@ data class DiffusionResult(
     val licenseWarning: String?,
 )
 
+/** Regex del armado del prompt: se compilan una vez y no en cada generación. */
+private val PIXEL_ART_TRIGGER = Regex("""(?i)\bpixel\s*art\b""")
+private val ESPACIOS = Regex("""\s+""")
+
 /**
  * Orquestador local de `Pixel Art XL` (SDXL 1.0 + VAE fp16-fix + LoRA + LCM opcional)
  * vía `stable-diffusion.cpp`, encadenado al post-procesado pixel-perfect de `FunshiEngineAssets`.
@@ -136,7 +140,7 @@ class DiffusionService(
         val lcmStem = config.sdLcmLoraModel.removeSuffix(".safetensors")
 
         val cleanPrompt = request.prompt.trim().let { p ->
-            if (isV11) p.replace(Regex("""(?i)\bpixel\s*art\b"""), "").replace(Regex("""\s+"""), " ").trim()
+            if (isV11) p.replace(PIXEL_ART_TRIGGER, "").replace(ESPACIOS, " ").trim()
             else p
         }
         val isoPrefix = if (request.isometric) "isometric, " else ""

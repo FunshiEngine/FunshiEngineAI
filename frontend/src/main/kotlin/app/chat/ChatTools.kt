@@ -134,47 +134,47 @@ internal fun mcpArgsText(args: List<String>): String = args.joinToString("\n")
 
 /** Interruptor general de herramientas. */
 internal fun ChatViewModel.setToolsEnabled(enabled: Boolean) {
-    config = config.copy(tools = config.tools.copy(enabled = enabled)).save()
+    config = config.copy(tools = config.tools.copy(enabled = enabled)).saveLater()
     rebuildLocalTools()
 }
 
 /** Timeout por herramienta, en segundos. */
 internal fun ChatViewModel.setToolTimeoutSeconds(seconds: Long) {
-    config = config.copy(tools = config.tools.copy(timeoutMs = seconds.coerceAtLeast(0) * 1000)).save()
+    config = config.copy(tools = config.tools.copy(timeoutMs = seconds.coerceAtLeast(0) * 1000)).saveLater()
 }
 
 /** Carpeta de salidas (relativa a la carpeta de la app). */
 internal fun ChatViewModel.setOutputsDir(dir: String) {
-    config = config.copy(outputs = config.outputs.copy(dir = dir.trim().ifBlank { "outputs" })).save()
+    config = config.copy(outputs = config.outputs.copy(dir = dir.trim().ifBlank { "outputs" })).saveLater()
 }
 
 /** Tope por archivo creado, en MB. */
 internal fun ChatViewModel.setMaxFileMb(mb: Long) {
-    config = config.copy(outputs = config.outputs.copy(maxFileMb = mb.toInt().coerceAtLeast(1))).save()
+    config = config.copy(outputs = config.outputs.copy(maxFileMb = mb.toInt().coerceAtLeast(1))).saveLater()
     rebuildLocalTools()
 }
 
 /** Tope por descarga, en MB. */
 internal fun ChatViewModel.setMaxDownloadMb(mb: Long) {
-    config = config.copy(outputs = config.outputs.copy(maxDownloadMb = mb.toInt().coerceAtLeast(1))).save()
+    config = config.copy(outputs = config.outputs.copy(maxDownloadMb = mb.toInt().coerceAtLeast(1))).saveLater()
     rebuildLocalTools()
 }
 
 /** Motor de LaTeX forzado (vacío = autodetectar). */
 internal fun ChatViewModel.setLatexEngine(engine: String) {
-    config = config.copy(latex = config.latex.copy(engine = engine.trim().lowercase())).save()
+    config = config.copy(latex = config.latex.copy(engine = engine.trim().lowercase())).saveLater()
     rebuildLocalTools()
 }
 
 /** Timeout de compilación LaTeX, en segundos. */
 internal fun ChatViewModel.setLatexTimeoutSeconds(seconds: Long) {
-    config = config.copy(latex = config.latex.copy(timeoutMs = seconds.coerceAtLeast(1) * 1000)).save()
+    config = config.copy(latex = config.latex.copy(timeoutMs = seconds.coerceAtLeast(1) * 1000)).saveLater()
     rebuildLocalTools()
 }
 
 /** Timeout de las peticiones MCP, en segundos. */
 internal fun ChatViewModel.setMcpTimeoutSeconds(seconds: Long) {
-    config = config.copy(mcp = config.mcp.copy(timeoutMs = seconds.coerceAtLeast(1) * 1000)).save()
+    config = config.copy(mcp = config.mcp.copy(timeoutMs = seconds.coerceAtLeast(1) * 1000)).saveLater()
     // El timeout vive en el conector: hay que reconectar para que aplique.
     scope.launch { refreshMcpTools() }
 }
@@ -183,7 +183,7 @@ internal fun ChatViewModel.setMcpTimeoutSeconds(seconds: Long) {
 internal fun ChatViewModel.addMcpServer() {
     val id = "servidor-${config.mcp.servers.size + 1}"
     val servidores = config.mcp.servers + McpServerConfig(id = id, name = id)
-    config = config.copy(mcp = config.mcp.copy(servers = servidores)).save()
+    config = config.copy(mcp = config.mcp.copy(servers = servidores)).saveLater()
     scope.launch { refreshMcpTools() }
 }
 
@@ -192,7 +192,7 @@ internal fun ChatViewModel.updateMcpServer(index: Int, transform: (McpServerConf
     val servidores = config.mcp.servers.toMutableList()
     if (index !in servidores.indices) return
     servidores[index] = transform(servidores[index])
-    config = config.copy(mcp = config.mcp.copy(servers = servidores)).save()
+    config = config.copy(mcp = config.mcp.copy(servers = servidores)).saveLater()
     scope.launch { refreshMcpTools() }
 }
 
@@ -201,6 +201,6 @@ internal fun ChatViewModel.removeMcpServer(index: Int) {
     val servidores = config.mcp.servers.toMutableList()
     if (index !in servidores.indices) return
     servidores.removeAt(index)
-    config = config.copy(mcp = config.mcp.copy(servers = servidores)).save()
+    config = config.copy(mcp = config.mcp.copy(servers = servidores)).saveLater()
     scope.launch { refreshMcpTools() }
 }

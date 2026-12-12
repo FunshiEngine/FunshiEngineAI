@@ -19,8 +19,6 @@ import assets.pipeline.HybridPixelPipeline
 import binarios.DescriptorStableDiffusion
 import binarios.DetectorHardware
 import binarios.GestorBinario
-import binarios.Plataforma
-import binarios.SistemaReal
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -138,7 +136,7 @@ class AssetsState(private val vm: ChatViewModel) {
                 )
             }
             val hw = withContext(Dispatchers.IO) {
-                runCatching { DetectorHardware(SistemaReal, Plataforma.actual()).detectar() }.getOrNull()
+                runCatching { DetectorHardware.compartido(forzar = true) }.getOrNull()
             }
             hardwareSummary = hw?.resumen() ?: "Hardware no detectado"
             sdBinaryPath = withContext(Dispatchers.IO) { resolveSdBinary() }
@@ -594,7 +592,7 @@ class AssetsState(private val vm: ChatViewModel) {
                 val agent = gw?.let { PixelArtAgent(it, client) }
                 val diff = if (needsDiff) DiffusionService(modelsRoot, client) else null
                 val hw = withContext(Dispatchers.IO) {
-                    runCatching { DetectorHardware(SistemaReal, Plataforma.actual()).detectar() }.getOrNull()
+                    runCatching { DetectorHardware.compartido() }.getOrNull()
                 }
                 val pipeline = HybridPixelPipeline(
                     assets = client,
@@ -890,7 +888,7 @@ class AssetsState(private val vm: ChatViewModel) {
                 }
                 vm.config = vm.config.copy(
                     assets = vm.config.assets.copy(sdLoraModel = meta.fileName),
-                ).save()
+                ).saveLater()
                 licenseWarning = if (!meta.commercialUseAllowed) {
                     "Importado ${meta.fileName} — ${meta.license}."
                 } else null

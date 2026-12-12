@@ -84,7 +84,7 @@ internal fun ChatViewModel.motivoSinVision(): String =
 
 /** Elige la API que responde las imágenes cuando el motor no ve (null = ninguna). */
 internal fun ChatViewModel.setApiVision(id: String?) {
-    config = config.copy(llm = config.llm.copy(visionApiId = id)).save()
+    config = config.copy(llm = config.llm.copy(visionApiId = id)).saveLater()
     refreshLists()
 }
 

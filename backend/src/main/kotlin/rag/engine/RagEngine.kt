@@ -33,11 +33,19 @@ class RagEngine(
     /** Gateway en uso (por si el caller arma un AgentLoop con el mismo motor). */
     val gateway: LlmGateway get() = llm
 
-    /** Se lee en cada pregunta: puedes editar el archivo sin reiniciar la app. */
+    /** Último prompt leído, con la ruta y la fecha de modificación del archivo. */
+    @Volatile private var promptLeido: Triple<java.nio.file.Path, java.nio.file.attribute.FileTime, String>? = null
+
+    /**
+     * Se puede editar el archivo sin reiniciar la app: se vuelve a leer sólo si
+     * cambió su fecha de modificación (antes se leía en cada pregunta).
+     */
     private fun systemPrompt(): String {
         val file = AppPaths.resolve(cfg.systemPromptFile)
-        return if (Files.exists(file)) Files.readString(file)
-        else "Responde únicamente con la información del CONTEXTO. Si no está, dilo."
+        val fecha = runCatching { Files.getLastModifiedTime(file) }.getOrNull()
+            ?: return "Responde únicamente con la información del CONTEXTO. Si no está, dilo."
+        promptLeido?.let { (ruta, cuando, texto) -> if (ruta == file && cuando == fecha) return texto }
+        return Files.readString(file).also { promptLeido = Triple(file, fecha, it) }
     }
 
     /**

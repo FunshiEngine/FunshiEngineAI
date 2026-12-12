@@ -14,6 +14,20 @@ de modelos reales ni de binarios instalados.
 
 Los informes quedan en `<módulo>/build/reports/tests/test/index.html`.
 
+### Pruebas de tiempos
+
+```bash
+./gradlew perfTest             # backend y uml
+./gradlew :backend:perfTest    # un módulo
+```
+
+Las pruebas marcadas con `@Tag("perf")` (`rag.perf.RendimientoRagTest` y
+`uml.perf.RendimientoUmlTest`) no corren con `test` ni en la CI, porque los tiempos dependen de
+la máquina. Miden el índice BM25 con 20.000 fragmentos (y el recorrido lineal anterior como
+referencia), el troceado de 2.000 documentos y el layout de diagramas de clases grandes, e
+imprimen una línea `[perf]` por medición. No fallan por tiempo: sirven para comparar antes y
+después de un cambio en la misma máquina.
+
 ## Dónde viven
 
 Cada módulo tiene sus tests en `src/test/kotlin/`, con el mismo paquete que el código que
@@ -170,6 +184,8 @@ recorte, parseo, búsqueda), y Compose queda para la verificación manual.
 | `McpStdioProcessTest` | El mismo protocolo contra un proceso real: la JVM del test hace de servidor (`FakeMcpServer`) |
 | `McpManagerTest` · `McpToolAdapterTest` | Varios servidores con un conector falso; una herramienta remota se comporta como una propia |
 | `ChunkerTest` · `Bm25IndexTest` · `KnowledgeBaseTest` | Troceado por secciones, orden de relevancia y carga de las fuentes |
+| `Bm25EquivalenciaTest` | El índice invertido devuelve los mismos fragmentos, en el mismo orden y con el mismo puntaje que el recorrido lineal anterior (`Bm25IndexLineal`, que queda en los tests como referencia) |
+| `DeferredWriterTest` | El guardado en segundo plano junta escrituras seguidas, `writeNow` gana a una pendiente y `flush` no pierde nada al cerrar |
 | `IdiomaTest` | El idioma de documentos y preguntas, y una sola versión por documento traducido |
 | `RagEngineTest` | Lo que ve el modelo: contexto numerado, historial recortado y prompt de sistema |
 | `CitationVerifierTest` | Cita literal, paráfrasis, nombre o número inventado, fuente inexistente y respuesta sin citas |
@@ -185,6 +201,7 @@ recorte, parseo, búsqueda), y Compose queda para la verificación manual.
 
 | Test | Por qué existe |
 |---|---|
+| `NivelesTest` | Los niveles del layout salen por el camino más largo, un ciclo se corta y una cadena de 20.000 nodos no desborda la pila |
 | `MermaidCodecTest` | Los cuatro tipos se parsean, las líneas desconocidas son avisos, los errores llevan su línea y `extraerMermaid` toma el bloque correcto. En el layout, ninguna flecha de clases atraviesa una caja y dos padres no comparten carril |
 
 ### frontend

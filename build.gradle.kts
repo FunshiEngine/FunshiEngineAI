@@ -20,3 +20,10 @@ subprojects {
         extensions.configure<KotlinJvmProjectExtension> { jvmToolchain(jdkDelProyecto) }
     }
 }
+
+// `./gradlew perfTest`: mediciones de búsqueda, chunker y layout UML (ver doc/TESTING.md).
+tasks.register("perfTest") {
+    description = "Corre las pruebas de rendimiento de todos los módulos que las tienen."
+    group = "verification"
+    dependsOn(":backend:perfTest", ":uml:perfTest")
+}

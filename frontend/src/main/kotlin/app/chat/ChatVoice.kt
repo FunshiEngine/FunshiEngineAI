@@ -611,45 +611,45 @@ internal fun ChatViewModel.whisperModelReady(): Boolean {
 
 /** Interruptor general de la voz. */
 internal fun ChatViewModel.setVoiceEnabled(enabled: Boolean) {
-    config = config.copy(voice = config.voice.copy(enabled = enabled)).save()
+    config = config.copy(voice = config.voice.copy(enabled = enabled)).saveLater()
 }
 
 /** Motor de dictado. */
 internal fun ChatViewModel.setSttProvider(provider: String) {
     val p = SttProvider.fromName(provider) ?: return
-    config = config.copy(voice = config.voice.copy(stt = config.voice.stt.copy(provider = p))).save()
+    config = config.copy(voice = config.voice.copy(stt = config.voice.stt.copy(provider = p))).saveLater()
 }
 
 /** URL base del servicio de transcripción. */
 internal fun ChatViewModel.setSttBaseUrl(url: String) {
-    config = config.copy(voice = config.voice.copy(stt = config.voice.stt.copy(baseUrl = url.trim()))).save()
+    config = config.copy(voice = config.voice.copy(stt = config.voice.stt.copy(baseUrl = url.trim()))).saveLater()
 }
 
 /** Modelo de transcripción. */
 internal fun ChatViewModel.setSttModel(model: String) {
-    config = config.copy(voice = config.voice.copy(stt = config.voice.stt.copy(model = model.trim()))).save()
+    config = config.copy(voice = config.voice.copy(stt = config.voice.stt.copy(model = model.trim()))).saveLater()
 }
 
 /** Idioma forzado de la transcripción (vacío = que lo detecte). */
 internal fun ChatViewModel.setSttLanguage(language: String) {
-    config = config.copy(voice = config.voice.copy(stt = config.voice.stt.copy(language = language.trim()))).save()
+    config = config.copy(voice = config.voice.copy(stt = config.voice.stt.copy(language = language.trim()))).saveLater()
 }
 
 /** Ruta del binario de whisper.cpp (vacío = autodetectar). */
 internal fun ChatViewModel.setWhisperCliPath(path: String) {
-    config = config.copy(voice = config.voice.copy(stt = config.voice.stt.copy(whisperCliPath = path.trim()))).save()
+    config = config.copy(voice = config.voice.copy(stt = config.voice.stt.copy(whisperCliPath = path.trim()))).saveLater()
 }
 
 /** Ruta del modelo GGML de whisper. */
 internal fun ChatViewModel.setWhisperModelPath(path: String) {
-    config = config.copy(voice = config.voice.copy(stt = config.voice.stt.copy(whisperModelPath = path.trim()))).save()
+    config = config.copy(voice = config.voice.copy(stt = config.voice.stt.copy(whisperModelPath = path.trim()))).saveLater()
 }
 
 /** Timeout de la transcripción, en segundos. */
 internal fun ChatViewModel.setSttTimeoutSeconds(seconds: Long) {
     config = config.copy(
         voice = config.voice.copy(stt = config.voice.stt.copy(timeoutMs = seconds.coerceAtLeast(1) * 1000)),
-    ).save()
+    ).saveLater()
 }
 
 /** Motor de locución. */
@@ -662,36 +662,36 @@ internal fun ChatViewModel.setTtsProvider(provider: String) {
     } else {
         config.voice.tts.sherpaVoz
     }
-    config = config.copy(voice = config.voice.copy(tts = config.voice.tts.copy(provider = p, sherpaVoz = voz))).save()
+    config = config.copy(voice = config.voice.copy(tts = config.voice.tts.copy(provider = p, sherpaVoz = voz))).saveLater()
 }
 
 /** URL base del servicio de locución. */
 internal fun ChatViewModel.setTtsBaseUrl(url: String) {
-    config = config.copy(voice = config.voice.copy(tts = config.voice.tts.copy(baseUrl = url.trim()))).save()
+    config = config.copy(voice = config.voice.copy(tts = config.voice.tts.copy(baseUrl = url.trim()))).saveLater()
 }
 
 /** Modelo de locución. */
 internal fun ChatViewModel.setTtsModel(model: String) {
-    config = config.copy(voice = config.voice.copy(tts = config.voice.tts.copy(model = model.trim()))).save()
+    config = config.copy(voice = config.voice.copy(tts = config.voice.tts.copy(model = model.trim()))).saveLater()
 }
 
 /** Voz del motor de locución. */
 internal fun ChatViewModel.setTtsVoice(voice: String) {
-    config = config.copy(voice = config.voice.copy(tts = config.voice.tts.copy(voice = voice.trim()))).save()
+    config = config.copy(voice = config.voice.copy(tts = config.voice.tts.copy(voice = voice.trim()))).saveLater()
 }
 
 /** Velocidad de la locución. */
 internal fun ChatViewModel.setTtsSpeed(speed: Float) {
     config = config.copy(
         voice = config.voice.copy(tts = config.voice.tts.copy(speed = speed.coerceIn(0.5f, 2.0f))),
-    ).save()
+    ).saveLater()
 }
 
 /** Timeout de la locución, en segundos. */
 internal fun ChatViewModel.setTtsTimeoutSeconds(seconds: Long) {
     config = config.copy(
         voice = config.voice.copy(tts = config.voice.tts.copy(timeoutMs = seconds.coerceAtLeast(1) * 1000)),
-    ).save()
+    ).saveLater()
 }
 
 /**
@@ -701,52 +701,52 @@ internal fun ChatViewModel.setTtsTimeoutSeconds(seconds: Long) {
 internal fun ChatViewModel.setAvisoVozLenta(mostrar: Boolean) {
     config = config.copy(
         voice = config.voice.copy(tts = config.voice.tts.copy(avisoKokoroOculto = !mostrar)),
-    ).save()
+    ).saveLater()
 }
 
 /** Tasa de muestreo de la captura. */
 internal fun ChatViewModel.setCaptureSampleRate(rate: Int) {
     config = config.copy(
         voice = config.voice.copy(capture = config.voice.capture.copy(sampleRate = rate.coerceIn(8_000, 48_000))),
-    ).save()
+    ).saveLater()
 }
 
 /** Umbral de silencio (0..1). */
 internal fun ChatViewModel.setSilenceThreshold(value: Float) {
     config = config.copy(
         voice = config.voice.copy(capture = config.voice.capture.copy(silenceThreshold = value.coerceIn(0f, 1f))),
-    ).save()
+    ).saveLater()
 }
 
 /** Silencio (ms) que cierra la frase. */
 internal fun ChatViewModel.setSilenceTimeoutMs(ms: Long) {
     config = config.copy(
         voice = config.voice.copy(capture = config.voice.capture.copy(silenceTimeoutMs = ms.coerceAtLeast(100))),
-    ).save()
+    ).saveLater()
 }
 
 /** Voz mínima (ms) para dar la frase por válida. */
 internal fun ChatViewModel.setMinRecordingMs(ms: Long) {
     config = config.copy(
         voice = config.voice.copy(capture = config.voice.capture.copy(minRecordingMs = ms.coerceAtLeast(0))),
-    ).save()
+    ).saveLater()
 }
 
 /** Tope de la grabación (ms). */
 internal fun ChatViewModel.setMaxRecordingMs(ms: Long) {
     config = config.copy(
         voice = config.voice.copy(capture = config.voice.capture.copy(maxRecordingMs = ms.coerceAtLeast(1000))),
-    ).save()
+    ).saveLater()
 }
 
 /** Leer en voz alta las respuestas. */
 internal fun ChatViewModel.setSpeakAnswers(on: Boolean) {
-    config = config.copy(voice = config.voice.copy(speakAnswers = on)).save()
+    config = config.copy(voice = config.voice.copy(speakAnswers = on)).saveLater()
 }
 
 /** Tope de caracteres que se leen en voz alta. */
 internal fun ChatViewModel.setMaxSpeakChars(chars: Int) {
-    config = config.copy(voice = config.voice.copy(maxSpeakChars = chars.coerceAtLeast(0))).save()
+    config = config.copy(voice = config.voice.copy(maxSpeakChars = chars.coerceAtLeast(0))).saveLater()
 }
 
 /** Espera entre sondeos del estado "ocupado" (ms). */
