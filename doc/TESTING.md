@@ -140,6 +140,8 @@ recorte, parseo, búsqueda), y Compose queda para la verificación manual.
 | `FallosTest` | `clasificarFallo` separa la culpa de la versión, de la variante, del modelo, de la memoria y del puerto |
 | `GestorBinarioTest` | La política completa: instalar, activar la pendiente, volver a la anterior, marcar rota, descartar variante y no reinstalar lo roto |
 | `DescriptorSherpaTest` | Los assets de sherpa-onnx se eligen bien por plataforma |
+| `ProcesoAdministradoTest` | Un programa externo devuelve stdout y stderr con su código, y al vencer el plazo o cancelar la espera muere junto con sus hijos |
+| `PerfilCompartidoTest` | El hardware se detecta una vez por proceso y `forzar` vuelve a detectarlo |
 
 ### llm-api
 
@@ -157,6 +159,7 @@ recorte, parseo, búsqueda), y Compose queda para la verificación manual.
 |---|---|
 | `PixelArtEngineTest` | El agente pintor con tool calls nativas y por prompt, el importador de LoRA y la receta de difusión del pipeline híbrido |
 | `JsonlAssetsBridgeTest` | El puente con `FunshiAssets --serve-jsonl` contra un proceso real (`FakeFunshiAssets` en otra JVM): ida y vuelta, variables de entorno, `ok:false`, respuesta no JSON, `\r\n` de Windows, reinicio con reintento, ejecutable inexistente, cierre, timeout real con un proceso colgado, cancelación, stderr que no traba y su última línea en el error |
+| `JsonlChannelTest` | El canal por `id`: respuestas en otro orden, ruido e ids desconocidos, objeto sin `id`, demasiado ruido y fin de la entrada |
 
 ### voice-api
 
