@@ -69,11 +69,16 @@ data class Registro(
             Registro()
         }
 
+        /** Ordena las escrituras de este proceso (ver [escribir]). */
+        private val escrituras = Any()
+
         /**
          * Escritura atómica: un corte a mitad no deja un JSON a medias. El temporal tiene
          * nombre único para que dos escrituras a la vez no se pisen el mismo archivo.
+         * Dentro del proceso se escribe de a una: en Windows, dos reemplazos a la vez
+         * sobre el mismo destino hacen fallar a uno (entre procesos lo ordena [bloquear]).
          */
-        fun escribir(base: Path, registro: Registro) {
+        fun escribir(base: Path, registro: Registro): Unit = synchronized(escrituras) {
             Files.createDirectories(base)
             val tmp = Files.createTempFile(base, "installed.json.", ".tmp")
             try {
