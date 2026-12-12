@@ -1,6 +1,11 @@
 package rag.retrieval
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import rag.config.AppPaths
 import rag.config.RagConfig
@@ -27,10 +32,29 @@ class KnowledgeBase(private val cfg: RagConfig) {
         val docs = mutableListOf<Doc>()
         val warnings = mutableListOf<String>()
 
-        for (g in cfg.githubSources) {
-            onStatus("Descargando ${g.owner}/${g.repo}…")
-            runCatching { GithubDocsSource(g, exts, cache).load() }
-                .onSuccess { docs += it }
+        // Los repos se bajan en paralelo (hasta [DESCARGAS_SIMULTANEAS] a la vez):
+        // con varias fuentes, el arranque pasa de la suma de las descargas a la
+        // más lenta. Dos fuentes del mismo repo comparten el zip de la caché,
+        // así que esas van en orden dentro de un mismo grupo.
+        val porRepo = cfg.githubSources.withIndex().groupBy { (_, g) -> g.owner to g.repo }.values
+        val limite = Semaphore(DESCARGAS_SIMULTANEAS)
+        val resultados = coroutineScope {
+            porRepo.map { grupo ->
+                async {
+                    limite.withPermit {
+                        grupo.map { (i, g) ->
+                            onStatus("Descargando ${g.owner}/${g.repo}…")
+                            i to runCatching { GithubDocsSource(g, exts, cache).load() }
+                        }
+                    }
+                }
+            }.awaitAll().flatten().sortedBy { it.first }
+        }
+        // Mismo orden que la configuración, para que el índice no dependa de
+        // qué descarga terminó primero.
+        for ((i, r) in resultados) {
+            val g = cfg.githubSources[i]
+            r.onSuccess { docs += it }
                 .onFailure { warnings += "${g.owner}/${g.repo}: ${it.message}" }
         }
         for (d in cfg.internalDocsDirs) {
@@ -60,4 +84,9 @@ class KnowledgeBase(private val cfg: RagConfig) {
 
     /** Idiomas presentes en la documentación indexada (para la UI). */
     fun idiomas(): Set<String> = index.idiomas()
+
+    private companion object {
+        /** Descargas de GitHub en paralelo como máximo (no saturar la red ni el rate limit). */
+        const val DESCARGAS_SIMULTANEAS = 4
+    }
 }

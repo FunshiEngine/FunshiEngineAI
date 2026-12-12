@@ -314,4 +314,32 @@ class OpenAiCompatibleGatewayTest {
         assertTrue(e.retryable, "un servidor caído se puede reintentar")
         assertTrue("servidor local" in e.message, e.message)
     }
+
+    @Test
+    fun `un error HTTP de un servidor local se atribuye a llama-server`() {
+        // El servidor de prueba escucha en 127.0.0.1: es un endpoint local.
+        status = 500
+        cuerpo = "server error"
+        val e = pedirYCapturarError()
+        assertTrue(e.message!!.contains("llama-server"), e.message)
+    }
+
+    @Test
+    fun `un error a mitad del stream se informa en vez de terminar vacio`() {
+        lineasSse = listOf(
+            """{"choices":[{"delta":{"content":"ho"}}]}""",
+            """{"error":{"code":400,"message":"the request exceeds the context size"}}""",
+            "[DONE]",
+        )
+        val e = pedirYCapturarError()
+        assertEquals(LlmErrorCode.CONTEXTO_AGOTADO, e.code)
+    }
+
+    @Test
+    fun `un error en el stream sin codigo cuenta como fallo del servidor`() {
+        lineasSse = listOf("""{"error":{"message":"upstream exploded"}}""", "[DONE]")
+        val e = pedirYCapturarError()
+        assertEquals(LlmErrorCode.MODELO_NO_DISPONIBLE, e.code)
+        assertTrue(e.message!!.contains("upstream exploded"), e.message)
+    }
 }

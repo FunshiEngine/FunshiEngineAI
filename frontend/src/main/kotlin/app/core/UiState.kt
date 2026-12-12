@@ -48,7 +48,29 @@ data class UiToolCall(
     /** null = todavía ejecutándose. */
     val ok: Boolean? = null,
     val result: String = "",
+    /** Id de la llamada (vacío en mensajes guardados antes de tenerlo). */
+    val callId: String = "",
 )
+
+/**
+ * Marca como terminada la tarjeta de la llamada [callId]. Se empareja por id y
+ * no por nombre: en una misma ronda puede haber dos llamadas en curso a la
+ * misma herramienta (dos `web_fetch`, por ejemplo). Sin id, se usa la última
+ * tarjeta en curso con ese nombre, como antes. Si no hay tarjeta, se agrega.
+ */
+fun List<UiToolCall>.finishToolCard(callId: String, name: String, ok: Boolean, result: String): List<UiToolCall> {
+    val porId = if (callId.isNotEmpty()) indexOfLast { it.callId == callId && it.ok == null } else -1
+    val i = if (porId >= 0) {
+        porId
+    } else {
+        indexOfLast { it.name == name && it.ok == null && (callId.isEmpty() || it.callId.isEmpty()) }
+    }
+    return if (i >= 0) {
+        mapIndexed { j, c -> if (j == i) c.copy(ok = ok, result = result) else c }
+    } else {
+        this + UiToolCall(name, "", ok, result, callId)
+    }
+}
 
 /**
  * Archivo que el modelo creó o descargó durante la respuesta (adjunto del

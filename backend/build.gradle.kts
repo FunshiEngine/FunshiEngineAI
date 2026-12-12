@@ -27,7 +27,7 @@ tasks.processResources {
 }
 
 tasks.test {
-    useJUnitPlatform()
+    useJUnitPlatform { excludeTags("perf") }
     systemProperty("funshi.appVersion", appVersion.get())
     // Los tests tocan AWT (render de math) y Swing: nunca un escritorio.
     systemProperty("java.awt.headless", "true")
@@ -38,4 +38,17 @@ tasks.test {
         events("failed", "skipped")
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
     }
+}
+
+// Pruebas de rendimiento (etiqueta "perf"): imprimen tiempos y nunca fallan por
+// tiempo. No corren con `test` ni en la CI: `./gradlew perfTest` antes y después.
+val perfTest by tasks.registering(Test::class) {
+    description = "Pruebas de rendimiento: imprimen tiempos, no fallan por tiempo."
+    group = "verification"
+    testClassesDirs = sourceSets["test"].output.classesDirs
+    classpath = sourceSets["test"].runtimeClasspath
+    useJUnitPlatform { includeTags("perf") }
+    systemProperty("java.awt.headless", "true")
+    outputs.upToDateWhen { false }
+    testLogging { showStandardStreams = true }
 }

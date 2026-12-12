@@ -2,7 +2,6 @@ package binarios
 
 import java.nio.file.Files
 import java.nio.file.Path
-import java.util.concurrent.TimeUnit
 
 /** Sistema operativo para el que se busca un binario. */
 enum class So { LINUX, MACOS, WINDOWS, OTRO }
@@ -65,19 +64,7 @@ interface Sistema {
 /** El sistema real. */
 object SistemaReal : Sistema {
     override fun ejecutar(cmd: List<String>, timeoutMs: Long): Salida? = try {
-        val p = ProcessBuilder(cmd).redirectErrorStream(true).start()
-        // La salida se lee en otro hilo: un proceso que escribe mucho no se bloquea.
-        val texto = StringBuilder()
-        val lector = Thread {
-            runCatching { p.inputStream.bufferedReader().use { texto.append(it.readText()) } }
-        }.apply { isDaemon = true; start() }
-        if (!p.waitFor(timeoutMs, TimeUnit.MILLISECONDS)) {
-            p.destroyForcibly()
-            null
-        } else {
-            lector.join(1_000)
-            Salida(p.exitValue(), synchronized(texto) { texto.toString() })
-        }
+        ProcesoAdministrado.lanzar(cmd).esperar(timeoutMs)
     } catch (_: Exception) {
         null
     }

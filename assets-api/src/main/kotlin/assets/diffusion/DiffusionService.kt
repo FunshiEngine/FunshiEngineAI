@@ -4,7 +4,7 @@ import assets.bridge.AssetsClient
 import assets.bridge.PixelQuantizeResult
 import assets.config.AssetsConfig
 import binarios.PerfilHardware
-import kotlinx.coroutines.CancellationException
+import binarios.ProcesoAdministrado
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.nio.file.Files
@@ -34,20 +34,15 @@ class JvmSdProcessRunner : SdProcessRunner {
         withContext(Dispatchers.IO) {
             Files.createDirectories(workDir)
             val cmd = listOf(executable.toAbsolutePath().normalize().toString()) + args
-            val pb = ProcessBuilder(cmd).directory(workDir.toFile()).redirectErrorStream(true)
-            val proc = try {
-                pb.start()
+            val proceso = try {
+                ProcesoAdministrado.lanzar(cmd, workDir)
             } catch (e: Exception) {
                 throw DiffusionException("sd_spawn_failed", "No se pudo lanzar stable-diffusion.cpp: ${e.message}", cause = e)
             }
-            try {
-                val out = proc.inputStream.bufferedReader().readText()
-                val exit = proc.waitFor()
-                SdProcessResult(exit, out)
-            } catch (e: CancellationException) {
-                runCatching { proc.destroyForcibly() }
-                throw e
-            }
+            // Si se cancela el pedido, ProcesoAdministrado mata sd y sus hijos: antes
+            // cancelar no frenaba el proceso y dejaba la GPU ocupada.
+            val salida = proceso.esperar()
+            SdProcessResult(salida.codigo, salida.texto)
         }
 }
 
@@ -76,6 +71,10 @@ data class DiffusionResult(
     val commandArgs: List<String>,
     val licenseWarning: String?,
 )
+
+/** Regex del armado del prompt: se compilan una vez y no en cada generación. */
+private val PIXEL_ART_TRIGGER = Regex("""(?i)\bpixel\s*art\b""")
+private val ESPACIOS = Regex("""\s+""")
 
 /**
  * Orquestador local de `Pixel Art XL` (SDXL 1.0 + VAE fp16-fix + LoRA + LCM opcional)
@@ -123,7 +122,7 @@ class DiffusionService(
         val lcmStem = config.sdLcmLoraModel.removeSuffix(".safetensors")
 
         val cleanPrompt = request.prompt.trim().let { p ->
-            if (isV11) p.replace(Regex("""(?i)\bpixel\s*art\b"""), "").replace(Regex("""\s+"""), " ").trim()
+            if (isV11) p.replace(PIXEL_ART_TRIGGER, "").replace(ESPACIOS, " ").trim()
             else p
         }
         val isoPrefix = if (request.isometric) "isometric, " else ""

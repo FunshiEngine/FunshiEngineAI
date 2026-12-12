@@ -14,6 +14,20 @@ de modelos reales ni de binarios instalados.
 
 Los informes quedan en `<módulo>/build/reports/tests/test/index.html`.
 
+### Pruebas de tiempos
+
+```bash
+./gradlew perfTest             # backend y uml
+./gradlew :backend:perfTest    # un módulo
+```
+
+Las pruebas marcadas con `@Tag("perf")` (`rag.perf.RendimientoRagTest` y
+`uml.perf.RendimientoUmlTest`) no corren con `test` ni en la CI, porque los tiempos dependen de
+la máquina. Miden el índice BM25 con 20.000 fragmentos (y el recorrido lineal anterior como
+referencia), el troceado de 2.000 documentos y el layout de diagramas de clases grandes, e
+imprimen una línea `[perf]` por medición. No fallan por tiempo: sirven para comparar antes y
+después de un cambio en la misma máquina.
+
 ## Dónde viven
 
 Cada módulo tiene sus tests en `src/test/kotlin/`, con el mismo paquete que el código que
@@ -126,6 +140,8 @@ recorte, parseo, búsqueda), y Compose queda para la verificación manual.
 | `FallosTest` | `clasificarFallo` separa la culpa de la versión, de la variante, del modelo, de la memoria y del puerto |
 | `GestorBinarioTest` | La política completa: instalar, activar la pendiente, volver a la anterior, marcar rota, descartar variante y no reinstalar lo roto |
 | `DescriptorSherpaTest` | Los assets de sherpa-onnx se eligen bien por plataforma |
+| `ProcesoAdministradoTest` | Un programa externo devuelve stdout y stderr con su código, y al vencer el plazo o cancelar la espera muere junto con sus hijos |
+| `PerfilCompartidoTest` | El hardware se detecta una vez por proceso y `forzar` vuelve a detectarlo |
 
 ### llm-api
 
@@ -143,6 +159,7 @@ recorte, parseo, búsqueda), y Compose queda para la verificación manual.
 |---|---|
 | `PixelArtEngineTest` | El agente pintor con tool calls nativas y por prompt, el importador de LoRA y la receta de difusión del pipeline híbrido |
 | `JsonlAssetsBridgeTest` | El puente con `FunshiAssets --serve-jsonl` contra un proceso real (`FakeFunshiAssets` en otra JVM): ida y vuelta, variables de entorno, `ok:false`, respuesta no JSON, `\r\n` de Windows, reinicio con reintento, ejecutable inexistente, cierre, timeout real con un proceso colgado, cancelación, stderr que no traba y su última línea en el error |
+| `JsonlChannelTest` | El canal por `id`: respuestas en otro orden, ruido e ids desconocidos, objeto sin `id`, demasiado ruido y fin de la entrada |
 
 ### voice-api
 
@@ -170,6 +187,8 @@ recorte, parseo, búsqueda), y Compose queda para la verificación manual.
 | `McpStdioProcessTest` | El mismo protocolo contra un proceso real: la JVM del test hace de servidor (`FakeMcpServer`) |
 | `McpManagerTest` · `McpToolAdapterTest` | Varios servidores con un conector falso; una herramienta remota se comporta como una propia |
 | `ChunkerTest` · `Bm25IndexTest` · `KnowledgeBaseTest` | Troceado por secciones, orden de relevancia y carga de las fuentes |
+| `Bm25EquivalenciaTest` | El índice invertido devuelve los mismos fragmentos, en el mismo orden y con el mismo puntaje que el recorrido lineal anterior (`Bm25IndexLineal`, que queda en los tests como referencia) |
+| `DeferredWriterTest` | El guardado en segundo plano junta escrituras seguidas, `writeNow` gana a una pendiente y `flush` no pierde nada al cerrar |
 | `IdiomaTest` | El idioma de documentos y preguntas, y una sola versión por documento traducido |
 | `RagEngineTest` | Lo que ve el modelo: contexto numerado, historial recortado y prompt de sistema |
 | `CitationVerifierTest` | Cita literal, paráfrasis, nombre o número inventado, fuente inexistente y respuesta sin citas |
@@ -185,6 +204,7 @@ recorte, parseo, búsqueda), y Compose queda para la verificación manual.
 
 | Test | Por qué existe |
 |---|---|
+| `NivelesTest` | Los niveles del layout salen por el camino más largo, un ciclo se corta y una cadena de 20.000 nodos no desborda la pila |
 | `MermaidCodecTest` | Los cuatro tipos se parsean, las líneas desconocidas son avisos, los errores llevan su línea y `extraerMermaid` toma el bloque correcto. En el layout, ninguna flecha de clases atraviesa una caja y dos padres no comparten carril |
 
 ### frontend

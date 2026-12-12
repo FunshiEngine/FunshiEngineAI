@@ -126,6 +126,24 @@ class DetectorHardware(
     }
 
     companion object {
+        private val compartidos = java.util.concurrent.ConcurrentHashMap<Pair<Sistema, Plataforma>, PerfilHardware>()
+
+        /**
+         * Perfil del equipo detectado **una vez por proceso** (O3): antes cada pantalla,
+         * cada generación y cada gestor de binarios volvía a correr `vulkaninfo`,
+         * `lspci`, `nvidia-smi`… [forzar] vuelve a detectar (botón "Actualizar").
+         * No se guarda en disco: un cambio de driver no cambiaría una huella barata.
+         */
+        fun compartido(
+            plataforma: Plataforma = Plataforma.actual(),
+            forzar: Boolean = false,
+            sistema: Sistema = SistemaReal,
+        ): PerfilHardware {
+            val clave = sistema to plataforma
+            if (forzar) compartidos.remove(clave)
+            return compartidos.computeIfAbsent(clave) { DetectorHardware(sistema, plataforma).detectar() }
+        }
+
         /**
          * `vulkaninfo --summary`: un bloque por dispositivo con `deviceType` y
          * `deviceName`. Los de tipo CPU (llvmpipe, lavapipe) no cuentan.

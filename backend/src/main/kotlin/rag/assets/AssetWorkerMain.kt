@@ -5,8 +5,6 @@ import assets.bridge.JsonlAssetsBridge
 import binarios.DescriptorStableDiffusion
 import binarios.DetectorHardware
 import binarios.GestorBinario
-import binarios.Plataforma
-import binarios.SistemaReal
 import llm.api.LlmGateway
 import llm.provider.CredentialStore
 import llm.service.LlmService
@@ -53,7 +51,7 @@ object AssetWorkerMain {
             AssetsClient(JsonlAssetsBridge(it, funshiHome = AppPaths.funshiHome, noRegister = true))
         }
 
-        val hardware = runCatching { DetectorHardware(SistemaReal, Plataforma.actual()).detectar() }.getOrNull()
+        val hardware = runCatching { DetectorHardware.compartido() }.getOrNull()
         val sdExe = resolveSdExecutable(cfg)
         val modelsRoot = AppPaths.resolve(cfg.assets.imageModelsDir)
 

@@ -1,5 +1,6 @@
 package rag.config
 
+import rag.store.BackgroundWrites
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlinx.serialization.Serializable
@@ -8,7 +9,6 @@ import kotlinx.serialization.json.Json
 import assets.config.AssetsConfig
 import llm.config.LlmConfig
 import llm.provider.CredentialStore
-import rag.util.EscrituraAtomica
 import llm.provider.Providers
 import rag.mcp.McpConfig
 import voice.config.VoiceConfig
@@ -353,7 +353,19 @@ Reglas:
     /** Persiste la config actual (la usa el gestor de modelos/APIs). */
     fun save(): AppConfig {
         // Atómico: un corte a mitad de escritura no deja la config truncada.
-        EscrituraAtomica.escribir(AppPaths.resolve("config/app-config.json"), AppJson.encodeToString(this))
+        // Pasa por el escritor diferido para descartar un guardado diferido más viejo.
+        BackgroundWrites.writer.writeNow(AppPaths.resolve("config/app-config.json")) { AppJson.encodeToString(this) }
+        return this
+    }
+
+    /**
+     * Guarda en segundo plano, juntando los cambios seguidos (P9). Es lo que usan los
+     * setters de la UI: no escriben al disco en el hilo principal ni en cada tecla.
+     * `BackgroundWrites.flush()` al cerrar la app escribe lo que falte.
+     */
+    fun saveLater(): AppConfig {
+        val foto = this
+        BackgroundWrites.writer.schedule(AppPaths.resolve("config/app-config.json")) { AppJson.encodeToString(foto) }
         return this
     }
 
