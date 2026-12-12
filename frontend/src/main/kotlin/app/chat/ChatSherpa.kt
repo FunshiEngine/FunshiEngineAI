@@ -72,7 +72,7 @@ internal fun ChatViewModel.usarVozSherpa(id: String) {
                 sherpaHablante = -1,
             ),
         ),
-    ).save()
+    ).saveLater()
     mensajeSherpa = "Locución: ${voz.etiqueta}."
     refreshVocesSherpa()
 }
@@ -83,7 +83,7 @@ internal fun ChatViewModel.quitarVozSherpa(id: String) {
     if (config.voice.tts.sherpaVoz == id) {
         config = config.copy(
             voice = config.voice.copy(tts = config.voice.tts.copy(sherpaVoz = "")),
-        ).save()
+        ).saveLater()
     }
     scope.launch(Dispatchers.IO) {
         val borrada = try {
@@ -175,35 +175,35 @@ internal fun ChatViewModel.buscarActualizacionSherpa() = buscarAhora("sherpa-onn
 internal fun ChatViewModel.setTtsSherpaVoz(id: String) {
     config = config.copy(
         voice = config.voice.copy(tts = config.voice.tts.copy(sherpaVoz = id, sherpaHablante = -1)),
-    ).save()
+    ).saveLater()
 }
 
 /** Hablante dentro de la voz (-1 = el de por defecto, en español). */
 internal fun ChatViewModel.setTtsSherpaHablante(sid: Int) {
     config = config.copy(
         voice = config.voice.copy(tts = config.voice.tts.copy(sherpaHablante = sid)),
-    ).save()
+    ).saveLater()
 }
 
 /** Hilos de sherpa-onnx (0 = automático). */
 internal fun ChatViewModel.setTtsSherpaHilos(n: Int) {
     config = config.copy(
         voice = config.voice.copy(tts = config.voice.tts.copy(sherpaHilos = n.coerceIn(0, 32))),
-    ).save()
+    ).saveLater()
 }
 
 /** Velocidad de las voces de sherpa-onnx (0.5 - 2.0). */
 internal fun ChatViewModel.setTtsSherpaVelocidad(v: Float) {
     config = config.copy(
         voice = config.voice.copy(tts = config.voice.tts.copy(sherpaVelocidad = v.coerceIn(0.5f, 2.0f))),
-    ).save()
+    ).saveLater()
 }
 
 /** Binario propio de `sherpa-onnx-offline-tts` (vacío = el oficial). */
 internal fun ChatViewModel.setTtsSherpaPath(path: String) {
     config = config.copy(
         voice = config.voice.copy(tts = config.voice.tts.copy(sherpaPath = path.trim())),
-    ).save()
+    ).saveLater()
 }
 
 /* ---------------------------------------------------------------------------

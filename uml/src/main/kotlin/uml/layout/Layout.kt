@@ -596,8 +596,14 @@ private fun escenaFlujo(d: FlowDiagram): Escena {
 // Capas
 // ---------------------------------------------------------------------------
 
-/** Nivel por camino más largo sobre el DAG sin aristas de retorno. */
-private fun niveles(ids: List<String>, padres: List<Pair<String, String>>): Map<String, Int> {
+/**
+ * Nivel por camino más largo sobre el DAG sin aristas de retorno.
+ *
+ * Iterativo (pila propia y orden topológico): la versión recursiva desbordaba la pila
+ * con cadenas de miles de nodos. Visita en el mismo orden, así que las aristas de
+ * retorno y los niveles son los mismos que antes.
+ */
+internal fun niveles(ids: List<String>, padres: List<Pair<String, String>>): Map<String, Int> {
     val hijos = mutableMapOf<String, MutableList<String>>()
     for ((padre, hijo) in padres) {
         if (padre == hijo) continue
@@ -609,22 +615,57 @@ private fun niveles(ids: List<String>, padres: List<Pair<String, String>>): Map<
     val enPila = mutableSetOf<String>()
     val visitado = mutableSetOf<String>()
     val retorno = mutableSetOf<Pair<String, String>>()
-    fun dfs(id: String) {
-        enPila += id
-        for (h in hijos[id].orEmpty()) {
-            if (h in enPila) retorno += id to h else if (h !in visitado) dfs(h)
+    val pila = ArrayDeque<Pair<String, Int>>()   // nodo y próximo hijo a mirar
+    for (raiz in ids) {
+        if (raiz in visitado) continue
+        enPila += raiz
+        pila.addLast(raiz to 0)
+        while (pila.isNotEmpty()) {
+            val (id, k) = pila.removeLast()
+            val lista = hijos[id].orEmpty()
+            var siguiente = k
+            var bajo = false
+            while (siguiente < lista.size) {
+                val h = lista[siguiente++]
+                if (h in enPila) {
+                    retorno += id to h
+                } else if (h !in visitado) {
+                    pila.addLast(id to siguiente)
+                    enPila += h
+                    pila.addLast(h to 0)
+                    bajo = true
+                    break
+                }
+            }
+            if (!bajo) {
+                enPila -= id
+                visitado += id
+            }
         }
-        enPila -= id
-        visitado += id
     }
-    ids.forEach { if (it !in visitado) dfs(it) }
 
+    // Camino más largo en el DAG que queda, en orden topológico (Kahn): O(V + E).
     val aristas = padres.filter { it !in retorno && it.first != it.second }
-    val memo = mutableMapOf<String, Int>()
-    fun capa(id: String): Int = memo.getOrPut(id) {
-        aristas.filter { it.second == id }.maxOfOrNull { capa(it.first) + 1 } ?: 0
+    val salientes = mutableMapOf<String, MutableList<String>>()
+    val entrantes = mutableMapOf<String, Int>()
+    for ((x, y) in aristas) {
+        salientes.getOrPut(x) { mutableListOf() }.add(y)
+        entrantes.merge(y, 1, Int::plus)
     }
-    return ids.associateWith { capa(it) }
+    val capa = mutableMapOf<String, Int>()
+    val listos = ArrayDeque<String>()
+    (ids + aristas.map { it.first }).distinct().filter { (entrantes[it] ?: 0) == 0 }.forEach { listos.addLast(it) }
+    while (listos.isNotEmpty()) {
+        val x = listos.removeFirst()
+        val nx = capa[x] ?: 0
+        for (y in salientes[x].orEmpty()) {
+            capa[y] = maxOf(capa[y] ?: 0, nx + 1)
+            val resto = entrantes.getValue(y) - 1
+            entrantes[y] = resto
+            if (resto == 0) listos.addLast(y)
+        }
+    }
+    return ids.associateWith { capa[it] ?: 0 }
 }
 
 /**

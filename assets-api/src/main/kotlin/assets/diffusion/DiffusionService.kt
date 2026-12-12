@@ -6,6 +6,9 @@ import assets.config.AssetsConfig
 import binarios.PerfilHardware
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import java.nio.file.Files
 import java.nio.file.Path
@@ -40,13 +43,23 @@ class JvmSdProcessRunner : SdProcessRunner {
             } catch (e: Exception) {
                 throw DiffusionException("sd_spawn_failed", "No se pudo lanzar stable-diffusion.cpp: ${e.message}", cause = e)
             }
-            try {
-                val out = proc.inputStream.bufferedReader().readText()
-                val exit = proc.waitFor()
-                SdProcessResult(exit, out)
-            } catch (e: CancellationException) {
-                runCatching { proc.destroyForcibly() }
-                throw e
+            // La salida se lee en otra corrutina: una lectura bloqueante no se entera
+            // de la cancelación, así que cancelar el pedido no frenaba el proceso y
+            // dejaba la GPU ocupada hasta que terminara solo.
+            coroutineScope {
+                val salida = async(Dispatchers.IO) {
+                    proc.inputStream.bufferedReader().use { it.readText() }
+                }
+                try {
+                    val out = salida.await()
+                    val exit = runInterruptible { proc.waitFor() }
+                    SdProcessResult(exit, out)
+                } catch (e: CancellationException) {
+                    // Al matar el proceso se cierra su salida y la lectura termina.
+                    runCatching { proc.descendants().forEach { it.destroyForcibly() } }
+                    runCatching { proc.destroyForcibly() }
+                    throw e
+                }
             }
         }
 }
@@ -76,6 +89,10 @@ data class DiffusionResult(
     val commandArgs: List<String>,
     val licenseWarning: String?,
 )
+
+/** Regex del armado del prompt: se compilan una vez y no en cada generación. */
+private val PIXEL_ART_TRIGGER = Regex("""(?i)\bpixel\s*art\b""")
+private val ESPACIOS = Regex("""\s+""")
 
 /**
  * Orquestador local de `Pixel Art XL` (SDXL 1.0 + VAE fp16-fix + LoRA + LCM opcional)
@@ -123,7 +140,7 @@ class DiffusionService(
         val lcmStem = config.sdLcmLoraModel.removeSuffix(".safetensors")
 
         val cleanPrompt = request.prompt.trim().let { p ->
-            if (isV11) p.replace(Regex("""(?i)\bpixel\s*art\b"""), "").replace(Regex("""\s+"""), " ").trim()
+            if (isV11) p.replace(PIXEL_ART_TRIGGER, "").replace(ESPACIOS, " ").trim()
             else p
         }
         val isoPrefix = if (request.isometric) "isometric, " else ""

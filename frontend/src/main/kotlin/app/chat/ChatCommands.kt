@@ -70,7 +70,7 @@ internal fun ChatViewModel.cmdHelp(): String = buildString {
 internal fun ChatViewModel.recordCommandUse(nombre: String) {
     val usos = commandUsage + (nombre to (commandUsage[nombre] ?: 0) + 1)
     commandUsage = usos
-    config = config.copy(ui = config.ui.copy(commandUsage = usos)).save()
+    config = config.copy(ui = config.ui.copy(commandUsage = usos)).saveLater()
 }
 
 /** /model — lista modelos del servicio activo (o cambia con `/model <id>`). */
@@ -86,7 +86,7 @@ internal fun ChatViewModel.cmdModel(arg: String): String {
     if (arg.isNotEmpty()) {
         // Cambiar modelo: persiste y reinicia el gateway al instante.
         val presets = c.apiPresets.map { if (it.id == c.activeApiId) it.copy(model = arg) else it }
-        config = config.copy(llm = c.copy(modelName = arg, apiPresets = presets)).save()
+        config = config.copy(llm = c.copy(modelName = arg, apiPresets = presets)).saveLater()
         refreshLists()
         restartGateway()
         return "Modelo cambiado a `$arg`."

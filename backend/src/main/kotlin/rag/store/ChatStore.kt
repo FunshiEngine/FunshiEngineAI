@@ -157,6 +157,14 @@ object ChatStore {
      */
     fun save(nodes: List<StoredNode>, path: Path = file()) {
         // Atómico + respaldo `chats.json.bak` del guardado anterior.
-        EscrituraAtomica.escribir(path, AppJson.encodeToString(nodes), respaldo = true)
+        BackgroundWrites.writer.writeNow(path, backup = true) { AppJson.encodeToString(nodes) }
+    }
+
+    /**
+     * Como [save], pero en segundo plano y juntando los guardados seguidos (P9).
+     * [nodes] tiene que ser una foto que nadie modifique después.
+     */
+    fun saveLater(nodes: List<StoredNode>, path: Path = file()) {
+        BackgroundWrites.writer.schedule(path, backup = true) { AppJson.encodeToString(nodes) }
     }
 }

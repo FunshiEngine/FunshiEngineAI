@@ -11,6 +11,7 @@ import app.core.ModelCatalogKind
 import app.core.Screen
 import app.core.VozFase
 import app.core.UiAttachment
+import app.core.finishToolCard
 import app.core.UiCitation
 import app.core.UiDocsFile
 import app.core.UiMessage
@@ -96,7 +97,7 @@ class ChatViewModel {
     // y el arranque sigue exigiendo el modelo local (localhost) de la config inicial.
     internal val llmService = LlmService({ config.llm }, AppPaths.home)
     internal val models = ModelManager({ config.llm }, AppPaths.home) { updated ->
-        config = config.copy(llm = updated).save()
+        config = config.copy(llm = updated).saveLater()
     }
     internal val kb = KnowledgeBase(config.rag)
     internal var engine: RagEngine? = null
@@ -150,7 +151,7 @@ class ChatViewModel {
      * inferencia.
      */
     internal val voiceModels = VoiceModelManager({ config.voice }, AppPaths.home) { updated ->
-        config = config.copy(voice = updated).save()
+        config = config.copy(voice = updated).saveLater()
     }
     internal var chatJob: Job? = null
     /** Cola de mensajes pendientes mientras no hay engine listo. */
@@ -439,7 +440,7 @@ class ChatViewModel {
     fun setTheme(dark: Boolean, accent: Int) {
         isDark = dark
         accentColor = accent
-        config = config.copy(llm = config.llm.copy(uiDark = dark, uiAccent = accent)).save()
+        config = config.copy(llm = config.llm.copy(uiDark = dark, uiAccent = accent)).saveLater()
     }
 
     /** Escribe en el redactor (lo usa el teclado y el dictado por voz). */
@@ -451,7 +452,7 @@ class ChatViewModel {
     fun changeThinking(level: String) {
         val l = level.lowercase().let { if (it in THINKING_LEVELS) it else "off" }
         thinking = l
-        config = config.copy(llm = config.llm.copy(thinking = l)).save()
+        config = config.copy(llm = config.llm.copy(thinking = l)).saveLater()
         restartGateway()
     }
 
@@ -459,7 +460,7 @@ class ChatViewModel {
     fun changePower(level: String) {
         val l = level.lowercase().let { if (it in POWER_LEVELS) it else "medium" }
         power = l
-        config = config.copy(llm = config.llm.copy(power = l)).save()
+        config = config.copy(llm = config.llm.copy(power = l)).saveLater()
         restartGateway()
     }
 
@@ -472,7 +473,7 @@ class ChatViewModel {
         val profile = ColorProfile(n, isDark, accentColor)
         val list = (config.uiColorProfiles.filterNot { it.name.equals(n, true) } + profile)
         colorProfiles = list
-        config = config.copy(uiColorProfiles = list).save()
+        config = config.copy(uiColorProfiles = list).saveLater()
     }
 
     /** Aplica un perfil de color guardado. */
@@ -484,7 +485,7 @@ class ChatViewModel {
     fun deleteColorProfile(name: String) {
         val list = config.uiColorProfiles.filterNot { it.name.equals(name, true) }
         colorProfiles = list
-        config = config.copy(uiColorProfiles = list).save()
+        config = config.copy(uiColorProfiles = list).saveLater()
     }
 
 
@@ -589,9 +590,7 @@ class ChatViewModel {
                 // responde la API de visión, también es remoto.
                 val native = config.llm.mode == LlmMode.REMOTE || vision?.gateway != null
                 val loop = AgentLoop(vision?.gateway ?: eng.gateway, tools, native, config.tools.timeoutMs)
-                var cards = listOf<UiToolCall>()
-                var attachments = listOf<UiAttachment>()
-                val sb = StringBuilder()
+                val stream = StreamingBuffer()
 
                 // Contexto de herramientas: carpeta de salidas del chat,
                 // permisos ya concedidos en ese chat y la vía para preguntar.
@@ -602,43 +601,44 @@ class ChatViewModel {
                     requestPermission = { req -> askPermission(req) },
                 )
 
-                val answer = withContext(Dispatchers.IO) {
-                    loop.run(prepared.messages, ctx) { ev ->
-                        when (ev) {
-                            is AgentEvent.Text -> {
-                                sb.append(ev.delta)
-                                if (activeChatId == originChatId) {
-                                    updateLast(sb.toString(), sourceLabels, cards, attachments)
-                                }
-                            }
-                            is AgentEvent.ToolStart -> {
-                                cards = cards + UiToolCall(ev.name, ev.argsJson, null, "")
-                                if (activeChatId == originChatId) {
-                                    updateLast(sb.toString(), sourceLabels, cards, attachments)
-                                }
-                            }
-                            is AgentEvent.ToolEnd -> {
-                                val i = cards.indexOfLast { it.name == ev.name && it.ok == null }
-                                cards = if (i >= 0) {
-                                    cards.withIndex().map { (j, c) ->
-                                        if (j == i) c.copy(ok = ev.ok, result = ev.result) else c
-                                    }
-                                } else {
-                                    cards + UiToolCall(ev.name, "", ev.ok, ev.result)
-                                }
-                                // Archivos producidos por la herramienta (adjuntos).
-                                if (ev.artifacts.isNotEmpty()) {
-                                    attachments = attachments + ev.artifacts.map {
-                                        UiAttachment(it.name, it.path, it.sizeBytes, it.mime)
-                                    }
-                                }
-                                if (activeChatId == originChatId) {
-                                    updateLast(sb.toString(), sourceLabels, cards, attachments)
-                                }
-                            }
+                // El agente acumula en IO; este hijo (en el hilo principal) pinta lo
+                // acumulado a lo sumo una vez por cuadro.
+                val refresh = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+                val painter = launch {
+                    while (refresh.receiveCatching().isSuccess) {
+                        val snap = stream.snapshot()
+                        if (activeChatId == originChatId) {
+                            updateLast(snap.text, sourceLabels, snap.cards, snap.attachments)
                         }
+                        delay(StreamingBuffer.FRAME_MS)
                     }
                 }
+                val answer = try {
+                    withContext(Dispatchers.IO) {
+                        loop.run(prepared.messages, ctx) { ev ->
+                            when (ev) {
+                                is AgentEvent.Text -> stream.append(ev.delta)
+                                is AgentEvent.ToolStart -> stream.updateCards {
+                                    it + UiToolCall(ev.name, ev.argsJson, null, "", ev.callId)
+                                }
+                                is AgentEvent.ToolEnd -> {
+                                    stream.updateCards { it.finishToolCard(ev.callId, ev.name, ev.ok, ev.result) }
+                                    // Archivos producidos por la herramienta (adjuntos).
+                                    if (ev.artifacts.isNotEmpty()) {
+                                        stream.addAttachments(
+                                            ev.artifacts.map { UiAttachment(it.name, it.path, it.sizeBytes, it.mime) },
+                                        )
+                                    }
+                                }
+                            }
+                            refresh.trySend(Unit)
+                        }
+                    }
+                } finally {
+                    refresh.close()
+                    painter.cancel()
+                }
+                val (_, cards, attachments) = stream.snapshot()
                 if (activeChatId == originChatId) {
                     // Modo Docs: se comprueba que las citas estén respaldadas
                     // por la fuente que citan (F9). Es determinista: no llama
@@ -815,6 +815,8 @@ class ChatViewModel {
 
     fun shutdown() {
         scope.cancel()
+        // La config y los chats se guardan en segundo plano: lo pendiente se escribe ya.
+        rag.store.BackgroundWrites.flush()
         llmService.stop()
         // Los procesos de los servidores MCP se cierran: si no, quedan
         // colgados por debajo de la app.
