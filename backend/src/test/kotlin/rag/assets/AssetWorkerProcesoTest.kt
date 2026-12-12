@@ -25,24 +25,40 @@ import java.util.concurrent.TimeUnit
  */
 class AssetWorkerProcesoTest {
 
-    private class Resultado(val primeraLinea: String, val todo: String, val codigo: Int)
+    private class Resultado(val primeraLinea: String, val todo: String, val codigo: Int, val errores: String)
+
+    /**
+     * stderr se lee por un pipe en un hilo aparte y no a un archivo dentro de
+     * `@TempDir`: en Windows ese archivo quedó abierto después de que el worker
+     * terminó y JUnit no pudo borrar la carpeta. El hilo es daemon y no se
+     * espera: si algo más sostiene el pipe, la prueba no se cuelga.
+     */
+    private fun drenar(stream: java.io.InputStream): StringBuffer {
+        val texto = StringBuffer()
+        Thread {
+            runCatching { stream.bufferedReader(StandardCharsets.UTF_8).forEachLine { texto.appendLine(it) } }
+        }.apply { isDaemon = true; start() }
+        return texto
+    }
 
     private fun pedir(tmp: Path, pedido: String): Resultado {
         val appHome = Files.createDirectories(tmp.resolve("app-home"))
         val funshiHome = Files.createDirectories(tmp.resolve("funshi-home"))
         val pb = ProcessBuilder(AssetWorkerProceso.commandLine(appHome))
             .directory(tmp.toFile())
-            .redirectError(ProcessBuilder.Redirect.to(tmp.resolve("stderr.txt").toFile()))
         pb.environment()["FUNSHI_HOME"] = funshiHome.toString()
         pb.environment().remove("DOCS_CHATBOT_HOME")
         val proceso = pb.start()
+        val errores = drenar(proceso.errorStream)
         proceso.outputStream.use { it.write((pedido + "\n").toByteArray(StandardCharsets.UTF_8)) }
         val salida = proceso.inputStream.readAllBytes().toString(StandardCharsets.UTF_8)
         val termino = proceso.waitFor(60, TimeUnit.SECONDS)
         if (!termino) proceso.destroyForcibly()
-        assertTrue(termino, "el worker tiene que terminar solo al cerrarse stdin")
+        assertTrue(termino, "el worker tiene que terminar solo al cerrarse stdin. stderr:\n$errores")
         val primera = salida.lineSequence().firstOrNull().orEmpty().trimEnd('\r')
-        return Resultado(primera, salida, proceso.exitValue())
+        val codigo = proceso.exitValue()
+        proceso.errorStream.close()
+        return Resultado(primera, salida, codigo, errores.toString())
     }
 
     @Test
@@ -50,7 +66,7 @@ class AssetWorkerProcesoTest {
         val r = pedir(tmp, """{"id":1,"command":"worker.capabilities"}""")
         val json = Json.parseToJsonElement(r.primeraLinea).jsonObject
         assertEquals(JsonPrimitive(1), json["id"])
-        assertTrue(json["ok"]!!.jsonPrimitive.boolean, r.todo)
+        assertTrue(json["ok"]!!.jsonPrimitive.boolean, "${r.todo}\nstderr:\n${r.errores}")
         assertEquals("FunshiEngineAI", json["result"]!!.jsonObject["worker"]!!.jsonPrimitive.content)
         assertEquals(0, r.codigo)
     }

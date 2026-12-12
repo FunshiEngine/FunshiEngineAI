@@ -34,6 +34,10 @@ PEDIDOS = [
 
 
 def main() -> int:
+    # La consola de Windows en CI usa cp1252: sin esto, imprimir la respuesta
+    # rompe el script antes de llegar a la comprobacion.
+    sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="backslashreplace")
     comando = sys.argv[1:]
     if not comando:
         print("uso: probar_worker.py <ejecutable> [args...]", file=sys.stderr)
@@ -56,6 +60,10 @@ def main() -> int:
         print(f"> {json.dumps(pedido)}")
         print(f"< {primera}")
         print(f"  codigo de salida {proc.returncode}")
+        if "\ufffd" in primera:
+            # Hallazgo conocido (doc/TESTING.md): en Windows el worker no escribe
+            # stdout en UTF-8. Se avisa sin fallar hasta que se arregle.
+            print(f"::warning::La respuesta al pedido {pedido['id']} no llego en UTF-8 valido")
         try:
             respuesta = json.loads(primera)
             bien = ok(respuesta) and proc.returncode == 0

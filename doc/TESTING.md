@@ -224,6 +224,8 @@ dan por buenos ni fallan por ellos: cuando se arreglen, se suma la prueba que co
 3. **Windows: el worker no escribe en UTF-8.** `println` usa la codificación de stdout del
    sistema (`stdout.encoding`, la página de códigos de Windows cuando stdout es un pipe), así
    que los mensajes con tildes llegan a FunshiEngineAssets como bytes que no son UTF-8.
+   La CI lo confirma con la app empaquetada en Windows: el error `missing_funshi_assets`
+   llega con caracteres rotos. El job `worker-empaquetado` lo marca como aviso y no falla.
 4. **Dos versiones.** El worker responde `1.2.0` y la app empaquetada es `1.1.2`.
 5. `ArbolEnlazado` y `ListaDE` no revisan que una posición siga en la estructura. En
    `ListaDE`, quitar dos veces el mismo nodo descuenta el tamaño dos veces. En `ArbolEnlazado`,
