@@ -105,7 +105,7 @@ class AgentLoop(
         var denials = 0
 
         for (iteration in 1..maxIterations) {
-            var call: LlmChunk.ToolCall? = null
+            val calls = mutableListOf<LlmChunk.ToolCall>()
             val promptParser = if (nativeToolCalls) null else PromptToolParser()
 
             gateway.chatStream(work, if (nativeToolCalls) registry.specs() else null).collect { chunk ->
@@ -117,7 +117,10 @@ class AgentLoop(
                             onEvent(AgentEvent.Text(shown))
                         }
                     }
-                    is LlmChunk.ToolCall -> call = chunk
+                    // El gateway emite una ToolCall por cada llamada de la ronda:
+                    // los modelos remotos piden varias a la vez (dos web_fetch,
+                    // por ejemplo) y se tienen que ejecutar todas.
+                    is LlmChunk.ToolCall -> calls += chunk
                 }
             }
             // Stream cerrado: soltar lo retenido (texto parcial sin newline final).
@@ -128,80 +131,106 @@ class AgentLoop(
                 }
             }
 
-            // ¿El modelo pidió una herramienta esta ronda? (nativa o por bloque)
-            val rawCall = if (promptParser != null) {
-                promptParser.drain().mapNotNull { RawCall.block(it) }.firstOrNull()
+            // ¿El modelo pidió herramientas esta ronda? (nativas o por bloque)
+            val rawCalls = if (promptParser != null) {
+                promptParser.drain().mapNotNull { RawCall.block(it) }
             } else {
-                call?.let { RawCall.native(it) }
-            } ?: break // ronda final: respondió sin herramientas
+                calls.map { RawCall.native(it) }
+            }
+            if (rawCalls.isEmpty()) break // ronda final: respondió sin herramientas
 
-            // SANITIZACIÓN: reparar (JSON roto, fences, comas colgantes...) o
-            // generar feedback para que el modelo lo reintente.
-            when (val sanitized = sanitizeFrom(rawCall)) {
-                is SanitizedToolCall.Valid -> {
-                    val invocation = LlmChunk.ToolCall(
-                        id = sanitized.id.ifBlank { sanitized.name },
-                        name = sanitized.name,
-                        argsJson = sanitized.args.toString(),
-                    )
-                    onEvent(AgentEvent.ToolStart(invocation.id, invocation.name, invocation.argsJson))
+            // Las llamadas de la ronda se atienden en orden. Si a mitad de la
+            // ronda hay que cortar (racha de errores, permiso denegado dos
+            // veces), las que faltan se responden como omitidas: en el
+            // protocolo nativo toda tool_call necesita su respuesta.
+            val answered = mutableListOf<Pair<LlmChunk.ToolCall, ToolResult>>()
+            val invalidReasons = mutableListOf<String>()
+            var stop = false
 
-                    // PERMISO: por categoría, apagado por defecto, concedido por
-                    // chat. Si el usuario ya denegó una vez en este mensaje, no
-                    // se vuelve a preguntar (el diálogo no se repite).
-                    val tool = registry.byName(invocation.name)
-                    val denied = tool != null && (
-                        if (denials > 0) {
-                            PermissionDecision.DENY
-                        } else {
-                            ToolPermissions.authorize(tool, invocation.argsJson, ctx)
-                        }
-                    ) == PermissionDecision.DENY
-                    if (denied) denials++
-
-                    val result = if (denied) {
-                        ToolResult.Error(
-                            "El usuario NO autorizó la herramienta `${invocation.name}`. " +
-                                "No la vuelvas a pedir: continuá la conversación con lo que ya tenés " +
-                                "o explicá que no pudiste hacerlo.",
+            for ((index, rawCall) in rawCalls.withIndex()) {
+                // SANITIZACIÓN: reparar (JSON roto, fences, comas colgantes...) o
+                // generar feedback para que el modelo lo reintente.
+                when (val sanitized = sanitizeFrom(rawCall)) {
+                    is SanitizedToolCall.Valid -> {
+                        val invocation = LlmChunk.ToolCall(
+                            // En el modo nativo se conserva el id del modelo (el
+                            // sanitizador usa el nombre como id): es el que la API
+                            // espera ver en la respuesta `tool`.
+                            id = uniqueCallId(
+                                (rawCall as? RawCall.Native)?.call?.id.orEmpty(),
+                                sanitized.name, iteration, index, rawCalls.size,
+                            ),
+                            name = sanitized.name,
+                            argsJson = sanitized.args.toString(),
                         )
-                    } else {
-                        execute(invocation, ctx)
-                    }
-                    val artifacts = (result as? ToolResult.Ok)?.artifacts.orEmpty()
-                    onEvent(AgentEvent.ToolEnd(invocation.id, invocation.name, result.ok, result.render(), artifacts))
-                    used += ExecutedTool(
-                        invocation.id, invocation.name, invocation.argsJson, result.ok, result.render(), artifacts,
-                    )
+                        if (stop) {
+                            answered += invocation to ToolResult.Error(SKIPPED_CALL)
+                            continue
+                        }
+                        onEvent(AgentEvent.ToolStart(invocation.id, invocation.name, invocation.argsJson))
 
-                    if (!result.ok && !denied) {
-                        consecutiveToolErrors++
-                        if (consecutiveToolErrors >= MAX_CONSECUTIVE_TOOL_ERRORS) break
-                    } else if (result.ok) {
-                        // Sólo un ÉXITO corta la racha de errores. Antes el
-                        // contador se ponía en cero al empezar la ronda, así que
-                        // nunca llegaba al tope y el bucle seguía hasta
-                        // maxIterations con la tool siempre fallando.
-                        consecutiveToolErrors = 0
-                    }
+                        // PERMISO: por categoría, apagado por defecto, concedido por
+                        // chat. Si el usuario ya denegó una vez en este mensaje, no
+                        // se vuelve a preguntar (el diálogo no se repite).
+                        val tool = registry.byName(invocation.name)
+                        val denied = tool != null && (
+                            if (denials > 0) {
+                                PermissionDecision.DENY
+                            } else {
+                                ToolPermissions.authorize(tool, invocation.argsJson, ctx)
+                            }
+                        ) == PermissionDecision.DENY
+                        if (denied) denials++
 
-                    // Siguiente ronda: el modelo ve su llamada y el resultado.
-                    work += followUpMessages(invocation, result, nativeToolCalls)
-                    // Tras un permiso denegado, si el modelo insiste se corta:
-                    // no se vuelve a abrir el diálogo ni a preguntar.
-                    if (denied && denials >= 2) break
-                }
-                is SanitizedToolCall.Invalid -> {
-                    sanitizeFails++
-                    onEvent(AgentEvent.ToolStart("tool_call", "tool_call", rawCall.summary()))
-                    onEvent(AgentEvent.ToolEnd("tool_call", "tool_call", false, sanitized.reason))
-                    used += ExecutedTool("tool_call", "tool_call", rawCall.summary(), false, sanitized.reason)
-                    // Feedback: como en el bucle predictor, el fallo NO corta el
-                    // bucle: consume una ronda y se reintenta con la guía exacta.
-                    work += sanitizeRetryFeedback(sanitized.reason)
-                    if (sanitizeFails > MAX_SANITIZE_RETRIES) break
+                        val result = if (denied) {
+                            ToolResult.Error(
+                                "El usuario NO autorizó la herramienta `${invocation.name}`. " +
+                                    "No la vuelvas a pedir: continuá la conversación con lo que ya tenés " +
+                                    "o explicá que no pudiste hacerlo.",
+                            )
+                        } else {
+                            execute(invocation, ctx)
+                        }
+                        val artifacts = (result as? ToolResult.Ok)?.artifacts.orEmpty()
+                        onEvent(AgentEvent.ToolEnd(invocation.id, invocation.name, result.ok, result.render(), artifacts))
+                        used += ExecutedTool(
+                            invocation.id, invocation.name, invocation.argsJson, result.ok, result.render(), artifacts,
+                        )
+                        answered += invocation to result
+
+                        if (!result.ok && !denied) {
+                            consecutiveToolErrors++
+                            if (consecutiveToolErrors >= MAX_CONSECUTIVE_TOOL_ERRORS) stop = true
+                        } else if (result.ok) {
+                            // Sólo un ÉXITO corta la racha de errores. Antes el
+                            // contador se ponía en cero al empezar la ronda, así que
+                            // nunca llegaba al tope y el bucle seguía hasta
+                            // maxIterations con la tool siempre fallando.
+                            consecutiveToolErrors = 0
+                        }
+                        // Tras un permiso denegado, si el modelo insiste se corta:
+                        // no se vuelve a abrir el diálogo ni a preguntar.
+                        if (denied && denials >= 2) stop = true
+                    }
+                    is SanitizedToolCall.Invalid -> {
+                        if (stop) continue
+                        sanitizeFails++
+                        val invalidId = if (rawCalls.size == 1) "tool_call" else "tool_call_${iteration}_$index"
+                        onEvent(AgentEvent.ToolStart(invalidId, "tool_call", rawCall.summary()))
+                        onEvent(AgentEvent.ToolEnd(invalidId, "tool_call", false, sanitized.reason))
+                        used += ExecutedTool(invalidId, "tool_call", rawCall.summary(), false, sanitized.reason)
+                        invalidReasons += sanitized.reason
+                        if (sanitizeFails > MAX_SANITIZE_RETRIES) stop = true
+                    }
                 }
             }
+
+            // Siguiente ronda: el modelo ve sus llamadas y los resultados.
+            work += followUpMessages(answered, nativeToolCalls)
+            // Feedback: como en el bucle predictor, una llamada inválida NO corta
+            // el bucle: consume una ronda y se reintenta con la guía exacta.
+            invalidReasons.forEach { work += sanitizeRetryFeedback(it) }
+            if (stop) break
         }
         return AgentAnswer(visible.toString(), used)
     }
@@ -297,39 +326,58 @@ class AgentLoop(
         return el as? JsonObject ?: JsonObject(emptyMap())
     }
 
-    /** Mensajes para la ronda siguiente: la llamada y su resultado, según modo. */
+    /**
+     * Id único de una llamada. Si el modelo no mandó id (modo por prompt) se
+     * usa el nombre, salvo que la ronda tenga varias llamadas: ahí dos
+     * llamadas a la misma herramienta no pueden compartir id (la UI empareja
+     * sus tarjetas por id).
+     */
+    private fun uniqueCallId(id: String, name: String, iteration: Int, index: Int, roundSize: Int): String = when {
+        id.isNotBlank() -> id
+        roundSize == 1 -> name
+        else -> "${name}_${iteration}_$index"
+    }
+
+    /**
+     * Mensajes para la ronda siguiente: las llamadas y sus resultados, según
+     * modo. En el nativo va UN mensaje `assistant` con todas las llamadas y
+     * una respuesta `tool` por id, en el mismo orden (así lo exige la API).
+     */
     private fun followUpMessages(
-        call: LlmChunk.ToolCall,
-        result: ToolResult,
+        answered: List<Pair<LlmChunk.ToolCall, ToolResult>>,
         withNativeProtocol: Boolean,
     ): List<ChatMessage> {
-        val visibleResult = result.render().take(MAX_RESULT_CHARS)
+        if (answered.isEmpty()) return emptyList()
         return if (withNativeProtocol) {
-            val jsonCall = buildJsonArray {
-                add(buildJsonObject {
-                    put("id", call.id)
-                    put("type", "function")
-                    put("function", buildJsonObject {
-                        put("name", call.name)
-                        put("arguments", call.argsJson.ifBlank { "{}" })
+            val jsonCalls = buildJsonArray {
+                answered.forEach { (call, _) ->
+                    add(buildJsonObject {
+                        put("id", call.id)
+                        put("type", "function")
+                        put("function", buildJsonObject {
+                            put("name", call.name)
+                            put("arguments", call.argsJson.ifBlank { "{}" })
+                        })
                     })
-                })
+                }
             }
-            listOf(
-                ChatMessage("assistant", "", toolCalls = jsonCall),
-                ChatMessage("tool", visibleResult, toolCallId = call.id, toolName = call.name),
-            )
+            listOf(ChatMessage("assistant", "", toolCalls = jsonCalls)) +
+                answered.map { (call, result) ->
+                    ChatMessage("tool", result.render().take(MAX_RESULT_CHARS), toolCallId = call.id, toolName = call.name)
+                }
         } else {
             // Protocolo por prompt: el digest va como "user" porque los chat
             // templates de modelos chicos suelen no entender `role=tool`.
-            listOf(
-                ChatMessage("assistant", "```tool_call\n${call.argsJson.withName(call.name)}\n```"),
-                ChatMessage(
-                    "user",
-                    "RESULTADO DE LA HERRAMIENTA ${call.name}:\n$visibleResult\n" +
-                        "Continuá la conversación para el usuario con esta información.",
-                ),
-            )
+            answered.flatMap { (call, result) ->
+                listOf(
+                    ChatMessage("assistant", "```tool_call\n${call.argsJson.withName(call.name)}\n```"),
+                    ChatMessage(
+                        "user",
+                        "RESULTADO DE LA HERRAMIENTA ${call.name}:\n${result.render().take(MAX_RESULT_CHARS)}\n" +
+                            "Continuá la conversación para el usuario con esta información.",
+                    ),
+                )
+            }
         }
     }
 
@@ -363,6 +411,9 @@ class AgentLoop(
         const val MAX_CONSECUTIVE_TOOL_ERRORS = 3
         /** Timeout por defecto de una herramienta (ms). */
         const val DEFAULT_TOOL_TIMEOUT_MS = 60_000L
+
+        /** Respuesta a una llamada que no se ejecutó porque la ronda se cortó antes. */
+        const val SKIPPED_CALL = "Llamada omitida: la ronda se cortó antes de ejecutarla."
 
         /**
          * Protocolo del modo por prompt: se anexa al system prompt del turno.
