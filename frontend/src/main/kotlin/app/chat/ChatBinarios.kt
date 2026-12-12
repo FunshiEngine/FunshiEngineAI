@@ -125,7 +125,7 @@ internal fun ChatViewModel.buscarAhora(
 
 /** Fija la variante de `llama-server` ("auto" = según el hardware). */
 internal fun ChatViewModel.setLlamaVariante(variante: String) {
-    config = config.copy(llm = config.llm.copy(llamaVariante = variante)).save()
+    config = config.copy(llm = config.llm.copy(llamaVariante = variante)).saveLater()
     // Elegirla a mano es volver a darle una oportunidad si se había descartado.
     if (variante != "auto") scope.launch(Dispatchers.IO) { llmService.gestorMotor.olvidarDescarte(variante) }
     mensajeLlama = "Variante de llama.cpp: $variante (se aplica al reiniciar el motor)."
@@ -134,7 +134,7 @@ internal fun ChatViewModel.setLlamaVariante(variante: String) {
 
 /** Fija la variante de `whisper-cli` ("auto" = según el hardware). */
 internal fun ChatViewModel.setWhisperVariante(variante: String) {
-    config = config.copy(voice = config.voice.copy(stt = config.voice.stt.copy(whisperVariante = variante))).save()
+    config = config.copy(voice = config.voice.copy(stt = config.voice.stt.copy(whisperVariante = variante))).saveLater()
     if (variante != "auto") scope.launch(Dispatchers.IO) { whisper.gestor.olvidarDescarte(variante) }
     mensajeWhisper = "Variante de whisper.cpp: $variante (se aplica en el próximo dictado)."
     refreshBinarios()
@@ -142,7 +142,7 @@ internal fun ChatViewModel.setWhisperVariante(variante: String) {
 
 /** Buscar versiones nuevas al arrancar (se aplican en el arranque siguiente). */
 internal fun ChatViewModel.setAutoActualizarBinarios(on: Boolean) {
-    config = config.copy(llm = config.llm.copy(autoActualizarBinarios = on)).save()
+    config = config.copy(llm = config.llm.copy(autoActualizarBinarios = on)).saveLater()
     autoActualizarBinarios = on
 }
 

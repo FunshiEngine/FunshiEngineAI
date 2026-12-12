@@ -368,7 +368,7 @@ internal fun ChatViewModel.changeLocalPort(port: Int) {
         error = "El puerto debe estar entre 1 y 65535."
         return
     }
-    config = config.copy(llm = config.llm.copy(localPort = port)).save()
+    config = config.copy(llm = config.llm.copy(localPort = port)).saveLater()
     localPort = port
 }
 
