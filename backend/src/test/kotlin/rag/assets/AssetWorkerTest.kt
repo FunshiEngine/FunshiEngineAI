@@ -36,10 +36,11 @@ class AssetWorkerTest {
         sdExe: Path? = null,
         modelos: Path = Path.of("modelos-que-no-existen"),
         gateway: suspend () -> LlmGateway = { error("este test no tenía que usar el LLM") },
+        trabajo: Path = Files.createTempDirectory("worker-test-"),
     ): Corrida {
         val bytes = ByteArrayOutputStream()
         val salida = PrintStream(bytes, true, StandardCharsets.UTF_8)
-        AssetWorker(cfg, assets, sdExe, modelos, hardware = null, ensureGateway = gateway)
+        AssetWorker(cfg, assets, sdExe, modelos, hardware = null, ensureGateway = gateway, workRoot = trabajo)
             .serve(BufferedReader(StringReader(entrada)), salida)
         val texto = bytes.toString(StandardCharsets.UTF_8)
         val lineas = texto.lines().filter { it.isNotBlank() }.map { Json.parseToJsonElement(it).jsonObject }
@@ -250,6 +251,25 @@ class AssetWorkerTest {
         assertArrayEquals(PNG_1X1, Files.readAllBytes(salida))
         assertTrue(assets.llamadas.any { it.first == "pixel.render" })
         assertTrue(gateway.llamadas >= 1)
+    }
+
+    @Test
+    fun `los archivos intermedios no quedan junto al output y la carpeta de trabajo se borra`(@TempDir tmp: Path) {
+        val assets = FunshiAssetsEnMemoria()
+        val salida = tmp.resolve("sprites").resolve("piedra.png")
+        val trabajo = tmp.resolve("trabajo")
+        val r = correr(
+            """{"id":21,"command":"pixel.generate_agent","args":{"prompt":"piedra","output":"${json(salida)}","width":16,"height":16,"palette":["#181425","#8b9bb4"]}}""" + "\n",
+            cfg = AppConfig(llm = LlmConfig(mode = LlmMode.REMOTE)),
+            assets = AssetsClient(assets),
+            gateway = { guionDibujarYTerminar() },
+            trabajo = trabajo,
+        )
+        assertTrue(r.lineas.single().ok(), r.texto)
+        val enSprites = Files.list(salida.parent).use { s -> s.map { it.fileName.toString() }.toList() }
+        assertEquals(listOf("piedra.png"), enSprites, "en la carpeta del usuario sólo tiene que quedar el PNG pedido")
+        val restos = Files.list(trabajo).use { it.count() }
+        assertEquals(0L, restos, "la carpeta de trabajo del pedido se borra al terminar")
     }
 
     @Test

@@ -93,6 +93,15 @@ class GestorBinario(
 ) {
     private val mutex: Mutex = mutexes.getOrPut(base.toAbsolutePath().normalize()) { Mutex() }
 
+    /**
+     * Exclusión dentro del proceso (el [Mutex]) y entre procesos (un lock de archivo en
+     * `<base>/.lock`): la app de escritorio y `--asset-worker` gestionan los mismos
+     * binarios y podían pisarse el registro o perder un cambio de estado.
+     */
+    private suspend fun <T> bloqueado(block: suspend () -> T): T = mutex.withLock {
+        Registro.bloquear(base).use { block() }
+    }
+
     /** La activa que falló sin causa clara mientras se prueba la anterior. */
     @Volatile private var enPrueba: Instalada? = null
 
@@ -153,7 +162,7 @@ class GestorBinario(
      * Arranque: promueve la pendiente (si la hay) y devuelve el ejecutable a
      * lanzar; si no hay ninguno instalado, instala el último publicado.
      */
-    suspend fun prepararArranque(progreso: (ProgresoBinario) -> Unit = {}): Path = mutex.withLock {
+    suspend fun prepararArranque(progreso: (ProgresoBinario) -> Unit = {}): Path = bloqueado {
         enPrueba = null
         intentosHaciaAtras = 0
         var reg = registro()
@@ -174,7 +183,7 @@ class GestorBinario(
         val activa = reg.activa
         if (activa != null && ruta(activa).isRegularFile() && !reg.descartada(activa.variante)) {
             ultimoMensaje = "${descriptor.ejecutable} ${activa.tag} (${activa.variante})"
-            return@withLock ruta(activa)
+            return@bloqueado ruta(activa)
         }
         val nueva = instalarMasNueva(reg, progreso, anteriorA = null)
         val r2 = registro().copy(activa = nueva)
@@ -184,7 +193,7 @@ class GestorBinario(
     }
 
     /** El ejecutable arrancó bien. */
-    suspend fun reportarExito(ejecutable: Path) = mutex.withLock {
+    suspend fun reportarExito(ejecutable: Path) = bloqueado {
         var reg = registro()
         val probada = enPrueba
         val anterior = reg.anterior
@@ -217,7 +226,7 @@ class GestorBinario(
         codigo: Int?,
         log: String,
         progreso: (ProgresoBinario) -> Unit = {},
-    ): AccionFallo = mutex.withLock {
+    ): AccionFallo = bloqueado {
         val causa = clasificarFallo(codigo, log)
         val reg = registro()
         val activa = reg.activa
@@ -225,14 +234,14 @@ class GestorBinario(
         if (probada != null) {
             // La anterior también falló: no es culpa de la versión nueva.
             enPrueba = null
-            return@withLock AccionFallo.Rendirse(
+            return@bloqueado AccionFallo.Rendirse(
                 causa,
                 "Falla también la versión anterior, así que el problema no es de ${probada.tag}: ${causa.descripcion}.",
             )
         }
         if (activa == null || !mismo(ejecutable, ruta(activa))) {
             // Binario propio del usuario o del PATH: no se gestionan sus versiones.
-            return@withLock AccionFallo.Rendirse(causa, causa.descripcion)
+            return@bloqueado AccionFallo.Rendirse(causa, causa.descripcion)
         }
         when (causa) {
             CausaFallo.VARIANTE_GPU -> cambiarVariante(reg, activa, primeraLinea(log), progreso)
@@ -257,10 +266,10 @@ class GestorBinario(
      * Busca una versión más nueva (o la variante deseada si cambió) y la deja
      * como pendiente. No toca la activa: se aplica en el próximo arranque.
      */
-    suspend fun buscarActualizacion(progreso: (ProgresoBinario) -> Unit = {}): Actualizacion = mutex.withLock {
-        if (!autoActualizar()) return@withLock Actualizacion.Desactivada
+    suspend fun buscarActualizacion(progreso: (ProgresoBinario) -> Unit = {}): Actualizacion = bloqueado {
+        if (!autoActualizar()) return@bloqueado Actualizacion.Desactivada
         val reg = registro()
-        val activa = reg.activa ?: return@withLock Actualizacion.SinInstalacion
+        val activa = reg.activa ?: return@bloqueado Actualizacion.SinInstalacion
         try {
             informar(progreso, FaseBinario.COMPROBANDO, null, "Buscando actualizaciones de ${descriptor.ejecutable}…")
             val releases = ordenadas(fuente.releases(descriptor.repo, descriptor.aceptaPrerelease))
@@ -271,18 +280,18 @@ class GestorBinario(
                 val masNueva = descriptor.compararTags(rel.tag, activa.tag) > 0
                 if (mismaVariante && !masNueva) {
                     ultimoMensaje = "${descriptor.ejecutable} ${activa.tag} (al día)"
-                    return@withLock Actualizacion.AlDia(activa.tag)
+                    return@bloqueado Actualizacion.AlDia(activa.tag)
                 }
                 val pend = reg.pendiente
                 if (pend != null && pend.tag == rel.tag && pend.variante == variante && ruta(pend).isRegularFile()) {
-                    return@withLock Actualizacion.Pendiente(pend.tag, pend.variante)
+                    return@bloqueado Actualizacion.Pendiente(pend.tag, pend.variante)
                 }
                 val nueva = instalar(rel, variante, assetsDe(rel, variante)!!, progreso)
                 val r2 = registro().copy(pendiente = nueva)
                 Registro.escribir(base, r2)
                 limpiar(r2)
                 ultimoMensaje = "${descriptor.ejecutable} ${nueva.tag} (${nueva.variante}) lista: se aplicará en el próximo arranque"
-                return@withLock Actualizacion.Pendiente(nueva.tag, nueva.variante)
+                return@bloqueado Actualizacion.Pendiente(nueva.tag, nueva.variante)
             }
             Actualizacion.AlDia(activa.tag)
         } catch (e: CancellationException) {
@@ -296,7 +305,7 @@ class GestorBinario(
     }
 
     /** Olvida que una variante falló (el usuario la eligió a mano para reintentar). */
-    suspend fun olvidarDescarte(variante: String) = mutex.withLock {
+    suspend fun olvidarDescarte(variante: String) = bloqueado {
         val reg = registro()
         Registro.escribir(base, reg.copy(variantesDescartadas = reg.variantesDescartadas.filterNot { it.variante == variante }))
     }

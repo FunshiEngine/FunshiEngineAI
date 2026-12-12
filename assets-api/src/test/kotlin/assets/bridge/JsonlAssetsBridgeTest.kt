@@ -107,11 +107,25 @@ class JsonlAssetsBridgeTest {
 
     @Test
     fun `una respuesta que no es JSON se informa con la linea recibida`() = runBlocking {
-        val p = puente()
+        val p = puente(timeoutMs = 10_000L)
         try {
-            val e = assertThrows<AssetsBridgeException> { runBlocking { p.call("basura") } }
+            val e = antesDe(20) { assertThrows<AssetsBridgeException> { runBlocking { p.call("basura") } } }
             assertEquals("assets_invalid_json", e.code)
             assertTrue(e.message.contains("esto no es json"), e.message)
+        } finally {
+            p.close()
+        }
+    }
+
+    @Test
+    fun `saltea el ruido en stdout y las respuestas con otro id`() = runBlocking {
+        val p = puente(timeoutMs = 10_000L)
+        try {
+            val res = antesDe(20) { runBlocking { p.call("ruido_stdout", buildJsonObject { put("n", 7) }) } }
+            assertNull(res["otro"], "una respuesta con otro id no es la de este pedido: $res")
+            assertEquals(7, res["args"]!!.jsonObject["n"]?.jsonPrimitive?.int)
+            // El canal queda alineado: la llamada siguiente recibe su propia respuesta.
+            assertEquals("eco", p.call("eco")["command"]?.jsonPrimitive?.content)
         } finally {
             p.close()
         }

@@ -6,6 +6,9 @@ import assets.config.AssetsConfig
 import binarios.PerfilHardware
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import java.nio.file.Files
 import java.nio.file.Path
@@ -40,13 +43,23 @@ class JvmSdProcessRunner : SdProcessRunner {
             } catch (e: Exception) {
                 throw DiffusionException("sd_spawn_failed", "No se pudo lanzar stable-diffusion.cpp: ${e.message}", cause = e)
             }
-            try {
-                val out = proc.inputStream.bufferedReader().readText()
-                val exit = proc.waitFor()
-                SdProcessResult(exit, out)
-            } catch (e: CancellationException) {
-                runCatching { proc.destroyForcibly() }
-                throw e
+            // La salida se lee en otra corrutina: una lectura bloqueante no se entera
+            // de la cancelación, así que cancelar el pedido no frenaba el proceso y
+            // dejaba la GPU ocupada hasta que terminara solo.
+            coroutineScope {
+                val salida = async(Dispatchers.IO) {
+                    proc.inputStream.bufferedReader().use { it.readText() }
+                }
+                try {
+                    val out = salida.await()
+                    val exit = runInterruptible { proc.waitFor() }
+                    SdProcessResult(exit, out)
+                } catch (e: CancellationException) {
+                    // Al matar el proceso se cierra su salida y la lectura termina.
+                    runCatching { proc.descendants().forEach { it.destroyForcibly() } }
+                    runCatching { proc.destroyForcibly() }
+                    throw e
+                }
             }
         }
 }

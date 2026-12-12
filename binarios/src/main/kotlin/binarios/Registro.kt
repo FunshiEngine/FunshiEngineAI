@@ -1,8 +1,12 @@
 package binarios
 
+import java.nio.channels.FileChannel
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
+import java.nio.file.StandardOpenOption
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -65,15 +69,47 @@ data class Registro(
             Registro()
         }
 
-        /** Escritura atómica: un corte a mitad no deja un JSON a medias. */
-        fun escribir(base: Path, registro: Registro) {
+        /** Ordena las escrituras de este proceso (ver [escribir]). */
+        private val escrituras = Any()
+
+        /**
+         * Escritura atómica: un corte a mitad no deja un JSON a medias. El temporal tiene
+         * nombre único para que dos escrituras a la vez no se pisen el mismo archivo.
+         * Dentro del proceso se escribe de a una: en Windows, dos reemplazos a la vez
+         * sobre el mismo destino hacen fallar a uno (entre procesos lo ordena [bloquear]).
+         */
+        fun escribir(base: Path, registro: Registro): Unit = synchronized(escrituras) {
             Files.createDirectories(base)
-            val tmp = base.resolve("installed.json.tmp")
-            Files.writeString(tmp, json.encodeToString(registro))
+            val tmp = Files.createTempFile(base, "installed.json.", ".tmp")
             try {
-                Files.move(tmp, archivo(base), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-            } catch (_: Exception) {
-                Files.move(tmp, archivo(base), StandardCopyOption.REPLACE_EXISTING)
+                Files.writeString(tmp, json.encodeToString(registro))
+                try {
+                    Files.move(tmp, archivo(base), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+                } catch (_: Exception) {
+                    Files.move(tmp, archivo(base), StandardCopyOption.REPLACE_EXISTING)
+                }
+            } finally {
+                Files.deleteIfExists(tmp)
+            }
+        }
+
+        /**
+         * Toma el lock entre procesos de `<base>/.lock` (espera si otro proceso lo tiene).
+         * Dentro de un mismo proceso hay que llamarlo ya serializado: la JVM no deja tomar
+         * dos veces el mismo lock de archivo.
+         */
+        suspend fun bloquear(base: Path): AutoCloseable = withContext(Dispatchers.IO) {
+            Files.createDirectories(base)
+            val canal = FileChannel.open(base.resolve(".lock"), StandardOpenOption.CREATE, StandardOpenOption.WRITE)
+            val lock = try {
+                canal.lock()
+            } catch (e: Throwable) {
+                canal.close()
+                throw e
+            }
+            AutoCloseable {
+                runCatching { lock.release() }
+                canal.close()
             }
         }
     }

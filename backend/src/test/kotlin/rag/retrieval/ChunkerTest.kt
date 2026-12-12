@@ -128,4 +128,27 @@ class ChunkerTest {
         val es = Chunker.split(doc("# Manual\n\nEl motor dibuja con Vulkan y es rápido.", "doc/MANUAL_DE_USO.md"), 1000, 0).single()
         assertEquals("es", es.idioma)
     }
+
+    @Test
+    fun `un BOM al principio no esconde el primer titulo`() {
+        val chunks = Chunker.split(doc("\uFEFF# Titulo\ncontenido"), 1000, 0)
+        assertEquals("Titulo", chunks.single().heading)
+        assertEquals("Titulo", textoUtf8(byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) + "Titulo".toByteArray()))
+    }
+
+    @Test
+    fun `include o hashtag sin espacio no abren seccion`() {
+        val texto = "# Guia\nintro\n#include <cstdio>\n#etiqueta\n## Paso\nfin"
+        val chunks = Chunker.split(doc(texto), 1000, 0)
+        assertEquals(listOf("Guia", "Paso"), chunks.map { it.heading })
+        assertTrue(chunks[0].text.contains("#include <cstdio>"))
+    }
+
+    @Test
+    fun `un bloque con tildes no se parte por los numerales de adentro`() {
+        val texto = "# Guia\n~~~bash\n# comentario de shell\n```\necho hola\n~~~\nfin"
+        val chunks = Chunker.split(doc(texto), 1000, 0)
+        assertEquals(listOf("Guia"), chunks.map { it.heading })
+        assertTrue(chunks.single().text.contains("# comentario de shell"))
+    }
 }

@@ -21,7 +21,9 @@ import kotlin.system.exitProcess
  * - `eco`: devuelve el comando, los argumentos y las variables que recibió.
  * - `version` y `pixel.palette` (con `listPresets`): respuestas mínimas reales.
  * - `falla`: `ok:false` con el código `bad_args`.
- * - `basura`: una línea que no es JSON.
+ * - `basura`: sólo líneas que no son JSON (200), sin respuesta.
+ * - `ruido_stdout`: una línea que no es JSON y una respuesta con otro id
+ *   antes de la respuesta buena (como un aviso que se cuela en stdout).
  * - `morir`: termina sin responder.
  * - `morir_una_vez`: termina sin responder si no existe `args.marca`; si
  *   existe, responde como `eco`. Así se prueba el reinicio con reintento.
@@ -46,7 +48,12 @@ object FakeFunshiAssets {
             val comando = req["command"]?.jsonPrimitive?.content.orEmpty()
             val argumentos = req["args"] as? JsonObject ?: buildJsonObject {}
             val respuesta: String = when (comando) {
-                "basura" -> "esto no es json"
+                "basura" -> List(200) { "esto no es json" }.joinToString(fin)
+                "ruido_stdout" -> listOf(
+                    "aviso de una libreria: cargando",
+                    buildJsonObject { put("id", -1); put("ok", true); putJsonObject("result") { put("otro", true) } }.toString(),
+                    ok(id, eco(comando, argumentos)),
+                ).joinToString(fin)
                 "morir" -> exitProcess(3)
                 "colgar" -> {
                     Thread.sleep(Long.MAX_VALUE)
