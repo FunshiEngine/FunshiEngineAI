@@ -1,7 +1,9 @@
 package assets.bridge
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.future.await
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
@@ -127,6 +129,7 @@ class JsonlAssetsBridge internal constructor(
         val writer: BufferedWriter,
         val reader: BufferedReader,
         val stderr: StderrTail,
+        val canal: JsonlChannel,
     )
 
     @Volatile
@@ -150,11 +153,37 @@ class JsonlAssetsBridge internal constructor(
                 cause = e,
             )
         }
+        val writer = BufferedWriter(OutputStreamWriter(started.outputStream, StandardCharsets.UTF_8))
+        val reader = BufferedReader(InputStreamReader(started.inputStream, StandardCharsets.UTF_8))
+        val stderr = StderrTail.drenar(started.errorStream, "funshiassets-stderr-${started.pid()}")
         val nuevo = Proceso(
             process = started,
-            writer = BufferedWriter(OutputStreamWriter(started.outputStream, StandardCharsets.UTF_8)),
-            reader = BufferedReader(InputStreamReader(started.inputStream, StandardCharsets.UTF_8)),
-            stderr = StderrTail.drenar(started.errorStream, "funshiassets-stderr-${started.pid()}"),
+            writer = writer,
+            reader = reader,
+            stderr = stderr,
+            canal = JsonlChannel(
+                entrada = reader,
+                salida = writer,
+                nombreHilo = "funshiassets-stdout-${started.pid()}",
+                maxDescartadas = MAX_LINEAS_DESCARTADAS,
+                alTerminar = {
+                    // stdout y stderr se cierran casi juntos: se espera un momento a que
+                    // el lector de stderr termine para no perder la última línea.
+                    stderr.esperarFin(1_000L)
+                    AssetsBridgeException(
+                        "assets_eof",
+                        "FunshiAssets cerró la conexión inesperadamente." + stderr.comoDetalle(),
+                        retryable = true,
+                    )
+                },
+                demasiadoRuido = { comando, descartadas, ultima ->
+                    AssetsBridgeException(
+                        "assets_invalid_json",
+                        "FunshiAssets mandó $descartadas líneas sin una respuesta válida a '$comando'. Última: $ultima",
+                        retryable = false,
+                    )
+                },
+            ),
         )
         actual = nuevo
         return nuevo
@@ -190,56 +219,33 @@ class JsonlAssetsBridge internal constructor(
         }
     }
 
-    /** Un pedido y su respuesta; bloqueante, corre en [LECTORES]. */
-    private fun sendOnce(p: Proceso, command: String, args: JsonObject): JsonObject {
+    /**
+     * Un pedido y su respuesta. [JsonlChannel] reparte las líneas por `id` (descarta
+     * el ruido de stdout y las respuestas de otro pedido); acá sólo se arma el pedido
+     * y se traduce la respuesta.
+     */
+    private suspend fun pedir(p: Proceso, command: String, args: JsonObject): JsonObject {
         val id = nextId.getAndIncrement()
         val req = buildJsonObject {
             put("id", id)
             put("command", command)
             put("args", args)
         }
-        val line = compactJson.encodeToString(req)
-        p.writer.write(line)
-        p.writer.newLine()
-        p.writer.flush()
-        // Se lee hasta la respuesta de ESTE pedido: una línea que no es JSON
-        // (un aviso de una librería que se coló en stdout) o una respuesta con
-        // otro id se descartan, con un tope para no leer basura para siempre.
-        var descartadas = 0
-        var respLine: String
-        var parsed: JsonObject
-        while (true) {
-            respLine = p.reader.readLine() ?: run {
-                // stdout y stderr se cierran casi juntos: se espera un momento a que
-                // el lector de stderr termine para no perder la última línea.
-                p.stderr.esperarFin(1_000L)
-                throw AssetsBridgeException(
-                    "assets_eof",
-                    "FunshiAssets cerró la conexión inesperadamente." + p.stderr.comoDetalle(),
-                    retryable = true,
-                )
-            }
-            val candidato = if (respLine.isBlank()) null else runCatching {
-                compactJson.parseToJsonElement(respLine) as? JsonObject
-            }.getOrNull()
-            val idRespuesta = candidato?.get("id")?.let { (it as? JsonPrimitive)?.longOrNull }
-            if (candidato != null && (candidato["id"] == null || idRespuesta == id)) {
-                parsed = candidato
-                break
-            }
-            if (++descartadas > MAX_LINEAS_DESCARTADAS) {
-                throw AssetsBridgeException(
-                    "assets_invalid_json",
-                    "FunshiAssets mandó $descartadas líneas sin una respuesta válida a '$command'. Última: $respLine",
-                    retryable = false,
-                )
-            }
+        val linea = compactJson.encodeToString(req)
+        // Escribir puede trabarse si FunshiAssets no lee: va en otro hilo y la espera
+        // es cancelable (al vencer el plazo se mata el proceso y la escritura falla).
+        val respuesta = CompletableFuture.supplyAsync({ p.canal.enviar(id, command, linea) }, LECTORES).await()
+        val parsed = try {
+            respuesta.await()
+        } catch (e: CancellationException) {
+            respuesta.cancel()
+            throw e
         }
         val ok = parsed["ok"]?.jsonPrimitive?.booleanOrNull == true
         if (!ok) {
             val errObj = parsed["error"] as? JsonObject
             val code = errObj?.get("code")?.jsonPrimitive?.contentOrNull ?: "assets_error"
-            val msg = errObj?.get("message")?.jsonPrimitive?.contentOrNull ?: respLine
+            val msg = errObj?.get("message")?.jsonPrimitive?.contentOrNull ?: parsed.toString()
             throw AssetsBridgeException(code, msg, retryable = false)
         }
         return (parsed["result"] as? JsonObject) ?: buildJsonObject {}
@@ -247,11 +253,14 @@ class JsonlAssetsBridge internal constructor(
 
     /** Un intento con su propio timeout. Lo que no es un error de FunshiAssets reinicia el proceso. */
     private suspend fun intento(command: String, args: JsonObject): JsonObject {
-        val futuro = CompletableFuture.supplyAsync({ sendOnce(ensureProcess(), command, args) }, LECTORES)
         val res = try {
             // withTimeoutOrNull y no withTimeout: así un timeout de quien llama
             // (que también es TimeoutCancellationException) no se confunde con este.
-            withTimeoutOrNull(timeoutMs) { futuro.await() }
+            // Lanzar el proceso y escribir son bloqueantes: van en un hilo de IO.
+            withTimeoutOrNull(timeoutMs) {
+                val p = runInterruptible(Dispatchers.IO) { ensureProcess() }
+                pedir(p, command, args)
+            }
         } catch (e: CancellationException) {
             cerrar(fuerte = true)
             throw e
@@ -295,7 +304,7 @@ class JsonlAssetsBridge internal constructor(
         /** Líneas que no son la respuesta (ruido u otro id) que se toleran por pedido. */
         const val MAX_LINEAS_DESCARTADAS = 100
 
-        /** Hilos para las lecturas bloqueantes y los cierres; daemon para no frenar la salida de la app. */
+        /** Hilos para las escrituras y los cierres; daemon para no frenar la salida de la app. */
         val LECTORES: ExecutorService = Executors.newCachedThreadPool { r ->
             Thread(r, "funshiassets-puente").apply { isDaemon = true }
         }
