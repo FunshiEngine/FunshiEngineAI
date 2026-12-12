@@ -2,6 +2,7 @@ package rag.mcp
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -87,8 +88,15 @@ internal object McpProtocol {
     /** Método del mensaje (si lo tiene). */
     fun methodOf(message: JsonObject): String? = stringOf(message, "method")
 
-    /** Id del mensaje (si lo tiene). */
+    /** Id numérico del mensaje (las peticiones de la app siempre usan números). */
     fun idOf(message: JsonObject): Int? = intOf(message, "id")
+
+    /**
+     * Id del mensaje tal cual vino, número o texto (JSON-RPC permite los dos).
+     * `null` si no tiene id o si es `null`: eso es una notificación.
+     */
+    fun rawIdOf(message: JsonObject): JsonPrimitive? =
+        (message["id"] as? JsonPrimitive)?.takeUnless { it is JsonNull }
 
     /** Texto de un campo (null si no es un string). */
     fun stringOf(message: JsonObject, key: String): String? =
