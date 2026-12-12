@@ -1,0 +1,153 @@
+name: CI
+
+# Prueba FunshiEngineAI en cada push a main y en cada pull request, en Linux
+# y en Windows:
+#   - pruebas: todos los tests de todos los modulos.
+#   - worker-empaquetado: arma la app con su runtime (como el release) y le
+#     habla al worker --asset-worker igual que FunshiEngineAssets. Asi se
+#     prueba el runtime de jpackage, que fue lo que fallo en v1.1.1.
+#   - contrato-assets: compila FunshiEngineAssets en la version fijada y
+#     prueba el puente --serve-jsonl y el worker contra el FunshiAssets real.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Version de FunshiEngineAssets contra la que se prueba el contrato.
+  # Se sube a mano cuando sale una nueva.
+  FUNSHI_ASSETS_REF: v0.2.0
+
+jobs:
+  pruebas:
+    name: Pruebas (${{ matrix.nombre }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - nombre: Linux x64
+            os: ubuntu-latest
+          - nombre: Windows x64
+            os: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Pruebas
+        shell: bash
+        # --continue: si falla un modulo, igual corren los demas y se ven todos los fallos juntos.
+        run: ./gradlew --no-daemon --continue test
+
+      - name: Informes de pruebas
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: informes-pruebas-${{ runner.os }}
+          path: '*/build/reports/tests/test/'
+          if-no-files-found: ignore
+
+  worker-empaquetado:
+    name: Worker empaquetado (${{ matrix.nombre }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - nombre: Linux x64
+            os: ubuntu-latest
+            binario: frontend/build/compose/binaries/main/app/FunshiEngineAI/bin/FunshiEngineAI
+          - nombre: Windows x64
+            os: windows-latest
+            binario: frontend/build/compose/binaries/main/app/FunshiEngineAI/FunshiEngineAI.exe
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Armar la app con su runtime
+        shell: bash
+        run: ./gradlew --no-daemon :frontend:createDistributable
+
+      - name: Hablar con el worker como FunshiEngineAssets
+        shell: bash
+        run: python .github/scripts/probar_worker.py "$GITHUB_WORKSPACE/${{ matrix.binario }}" --asset-worker
+
+  contrato-assets:
+    name: Contrato con FunshiAssets (${{ matrix.nombre }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - nombre: Linux x64
+            os: ubuntu-latest
+            funshiassets: build-assets/FunshiAssets
+          - nombre: Windows x64
+            os: windows-latest
+            funshiassets: build-assets/Release/FunshiAssets.exe
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/checkout@v4
+        with:
+          repository: FunshiEngine/FunshiEngineAssets
+          ref: ${{ env.FUNSHI_ASSETS_REF }}
+          path: FunshiEngineAssets
+
+      - name: Compilar FunshiAssets
+        shell: bash
+        run: |
+          cmake -S FunshiEngineAssets -B build-assets -DCMAKE_BUILD_TYPE=Release -DFUNSHI_ASSETS_BUILD_TESTS=OFF
+          cmake --build build-assets --config Release --parallel
+          "${{ matrix.funshiassets }}" --version
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Pruebas de contrato
+        shell: bash
+        env:
+          FUNSHI_ASSETS_EXE: ${{ github.workspace }}/${{ matrix.funshiassets }}
+        run: ./gradlew --no-daemon :backend:test --tests "rag.assets.ContratoFunshiAssetsTest"
+
+      # Si FUNSHI_ASSETS_EXE no llegara a los tests, se saltearian y el job
+      # quedaria verde sin probar nada: se revisa que hayan corrido de verdad.
+      - name: Revisar que el contrato corrio
+        shell: bash
+        run: |
+          python - <<'PY'
+          import glob, sys, xml.etree.ElementTree as ET
+          archivos = glob.glob("backend/build/test-results/test/TEST-rag.assets.ContratoFunshiAssetsTest.xml")
+          if not archivos:
+              sys.exit("no hay resultados del contrato")
+          r = ET.parse(archivos[0]).getroot()
+          tests, salteados = int(r.get("tests")), int(r.get("skipped"))
+          print(f"contrato: {tests} pruebas, {salteados} salteadas")
+          if tests == 0 or salteados:
+              sys.exit("el contrato no corrio contra el FunshiAssets real")
+          PY
