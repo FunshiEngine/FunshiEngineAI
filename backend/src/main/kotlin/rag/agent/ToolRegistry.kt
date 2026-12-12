@@ -12,33 +12,45 @@ import llm.api.ToolSpec
  * origen queda disponible para(listarlos y mostrarlos, no para decidir cómo
  * se ejecutan.
  *
- * El registro es mutable a propósito: las herramientas MCP se descubren en
- * caliente (el servidor puede cambiar sus tools), así que se pueden reemplazar
- * sin reiniciar la app.
+ * Las herramientas se pueden reemplazar en caliente (las MCP se descubren al
+ * conectar y el servidor puede cambiar su catálogo), pero el registro nunca
+ * se modifica en el lugar: cada cambio arma una instantánea nueva y la
+ * publica de un golpe. Así el bucle del agente, que lee desde otro hilo,
+ * nunca ve una lista a medio llenar (antes `replaceOrigin` la vaciaba y la
+ * volvía a llenar mientras el agente la recorría).
  */
 class ToolRegistry(tools: List<Tool> = emptyList()) {
 
-    private val items: MutableList<Tool> = tools.toMutableList()
+    /** Lista inmutable más un índice por nombre, publicados juntos. */
+    private class Snapshot(val tools: List<Tool>) {
+        val byName: Map<String, Tool> = buildMap { tools.forEach { putIfAbsent(it.spec.name, it) } }
+    }
 
-    val isEmpty: Boolean get() = items.isEmpty()
+    @Volatile
+    private var snapshot = Snapshot(tools.toList())
+
+    /** Serializa los cambios entre sí (las lecturas no lo necesitan). */
+    private val writeLock = Any()
+
+    val isEmpty: Boolean get() = snapshot.tools.isEmpty()
 
     /** Todas las herramientas registradas. */
-    fun all(): List<Tool> = items.toList()
+    fun all(): List<Tool> = snapshot.tools
 
     /** Especificaciones para el catálogo que se le pasa al gateway. */
-    fun specs(): List<ToolSpec> = items.map { it.spec }
+    fun specs(): List<ToolSpec> = snapshot.tools.map { it.spec }
 
-    fun byName(name: String): Tool? = items.firstOrNull { it.spec.name == name }
+    fun byName(name: String): Tool? = snapshot.byName[name]
 
     /** Origen de una herramienta por nombre (null si no existe). */
     fun originOf(name: String): ToolOrigin? = byName(name)?.origin
 
     /** Herramientas de un origen dado. */
-    fun byOrigin(origin: ToolOrigin): List<Tool> = items.filter { it.origin == origin }
+    fun byOrigin(origin: ToolOrigin): List<Tool> = snapshot.tools.filter { it.origin == origin }
 
     /** Agrega herramientas (las MCP se registran cuando se descubren). */
-    fun addAll(tools: List<Tool>) {
-        items.addAll(tools)
+    fun addAll(tools: List<Tool>) = synchronized(writeLock) {
+        snapshot = Snapshot(snapshot.tools + tools)
     }
 
     /**
@@ -46,15 +58,12 @@ class ToolRegistry(tools: List<Tool> = emptyList()) {
      * Se usa al refrescar los servidores MCP: las tools viejas (de un catálogo
      * que ya no existe) se van y entran las nuevas.
      */
-    fun replaceOrigin(origin: ToolOrigin, tools: List<Tool>) {
-        val keep = items.filter { it.origin != origin }
-        items.clear()
-        items.addAll(keep)
-        items.addAll(tools)
+    fun replaceOrigin(origin: ToolOrigin, tools: List<Tool>) = synchronized(writeLock) {
+        snapshot = Snapshot(snapshot.tools.filter { it.origin != origin } + tools)
     }
 
     /** Listado legible para el comando /tools. */
-    fun describe(): String = items.joinToString("\n") { tool ->
+    fun describe(): String = snapshot.tools.joinToString("\n") { tool ->
         val origen = if (tool.origin == ToolOrigin.LOCAL) "" else " _(MCP)_"
         "· `${tool.spec.name}`$origen — ${tool.spec.description}"
     }

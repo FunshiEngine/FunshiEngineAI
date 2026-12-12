@@ -68,6 +68,9 @@ data class PixelAgentSession(
     var currentPreviewPath: Path?,
 )
 
+/** Respuesta para las llamadas de una ronda que se cortó antes de ejecutarlas. */
+internal const val LLAMADA_OMITIDA = "Omitida: la ronda terminó antes de ejecutarla."
+
 /**
  * Agente pintor de pixel art en Kotlin puro (paradigma de dibujo por herramientas
  * sobre lienzo indexado con paleta fija).
@@ -246,7 +249,7 @@ class PixelArtAgent(
             }
 
             var finished = false
-            for (tc in toolCalls) {
+            for ((index, tc) in toolCalls.withIndex()) {
                 onEvent(PixelAgentEvent.ToolCall(step, tc.name, tc.argsJson.take(180)))
                 val argsObj = parseArgsSafe(tc.argsJson)
                 if (argsObj == null) {
@@ -332,7 +335,15 @@ class PixelArtAgent(
                         }
                     }
                 }
-                if (finished || consecutiveErrors >= 5) break
+                if (finished || consecutiveErrors >= 5) {
+                    // En el protocolo nativo toda tool_call necesita su respuesta:
+                    // si quedan llamadas sin atender, la API rechaza la petición
+                    // siguiente, y refine() sigue con este mismo historial.
+                    toolCalls.drop(index + 1).forEach { pendiente ->
+                        if (session.useNativeTools) appendToolFeedback(session, pendiente, LLAMADA_OMITIDA)
+                    }
+                    break
+                }
             }
 
             if (finished || consecutiveErrors >= 5) break

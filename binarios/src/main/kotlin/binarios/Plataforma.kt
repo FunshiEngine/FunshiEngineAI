@@ -67,16 +67,18 @@ object SistemaReal : Sistema {
     override fun ejecutar(cmd: List<String>, timeoutMs: Long): Salida? = try {
         val p = ProcessBuilder(cmd).redirectErrorStream(true).start()
         // La salida se lee en otro hilo: un proceso que escribe mucho no se bloquea.
-        val texto = StringBuilder()
-        val lector = Thread {
-            runCatching { p.inputStream.bufferedReader().use { texto.append(it.readText()) } }
+        // El texto vuelve por un Future: el hilo lector nunca comparte un buffer a medias.
+        val texto = java.util.concurrent.CompletableFuture<String>()
+        Thread {
+            texto.complete(runCatching { p.inputStream.bufferedReader().use { it.readText() } }.getOrDefault(""))
         }.apply { isDaemon = true; start() }
         if (!p.waitFor(timeoutMs, TimeUnit.MILLISECONDS)) {
             p.destroyForcibly()
             null
         } else {
-            lector.join(1_000)
-            Salida(p.exitValue(), synchronized(texto) { texto.toString() })
+            // Si un hijo dejó el pipe abierto, no se espera para siempre.
+            val salida = runCatching { texto.get(1_000, TimeUnit.MILLISECONDS) }.getOrDefault("")
+            Salida(p.exitValue(), salida)
         }
     } catch (_: Exception) {
         null

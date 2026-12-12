@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import kotlinx.coroutines.launch
 import rag.test.runTest
 
 /**
@@ -125,6 +126,79 @@ class McpManagerTest {
         manager.refresh()
         assertTrue(conexiones[0].closed, "la conexión anterior se cierra al refrescar")
         assertFalse(conexiones[1].closed)
+    }
+
+    @Test
+    fun `si listar herramientas falla la conexion se cierra`() = runTest {
+        val conexion = object : McpConnection {
+            override val serverId = "a"
+            override val displayName = "a"
+            var closed = false
+            override suspend fun listTools(): List<McpToolDescriptor> = throw McpTimeoutException("tools/list no respondió")
+            override suspend fun callTool(name: String, args: kotlinx.serialization.json.JsonObject) =
+                McpToolResult.Ok(emptyList())
+            override suspend fun close() { closed = true }
+        }
+        val manager = McpManager(
+            connector = { conexion },
+            servers = listOf(McpServerConfig(id = "a", command = "x")),
+        )
+        manager.refresh()
+        assertFalse(manager.statuses()[0].connected)
+        assertTrue(conexion.closed, "el proceso del servidor no puede quedar vivo si tools/list falla")
+    }
+
+    @Test
+    fun `al refrescar nunca hay dos conexiones abiertas al mismo servidor`() = runTest {
+        var abiertas = 0
+        var maximo = 0
+        val manager = McpManager(
+            connector = {
+                abiertas++
+                maximo = maxOf(maximo, abiertas)
+                object : McpConnection {
+                    override val serverId = it.id
+                    override val displayName = it.id
+                    override suspend fun listTools() = listOf(McpToolDescriptor("buscar"))
+                    override suspend fun callTool(name: String, args: kotlinx.serialization.json.JsonObject) =
+                        McpToolResult.Ok(emptyList())
+                    override suspend fun close() { abiertas-- }
+                }
+            },
+            servers = listOf(McpServerConfig(id = "a", command = "x")),
+        )
+        repeat(5) { manager.refresh() }
+        assertEquals(1, maximo, "la conexión vieja se cierra antes de abrir la nueva")
+        assertEquals(1, abiertas)
+        manager.close()
+        assertEquals(0, abiertas)
+    }
+
+    @Test
+    fun `un refresh cancelado cierra lo que alcanzo a abrir`() = runTest {
+        val conexiones = mutableListOf<FakeConnection>()
+        val listo = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val manager = McpManager(
+            connector = { server ->
+                if (server.id == "lento") {
+                    listo.complete(Unit)
+                    kotlinx.coroutines.awaitCancellation()
+                }
+                FakeConnection(server.id, server.id).also { conexiones += it }
+            },
+            servers = listOf(
+                McpServerConfig(id = "rapido", command = "x"),
+                McpServerConfig(id = "lento", command = "y"),
+            ),
+        )
+        kotlinx.coroutines.coroutineScope {
+            val job = launch { manager.refresh() }
+            listo.await()
+            job.cancel()
+            job.join()
+        }
+        assertEquals(1, conexiones.size)
+        assertTrue(conexiones[0].closed, "la conexión abierta antes de cancelar no puede quedar viva")
     }
 
     @Test
