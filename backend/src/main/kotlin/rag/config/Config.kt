@@ -217,7 +217,7 @@ Reglas:
                 Files.createDirectories(internal)
                 Files.writeString(internal.resolve("bienvenida.md"), "# Bienvenida\n\nColoca aquí tus documentos internos (.md, .txt, .rst, .adoc).\n")
             }
-            FunshiEcosystemRegistry.registerAi(AppPaths.funshiHome, version = "1.2.0")
+            FunshiEcosystemRegistry.registerAi(AppPaths.funshiHome, version = AppVersion.actual)
             val loaded = AppJson.decodeFromString<AppConfig>(Files.readString(file)).migrate()
             return FunshiEcosystemRegistry.mergeDiscoveredMcp(loaded, AppPaths.funshiHome)
         }

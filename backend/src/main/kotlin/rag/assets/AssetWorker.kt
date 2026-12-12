@@ -12,8 +12,10 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.*
 import llm.api.LlmGateway
 import rag.config.AppConfig
+import rag.config.AppVersion
 import java.io.BufferedReader
-import java.io.PrintStream
+import java.io.OutputStream
+import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
 
@@ -43,8 +45,15 @@ class AssetWorker(
 ) {
     private val compactJson = Json { ignoreUnknownKeys = true; prettyPrint = false }
 
-    /** Atiende pedidos de [entrada] hasta que se cierre, respondiendo en [salida]. */
-    fun serve(entrada: BufferedReader, salida: PrintStream) {
+    /**
+     * Atiende pedidos de [entrada] hasta que se cierre, respondiendo en [salida].
+     *
+     * Las respuestas se escriben como bytes UTF-8 terminados en `\n`, sin
+     * pasar por la codificación ni el fin de línea del sistema: en Windows
+     * `System.out` usa la página de códigos (p. ej. Cp1252) y `println` pone
+     * `\r\n`, y FunshiEngineAssets rechaza una línea que no es UTF-8.
+     */
+    fun serve(entrada: BufferedReader, salida: OutputStream) {
         while (true) {
             val line = entrada.readLine() ?: break
             val trimmed = line.trim()
@@ -96,7 +105,7 @@ class AssetWorker(
                 id,
                 buildJsonObject {
                     put("worker", "FunshiEngineAI")
-                    put("version", "1.2.0")
+                    put("version", AppVersion.actual)
                     put("assetsBridgeAvailable", assetsClient != null)
                     put("sdBinaryAvailable", sdExe != null)
                     putJsonArray("capabilities") {
@@ -200,8 +209,8 @@ class AssetWorker(
         }
     }
 
-    private fun emit(salida: PrintStream, obj: JsonObject) {
-        salida.println(compactJson.encodeToString(obj))
+    private fun emit(salida: OutputStream, obj: JsonObject) {
+        salida.write((compactJson.encodeToString(obj) + "\n").toByteArray(StandardCharsets.UTF_8))
         salida.flush()
     }
 }
