@@ -1,6 +1,8 @@
 package rag.mcp
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import rag.agent.Tool
@@ -82,61 +84,84 @@ class McpManager(
      * su error queda en el estado.
      */
     suspend fun refresh(): List<Tool> = mutex.withLock {
+        // Las conexiones viejas se cierran antes de abrir las nuevas: con
+        // servidores que toman un puerto, un archivo de bloqueo o una base
+        // SQLite, la copia nueva puede fallar al arrancar si la vieja sigue
+        // viva. Durante el refresh no hay herramientas MCP (corte breve).
+        closeAll(connections)
+        connections = emptyList()
+        adapters = emptyList()
+
         val nuevos = mutableListOf<Tool>()
         val estados = mutableListOf<McpServerStatus>()
         val abiertas = mutableListOf<McpConnection>()
+        var publicado = false
 
-        for (server in servers) {
-            if (!server.enabled) {
-                estados += McpServerStatus(
-                    serverId = server.id,
-                    displayName = server.displayName,
-                    connected = false,
-                    error = "Deshabilitado en la configuración.",
-                )
-                continue
+        try {
+            for (server in servers) {
+                if (!server.enabled) {
+                    estados += McpServerStatus(
+                        serverId = server.id,
+                        displayName = server.displayName,
+                        connected = false,
+                        error = "Deshabilitado en la configuración.",
+                    )
+                    continue
+                }
+
+                val problemas = server.problems()
+                if (problemas.isNotEmpty()) {
+                    estados += McpServerStatus(
+                        serverId = server.id,
+                        displayName = server.displayName,
+                        connected = false,
+                        error = problemas.joinToString(" "),
+                    )
+                    continue
+                }
+
+                try {
+                    val connection = connector.connect(server)
+                    // Desde acá el proceso del servidor está vivo: si algo falla
+                    // antes de registrarla, hay que cerrarla o queda huérfano.
+                    val descriptores = try {
+                        connection.listTools()
+                    } catch (e: Throwable) {
+                        closeQuietly(connection)
+                        throw e
+                    }
+                    abiertas += connection
+                    nuevos += descriptores.map { McpToolAdapter(connection, it) }
+                    estados += McpServerStatus(
+                        serverId = server.id,
+                        displayName = server.displayName,
+                        connected = true,
+                        toolCount = descriptores.size,
+                    )
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    estados += McpServerStatus(
+                        serverId = server.id,
+                        displayName = server.displayName,
+                        connected = false,
+                        error = e.message ?: e.javaClass.simpleName,
+                    )
+                }
             }
 
-            val problemas = server.problems()
-            if (problemas.isNotEmpty()) {
-                estados += McpServerStatus(
-                    serverId = server.id,
-                    displayName = server.displayName,
-                    connected = false,
-                    error = problemas.joinToString(" "),
-                )
-                continue
-            }
-
-            try {
-                val connection = connector.connect(server)
-                val descriptores = connection.listTools()
-                abiertas += connection
-                nuevos += descriptores.map { McpToolAdapter(connection, it) }
-                estados += McpServerStatus(
-                    serverId = server.id,
-                    displayName = server.displayName,
-                    connected = true,
-                    toolCount = descriptores.size,
-                )
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                estados += McpServerStatus(
-                    serverId = server.id,
-                    displayName = server.displayName,
-                    connected = false,
-                    error = e.message ?: e.javaClass.simpleName,
-                )
+            connections = abiertas
+            adapters = nuevos
+            statuses = estados
+            publicado = true
+            nuevos
+        } finally {
+            // Refresh cancelado a mitad: lo que se abrió y no llegó a
+            // publicarse no lo cierra nadie más.
+            if (!publicado) {
+                abiertas.forEach { closeQuietly(it) }
             }
         }
-
-        // Las conexiones viejas se cierran antes de abrir las nuevas.
-        closeAll(connections)
-        connections = abiertas
-        adapters = nuevos
-        statuses = estados
-        nuevos
     }
 
     /** Cierra todas las conexiones abiertas. */
@@ -145,6 +170,20 @@ class McpManager(
         connections = emptyList()
         adapters = emptyList()
         statuses = emptyList()
+    }
+
+    /**
+     * Cierra una conexión sin propagar fallos. Corre aunque la coroutine esté
+     * cancelada: es justamente cuando más importa no dejar el proceso vivo.
+     */
+    private suspend fun closeQuietly(connection: McpConnection) {
+        withContext(NonCancellable) {
+            try {
+                connection.close()
+            } catch (_: Exception) {
+                // Un servidor que no cierra bien no puede tapar el error original.
+            }
+        }
     }
 
     /** Cierra las conexiones sin propagar fallos (apagar no puede fallar). */

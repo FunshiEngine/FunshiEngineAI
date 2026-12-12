@@ -226,6 +226,47 @@ class McpStdioClientTest {
         conexion.close()
     }
 
+    @Test
+    fun `la lista de herramientas sigue el cursor de paginacion`() = runTest {
+        val proceso = FakeMcpProcess { method, params, id ->
+            when (method) {
+                "initialize" -> """{"jsonrpc":"2.0","id":$id,"result":{"protocolVersion":"2025-06-18"}}"""
+                "tools/list" -> {
+                    val cursor = (params["cursor"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+                    when (cursor) {
+                        null -> """{"jsonrpc":"2.0","id":$id,"result":{"tools":[{"name":"uno"}],"nextCursor":"p2"}}"""
+                        "p2" -> """{"jsonrpc":"2.0","id":$id,"result":{"tools":[{"name":"dos"}],"nextCursor":"p3"}}"""
+                        else -> """{"jsonrpc":"2.0","id":$id,"result":{"tools":[{"name":"tres"}]}}"""
+                    }
+                }
+                else -> null
+            }
+        }
+        val conexion = conector(proceso).connect(servidorDeclarado())
+
+        assertEquals(listOf("uno", "dos", "tres"), conexion.listTools().map { it.name })
+        conexion.close()
+    }
+
+    @Test
+    fun `un servidor que pagina sin fin se corta en el tope`() = runTest {
+        var paginas = 0
+        val proceso = FakeMcpProcess { method, _, id ->
+            when (method) {
+                "initialize" -> """{"jsonrpc":"2.0","id":$id,"result":{"protocolVersion":"2025-06-18"}}"""
+                "tools/list" -> {
+                    paginas++
+                    """{"jsonrpc":"2.0","id":$id,"result":{"tools":[{"name":"t$paginas"}],"nextCursor":"otra"}}"""
+                }
+                else -> null
+            }
+        }
+        val conexion = conector(proceso).connect(servidorDeclarado())
+
+        assertEquals(StdioMcpConnection.MAX_TOOL_PAGES, conexion.listTools().size)
+        conexion.close()
+    }
+
     /* ------------------------------------------------------------------
      * tools/call
      * ------------------------------------------------------------------ */
@@ -373,6 +414,22 @@ class McpStdioClientTest {
         // La respuesta del cliente llega por el mismo canal de escritura.
         val respuesta = waitFor { proceso.received.any { it.containsKey("error") } }
         assertTrue(respuesta, "el cliente tiene que responder que no soporta el método")
+    }
+
+    @Test
+    fun `una peticion del servidor con id de texto tambien se responde`() = runTest {
+        val proceso = FakeMcpProcess(servidor())
+        val conexion = conector(proceso).connect(servidorDeclarado())
+
+        proceso.entregar("""{"jsonrpc":"2.0","id":"abc","method":"roots/list"}""")
+
+        val respondio = waitFor {
+            proceso.received.any {
+                (it["id"] as? kotlinx.serialization.json.JsonPrimitive)?.content == "abc" && it.containsKey("error")
+            }
+        }
+        assertTrue(respondio, "el cliente tiene que devolver -32601 con el mismo id de texto")
+        conexion.close()
     }
 
     /* ------------------------------------------------------------------

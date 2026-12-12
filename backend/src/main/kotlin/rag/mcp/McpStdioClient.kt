@@ -18,6 +18,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -197,19 +198,32 @@ class StdioMcpConnection(
         notify("notifications/initialized")
     }
 
+    /**
+     * Lista las herramientas siguiendo la paginación de MCP: mientras el
+     * servidor devuelva `nextCursor`, se pide la página siguiente. Hay un tope
+     * de [MAX_TOOL_PAGES] páginas por si un servidor devuelve siempre un cursor.
+     */
     override suspend fun listTools(): List<McpToolDescriptor> {
-        val result = request("tools/list")
-        val tools = result["tools"] as? JsonArray ?: return emptyList()
-        return tools.mapNotNull { element ->
-            val obj = element as? JsonObject ?: return@mapNotNull null
-            val name = McpProtocol.stringOf(obj, "name")?.takeIf { it.isNotBlank() }
-                ?: return@mapNotNull null
-            McpToolDescriptor(
-                name = name,
-                description = McpProtocol.stringOf(obj, "description") ?: "",
-                inputSchema = obj["inputSchema"]?.toString() ?: "{}",
-            )
-        }
+        val todas = mutableListOf<McpToolDescriptor>()
+        var cursor: String? = null
+        var paginas = 0
+        do {
+            val params = cursor?.let { c -> buildJsonObject { put("cursor", c) } }
+            val result = request("tools/list", params)
+            (result["tools"] as? JsonArray).orEmpty().mapNotNullTo(todas) { element ->
+                val obj = element as? JsonObject ?: return@mapNotNullTo null
+                val name = McpProtocol.stringOf(obj, "name")?.takeIf { it.isNotBlank() }
+                    ?: return@mapNotNullTo null
+                McpToolDescriptor(
+                    name = name,
+                    description = McpProtocol.stringOf(obj, "description") ?: "",
+                    inputSchema = obj["inputSchema"]?.toString() ?: "{}",
+                )
+            }
+            cursor = McpProtocol.stringOf(result, "nextCursor")?.takeIf { it.isNotEmpty() }
+            paginas++
+        } while (cursor != null && paginas < MAX_TOOL_PAGES)
+        return todas
     }
 
     override suspend fun callTool(name: String, args: JsonObject): McpToolResult {
@@ -290,22 +304,24 @@ class StdioMcpConnection(
 
     /** Direcciona un mensaje del servidor: respuesta, notificación o petición. */
     private fun route(message: JsonObject) {
-        val id = McpProtocol.idOf(message)
         val method = McpProtocol.methodOf(message)
+        val rawId = McpProtocol.rawIdOf(message)
 
-        if (method != null && id == null) {
+        if (method != null && rawId == null) {
             // Notificación del servidor (por ejemplo tools/list_changed).
             // No hacemos nada: la app no reacciona a cambios de catálogo.
             return
         }
-        if (method != null && id != null) {
+        if (method != null && rawId != null) {
             // Petición del servidor hacia nosotros (sampling, roots…): no hay
             // soporte, así que se responde "método no encontrado" en vez de
-            // dejar al servidor esperando.
-            respondMethodNotFound(id)
+            // dejar al servidor esperando. JSON-RPC permite ids de texto: se
+            // devuelve el mismo id tal cual vino.
+            respondMethodNotFound(rawId)
             return
         }
 
+        val id = McpProtocol.idOf(message)
         val deferred = id?.let { pending.remove(it) } ?: return
         val error = message["error"] as? JsonObject
         if (error != null) {
@@ -321,7 +337,7 @@ class StdioMcpConnection(
     }
 
     /** Responde "método no encontrado" a una petición del servidor. */
-    private fun respondMethodNotFound(id: Int) {
+    private fun respondMethodNotFound(id: JsonPrimitive) {
         val error = buildJsonObject {
             put("code", -32601)
             put("message", "FunshiEngineAI no implementa peticiones del servidor al cliente.")
@@ -435,6 +451,9 @@ class StdioMcpConnection(
 
         /** Margen que se le da al servidor para terminar solo al cerrar. */
         private const val CLOSE_GRACE_MS = 1500L
+
+        /** Tope de páginas de `tools/list` (un servidor roto podría paginar sin fin). */
+        internal const val MAX_TOOL_PAGES = 20
     }
 }
 
