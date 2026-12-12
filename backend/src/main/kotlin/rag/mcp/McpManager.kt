@@ -2,6 +2,9 @@ package rag.mcp
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -92,75 +95,98 @@ class McpManager(
         connections = emptyList()
         adapters = emptyList()
 
-        val nuevos = mutableListOf<Tool>()
-        val estados = mutableListOf<McpServerStatus>()
-        val abiertas = mutableListOf<McpConnection>()
+        // Lo que ya está abierto y listado; si el refresh se corta antes de
+        // publicar, el finally lo cierra. Se llena desde varias coroutines.
+        val abiertas = java.util.Collections.synchronizedList(mutableListOf<McpConnection>())
         var publicado = false
 
         try {
-            for (server in servers) {
-                if (!server.enabled) {
-                    estados += McpServerStatus(
-                        serverId = server.id,
-                        displayName = server.displayName,
-                        connected = false,
-                        error = "Deshabilitado en la configuración.",
-                    )
-                    continue
-                }
-
-                val problemas = server.problems()
-                if (problemas.isNotEmpty()) {
-                    estados += McpServerStatus(
-                        serverId = server.id,
-                        displayName = server.displayName,
-                        connected = false,
-                        error = problemas.joinToString(" "),
-                    )
-                    continue
-                }
-
-                try {
-                    val connection = connector.connect(server)
-                    // Desde acá el proceso del servidor está vivo: si algo falla
-                    // antes de registrarla, hay que cerrarla o queda huérfano.
-                    val descriptores = try {
-                        connection.listTools()
-                    } catch (e: Throwable) {
-                        closeQuietly(connection)
-                        throw e
-                    }
-                    abiertas += connection
-                    nuevos += descriptores.map { McpToolAdapter(connection, it) }
-                    estados += McpServerStatus(
-                        serverId = server.id,
-                        displayName = server.displayName,
-                        connected = true,
-                        toolCount = descriptores.size,
-                    )
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    estados += McpServerStatus(
-                        serverId = server.id,
-                        displayName = server.displayName,
-                        connected = false,
-                        error = e.message ?: e.javaClass.simpleName,
-                    )
-                }
+            // Los servidores arrancan en paralelo: cada uno ya tiene su timeout
+            // por petición, así que el refresh tarda lo que el más lento y no
+            // la suma de todos. El resultado sale en el orden de la config.
+            val resultados = coroutineScope {
+                servers.map { server -> async { abrir(server, abiertas) } }.awaitAll()
             }
 
-            connections = abiertas
-            adapters = nuevos
-            statuses = estados
+            connections = resultados.mapNotNull { it.connection }
+            adapters = resultados.flatMap { it.tools }
+            statuses = resultados.map { it.status }
             publicado = true
-            nuevos
+            adapters
         } finally {
             // Refresh cancelado a mitad: lo que se abrió y no llegó a
             // publicarse no lo cierra nadie más.
             if (!publicado) {
-                abiertas.forEach { closeQuietly(it) }
+                val pendientes = synchronized(abiertas) { abiertas.toList() }
+                pendientes.forEach { closeQuietly(it) }
             }
+        }
+    }
+
+    /** Lo que dejó un servidor al refrescar. */
+    private class Resultado(
+        val status: McpServerStatus,
+        val connection: McpConnection? = null,
+        val tools: List<Tool> = emptyList(),
+    )
+
+    /** Conecta un servidor y lista sus herramientas; un fallo queda en el estado. */
+    private suspend fun abrir(server: McpServerConfig, abiertas: MutableList<McpConnection>): Resultado {
+        if (!server.enabled) {
+            return Resultado(
+                McpServerStatus(
+                    serverId = server.id,
+                    displayName = server.displayName,
+                    connected = false,
+                    error = "Deshabilitado en la configuración.",
+                ),
+            )
+        }
+
+        val problemas = server.problems()
+        if (problemas.isNotEmpty()) {
+            return Resultado(
+                McpServerStatus(
+                    serverId = server.id,
+                    displayName = server.displayName,
+                    connected = false,
+                    error = problemas.joinToString(" "),
+                ),
+            )
+        }
+
+        return try {
+            val connection = connector.connect(server)
+            // Desde acá el proceso del servidor está vivo: si algo falla
+            // antes de registrarla, hay que cerrarla o queda huérfano.
+            val descriptores = try {
+                connection.listTools()
+            } catch (e: Throwable) {
+                closeQuietly(connection)
+                throw e
+            }
+            abiertas += connection
+            Resultado(
+                McpServerStatus(
+                    serverId = server.id,
+                    displayName = server.displayName,
+                    connected = true,
+                    toolCount = descriptores.size,
+                ),
+                connection,
+                descriptores.map { McpToolAdapter(connection, it) },
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Resultado(
+                McpServerStatus(
+                    serverId = server.id,
+                    displayName = server.displayName,
+                    connected = false,
+                    error = e.message ?: e.javaClass.simpleName,
+                ),
+            )
         }
     }
 

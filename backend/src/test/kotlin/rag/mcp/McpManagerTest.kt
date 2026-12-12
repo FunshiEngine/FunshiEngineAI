@@ -202,6 +202,30 @@ class McpManagerTest {
     }
 
     @Test
+    fun `los servidores arrancan en paralelo y el estado sale en orden`() = runTest {
+        // Cada conector espera a que el otro haya arrancado: en serie, el
+        // primero esperaría para siempre y el timeout del test lo corta.
+        val arrancados = java.util.concurrent.atomic.AtomicInteger()
+        val ambos = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val manager = McpManager(
+            connector = { server ->
+                if (arrancados.incrementAndGet() == 2) ambos.complete(Unit)
+                ambos.await()
+                if (server.id == "a") kotlinx.coroutines.delay(50) // "a" termina último
+                FakeConnection(server.id, server.id)
+            },
+            servers = listOf(
+                McpServerConfig(id = "a", command = "x"),
+                McpServerConfig(id = "b", command = "y"),
+            ),
+        )
+        val tools = kotlinx.coroutines.withTimeout(5_000) { manager.refresh() }
+        assertEquals(listOf("mcp__a__buscar", "mcp__b__buscar"), tools.map { it.spec.name })
+        assertEquals(listOf("a", "b"), manager.statuses().map { it.serverId })
+        assertTrue(manager.statuses().all { it.connected })
+    }
+
+    @Test
     fun `cerrar cierra las conexiones`() = runTest {
         val conexiones = mutableListOf<FakeConnection>()
         val manager = McpManager(
