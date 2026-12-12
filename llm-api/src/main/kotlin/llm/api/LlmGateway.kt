@@ -161,6 +161,19 @@ class OpenAiCompatibleGateway(
         }
     }
 
+    /** Convierte un evento SSE `{"error": …}` en el mismo error que daría la respuesta HTTP. */
+    private fun errorEnStream(err: JsonElement): LlmException {
+        val o = err as? JsonObject
+        val mensaje = (o?.get("message") as? JsonPrimitive)?.contentOrNull
+            ?: (err as? JsonPrimitive)?.contentOrNull
+            ?: err.toString()
+        val status = listOf("code", "status")
+            .firstNotNullOfOrNull { (o?.get(it) as? JsonPrimitive)?.intOrNull }
+            ?.takeIf { it in 400..599 }
+            ?: 500
+        return LlmException.fromHttp(status, mensaje, local = isLocalUrl)
+    }
+
     override fun chatStream(messages: List<ChatMessage>, tools: List<ToolSpec>?): Flow<LlmChunk> = flow {
         val body = buildJsonObject {
             put("model", model)
@@ -206,7 +219,7 @@ class OpenAiCompatibleGateway(
                 setBody(body.toString())
             }.execute { resp ->
                 if (!resp.status.isSuccess()) {
-                    throw LlmException.fromHttp(resp.status.value, resp.bodyAsText(), local = false)
+                    throw LlmException.fromHttp(resp.status.value, resp.bodyAsText(), local = isLocalUrl)
                 }
                 val channel = resp.bodyAsChannel()
                 while (true) {
@@ -214,7 +227,11 @@ class OpenAiCompatibleGateway(
                     if (!line.startsWith("data:")) continue
                     val data = line.removePrefix("data:").trim()
                     if (data == "[DONE]") break
-                    val choice = json.parseToJsonElement(data).jsonObject["choices"]
+                    val evento = json.parseToJsonElement(data).jsonObject
+                    // Un error a mitad del stream ({"error": …}) antes se ignoraba y la
+                    // respuesta terminaba vacía sin explicación.
+                    evento["error"]?.takeUnless { it is JsonNull }?.let { throw errorEnStream(it) }
+                    val choice = evento["choices"]
                         ?.jsonArray?.firstOrNull()?.jsonObject ?: continue
                     val delta = choice["delta"]?.jsonObject
 

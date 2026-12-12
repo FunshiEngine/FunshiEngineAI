@@ -38,7 +38,10 @@ class LocalServerManager(
     private val gestor: GestorBinario = gestorLlama(logDir.parent ?: Path.of("."), { cfg }),
 ) {
 
-    private var process: Process? = null
+    @Volatile private var process: Process? = null
+
+    /** Un solo hook por gestor: antes se sumaba uno por cada arranque y nunca se quitaban. */
+    private val hookRegistrado = java.util.concurrent.atomic.AtomicBoolean(false)
     /** Proyector de visión del arranque en curso (null = sólo texto). */
     private var mmproj: Path? = null
     /** Puerto efectivamente usado (puede diferir del configurado si estaba ocupado). */
@@ -181,7 +184,9 @@ class LocalServerManager(
             )
         }
         process = p
-        Runtime.getRuntime().addShutdownHook(Thread { p.destroy() })
+        if (hookRegistrado.compareAndSet(false, true)) {
+            Runtime.getRuntime().addShutdownHook(Thread({ process?.destroy() }, "llama-server-shutdown"))
+        }
 
         val deadline = System.currentTimeMillis() + cfg.loadTimeoutMs
         var lastStatus = ""
@@ -313,21 +318,6 @@ class LocalServerManager(
             .firstOrNull { Files.isRegularFile(it) && Files.isExecutable(it) }
     }
 
-    /** Últimas líneas del log para incluir en errores (tail). */
-    private fun logTail(log: Path, maxLines: Int = 12, maxBytes: Long = 4096): String = try {
-        if (!Files.exists(log)) {
-            "(log vacío)"
-        } else {
-            val size = Files.size(log)
-            val skip = size - maxBytes
-            Files.newBufferedReader(log).use { r ->
-                if (skip > 0) r.skip(skip)
-                r.readLines().takeLast(maxLines).joinToString("\n")
-            }
-        }
-    } catch (_: Exception) {
-        "(no se pudo leer el log)"
-    }
 
     /** Extrae el mayor porcentaje visible en las últimas líneas del log (ej. "45.2%"). */
     private fun logPercent(log: Path): Int? {
@@ -339,6 +329,31 @@ class LocalServerManager(
     }
 
     companion object {
+        /**
+         * Últimas líneas del log para incluir en errores (tail). Lee los últimos
+         * [maxBytes] **bytes**: antes `skip` salteaba caracteres y con UTF-8 multibyte
+         * se comía parte de las líneas finales.
+         */
+        internal fun logTail(log: Path, maxLines: Int = 12, maxBytes: Long = 4096): String = try {
+            if (!Files.exists(log)) {
+                "(log vacío)"
+            } else {
+                Files.newByteChannel(log).use { ch ->
+                    val size = ch.size()
+                    val desde = (size - maxBytes).coerceAtLeast(0)
+                    val buf = java.nio.ByteBuffer.allocate((size - desde).toInt())
+                    ch.position(desde)
+                    while (buf.hasRemaining() && ch.read(buf) >= 0) Unit
+                    var texto = String(buf.array(), 0, buf.position(), Charsets.UTF_8)
+                    // Si se cortó a mitad de línea, esa primera línea queda incompleta.
+                    if (desde > 0) texto = texto.substringAfter('\n', "")
+                    texto.lines().dropLastWhile { it.isEmpty() }.takeLast(maxLines).joinToString("\n")
+                }
+            }
+        } catch (_: Exception) {
+            "(no se pudo leer el log)"
+        }
+
         /** Cuántos puertos consecutivos se prueban desde el configurado (B-11). */
         const val PORT_SCAN_SPAN = 20
 
