@@ -56,9 +56,9 @@ internal fun ChatViewModel.refreshRows() {
     chatRows = tree.flatten(expandedIds, activeChatId)
 }
 
-/** Guarda el árbol completo en disco. */
+/** Guarda el árbol completo en disco, en segundo plano y juntando guardados seguidos. */
 internal fun ChatViewModel.persistTree() {
-    ChatStore.save(tree.toStored())
+    ChatStore.saveLater(tree.toStored())
 }
 
 /** Guarda los mensajes del chat activo en el árbol y en disco. */
@@ -221,7 +221,7 @@ internal fun ChatViewModel.switchChat(id: String) {
 internal fun ChatViewModel.changeChatMode(mode: String) {
     val m = if (mode == "DOCS") "DOCS" else "GENERAL"
     chatMode = m
-    config = config.copy(llm = config.llm.copy(chatMode = m)).save()
+    config = config.copy(llm = config.llm.copy(chatMode = m)).saveLater()
 }
 
 /** Filtra los chats de la barra lateral (vacío = árbol normal). */
@@ -270,7 +270,7 @@ internal fun ChatViewModel.newChatAndShow() {
 /** Colapsa o expande la barra lateral y lo recuerda. */
 internal fun ChatViewModel.setSidebarCollapsed(collapsed: Boolean) {
     sidebarCollapsed = collapsed
-    config = config.copy(ui = config.ui.copy(sidebarCollapsed = collapsed)).save()
+    config = config.copy(ui = config.ui.copy(sidebarCollapsed = collapsed)).saveLater()
 }
 
 /** Guarda tamaño y posición de la ventana (al cerrar). */
@@ -278,7 +278,7 @@ internal fun ChatViewModel.saveWindow(width: Int, height: Int, x: Int, y: Int, m
     val ui = config.ui
     val nuevo = if (maximized) ui.copy(windowMaximized = true)
     else ui.copy(windowWidth = width, windowHeight = height, windowX = x, windowY = y, windowMaximized = false)
-    if (nuevo != ui) config = config.copy(ui = nuevo).save()
+    if (nuevo != ui) config = config.copy(ui = nuevo).saveLater()
 }
 
 /**
