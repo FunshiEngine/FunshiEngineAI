@@ -19,6 +19,9 @@ tasks.test {
     useJUnitPlatform()
     // Los tests tocan AWT (render de math) y Swing: nunca un escritorio.
     systemProperty("java.awt.headless", "true")
+    // Contrato con el FunshiAssets real (ContratoFunshiAssetsTest): si cambia
+    // el binario, los resultados guardados no sirven.
+    inputs.property("funshiAssetsExe", providers.environmentVariable("FUNSHI_ASSETS_EXE").orElse(""))
     testLogging {
         events("failed", "skipped")
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL

@@ -77,12 +77,28 @@ data class AutotileResult(
  * Mantiene vivo el proceso para que las operaciones del agente pintor tengan
  * latencia sub-milisegundo, reiniciándolo automáticamente si se corta.
  */
-class JsonlAssetsBridge(
-    private val executable: Path,
-    private val funshiHome: Path? = null,
-    private val timeoutMs: Long = 30_000L,
-    private val noRegister: Boolean = false,
+class JsonlAssetsBridge internal constructor(
+    /** Línea de comando completa (ejecutable y argumentos). */
+    private val commandLine: List<String>,
+    /** Cómo se nombra el ejecutable en los errores. */
+    private val executableLabel: String,
+    private val funshiHome: Path?,
+    private val timeoutMs: Long,
+    private val noRegister: Boolean,
 ) : AssetsExecutor {
+
+    constructor(
+        executable: Path,
+        funshiHome: Path? = null,
+        timeoutMs: Long = 30_000L,
+        noRegister: Boolean = false,
+    ) : this(
+        commandLine = listOf(executable.toAbsolutePath().normalize().toString(), "--serve-jsonl"),
+        executableLabel = executable.toString(),
+        funshiHome = funshiHome,
+        timeoutMs = timeoutMs,
+        noRegister = noRegister,
+    )
 
     private val mutex = Mutex()
     private val nextId = AtomicLong(1L)
@@ -96,7 +112,7 @@ class JsonlAssetsBridge(
         val current = proc
         if (current != null && current.isAlive && writer != null && reader != null) return
         closeLocked()
-        val pb = ProcessBuilder(executable.toAbsolutePath().normalize().toString(), "--serve-jsonl")
+        val pb = ProcessBuilder(commandLine)
         pb.redirectErrorStream(false)
         funshiHome?.let { pb.environment()["FUNSHI_HOME"] = it.toAbsolutePath().normalize().toString() }
         if (noRegister) pb.environment()["FUNSHI_ASSETS_NO_REGISTER"] = "1"
@@ -105,7 +121,7 @@ class JsonlAssetsBridge(
         } catch (e: Exception) {
             throw AssetsBridgeException(
                 code = "assets_spawn_failed",
-                message = "No se pudo iniciar FunshiAssets ($executable): ${e.message}",
+                message = "No se pudo iniciar FunshiAssets ($executableLabel): ${e.message}",
                 retryable = false,
                 cause = e,
             )

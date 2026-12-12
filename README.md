@@ -1,5 +1,7 @@
 # FunshiEngineAI
 
+[![CI](https://github.com/FunshiEngine/FunshiEngineAI/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/FunshiEngine/FunshiEngineAI/actions/workflows/ci.yml)
+
 Asistente con IA para el motor gráfico **FunshiEngine**: construye código básico y sugiere
 documentación según las necesidades del usuario y su base de conocimientos, **sin inventar
 información** — si no hay una referencia que lo respalde, lo dice.
