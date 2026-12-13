@@ -1,0 +1,29 @@
+version: 2
+updates:
+  # Dependencias de Gradle (plugins, librerías y el wrapper).
+  - package-ecosystem: gradle
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      # Kotlin, sus plugins, kotlinx y Compose se mueven juntos: una versión
+      # de Compose o de kotlinx puede pedir un Kotlin más nuevo.
+      kotlin-y-compose:
+        patterns: ["org.jetbrains.kotlin*", "org.jetbrains.compose*"]
+      # junit-jupiter y junit-platform-launcher tienen que ir a la par.
+      junit:
+        patterns: ["org.junit*"]
+      # ktor-client-core y ktor-client-cio, siempre la misma versión.
+      ktor:
+        patterns: ["io.ktor*"]
+      menores:
+        update-types: [minor, patch]
+  # Acciones de los workflows. Van todas juntas en un solo PR para que
+  # upload-artifact y download-artifact suban siempre a la misma versión.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      acciones:
+        patterns: ["*"]
