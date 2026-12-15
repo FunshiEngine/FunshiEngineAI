@@ -1,6 +1,6 @@
 package app.shell
 
-import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.TooltipArea
 import androidx.compose.foundation.TooltipPlacement
@@ -67,13 +67,15 @@ private val ANCHO_COLAPSADA = 60.dp
 @Composable
 internal fun Sidebar(vm: ChatViewModel, shell: ShellUi) {
     val cs = MaterialTheme.colorScheme
+    // Solo se anima el ancho al colapsar/expandir; usar animateContentSize sobre
+    // fillMaxHeight animaba la altura en cada pixel al redimensionar la ventana.
+    val anchoBarra by animateDpAsState(if (vm.sidebarCollapsed) ANCHO_COLAPSADA else ANCHO)
     Row {
         Column(
             Modifier
                 .fillMaxHeight()
-                .width(if (vm.sidebarCollapsed) ANCHO_COLAPSADA else ANCHO)
-                .background(cs.surfaceContainerLow)
-                .animateContentSize(),
+                .width(anchoBarra)
+                .background(cs.surfaceContainerLow),
         ) {
             if (vm.sidebarCollapsed) Colapsada(vm, shell) else Expandida(vm, shell)
         }

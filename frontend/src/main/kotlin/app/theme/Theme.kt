@@ -8,6 +8,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
@@ -173,8 +174,9 @@ object AppTheme {
 
     @Composable
     fun Tema(dark: Boolean, accentArgb: Int, content: @Composable () -> Unit) {
+        val colorScheme = remember(dark, accentArgb) { esquema(dark, accentArgb) }
         MaterialTheme(
-            colorScheme = esquema(dark, accentArgb),
+            colorScheme = colorScheme,
             typography = tipografia,
             shapes = formas,
             content = content,

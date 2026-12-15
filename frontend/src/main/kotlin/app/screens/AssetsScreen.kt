@@ -33,6 +33,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -687,16 +689,29 @@ private fun LienzoPixelInteractivo(state: AssetsState, doc: DocumentoAsset) {
     val cuadroB = cs.surfaceContainerHigh
     val lineaGrilla = cs.outline.copy(alpha = 0.25f)
 
-    BoxWithConstraints(
-        Modifier.fillMaxSize().padding(16.dp),
+    val densidad = LocalDensity.current
+    var ladoBasePx by remember { mutableStateOf(0) }
+    val tamanoCanvas = if (doc.ajustarVista || ladoBasePx <= 0) {
+        Modifier.fillMaxSize().aspectRatio(1f)
+    } else {
+        val baseLado = with(densidad) { ladoBasePx.toDp() }
+        Modifier.size((baseLado * doc.zoom).coerceAtLeast(160.dp))
+    }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .padding(16.dp)
+            .onSizeChanged { tam ->
+                if (!doc.ajustarVista) {
+                    val m = minOf(tam.width, tam.height)
+                    if (m > 0 && m != ladoBasePx) ladoBasePx = m
+                }
+            },
         contentAlignment = Alignment.Center,
     ) {
-        val baseLado = minOf(maxWidth, maxHeight)
-        val ladoFinal = if (doc.ajustarVista) baseLado else (baseLado * doc.zoom).coerceAtLeast(160.dp)
-
         Canvas(
-            modifier = Modifier
-                .size(ladoFinal)
+            modifier = tamanoCanvas
                 .border(1.dp, cs.outlineVariant)
                 .pointerInput(doc.id, dim) {
                     detectTapGestures { offset ->
