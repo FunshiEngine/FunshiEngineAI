@@ -12,7 +12,7 @@ dependencies {
 
     // Tests: JUnit 5. Ver doc/TESTING.md.
     testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
-    testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.11.4")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher:6.1.3")
 }
 
 // La version de la app (gradle.properties) entra en los recursos para que el
