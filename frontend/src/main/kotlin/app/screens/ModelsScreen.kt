@@ -1,7 +1,6 @@
 package app.screens
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -229,7 +228,7 @@ fun ModelsPane(vm: ChatViewModel) {
                             // con sus archivos DENTRO del propio resultado.
                             results.forEach { hit ->
                                 val expanded = hit.id in expandedRepos
-                                Column(Modifier.animateContentSize()) {
+                                Column {
                                     Row(
                                         Modifier
                                             .fillMaxWidth()
@@ -475,7 +474,7 @@ private fun RepoFilesList(
     emptyText: String,
     onSelect: (HfRepoFile) -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().animateContentSize()) {
+    Column(Modifier.fillMaxWidth()) {
         when {
             loading -> Text(
                 "Listando archivos…",

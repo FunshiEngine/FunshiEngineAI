@@ -206,15 +206,19 @@ fun MarkdownText(
 
 @Composable private fun HeadingText(level: Int, text: String) {
     val size = when (level) { 1 -> 28.sp; 2 -> 24.sp; 3 -> 20.sp; 4 -> 18.sp; 5 -> 16.sp; else -> 14.sp }
-    Text(text = buildInlineAnnotated(text), fontSize = size, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleLarge)
+    val annotated = remember(text) { buildInlineAnnotated(text) }
+    Text(text = annotated, fontSize = size, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleLarge)
 }
 
 @Composable private fun ParagraphText(text: String) {
-    val segments = remember(text) { splitMath(text) }
-    val hasMath = segments.any { it is MathSegment.Formula }
+    val (segments, hasMath) = remember(text) {
+        val s = splitMath(text)
+        s to s.any { it is MathSegment.Formula }
+    }
 
     if (!hasMath) {
-        Text(text = buildInlineAnnotated(text), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+        val annotated = remember(text) { buildInlineAnnotated(text) }
+        Text(text = annotated, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
         return
     }
 
@@ -322,19 +326,30 @@ private fun toAwtColor(color: Color): java.awt.Color =
     java.awt.Color(color.red, color.green, color.blue)
 
 @Composable private fun BulletsText(items: List<String>, ordered: Boolean) {
-    Column { items.forEachIndexed { i, item -> Row(Modifier.fillMaxWidth()) { Text(text = if (ordered) "${i + 1}. " else "• ", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface); Text(text = buildInlineAnnotated(item), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.fillMaxWidth()) } } }
+    val anotados = remember(items) { items.map { buildInlineAnnotated(it) } }
+    Column {
+        anotados.forEachIndexed { i, item ->
+            Row(Modifier.fillMaxWidth()) {
+                Text(text = if (ordered) "${i + 1}. " else "• ", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                Text(text = item, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.fillMaxWidth())
+            }
+        }
+    }
 }
 
 @Composable private fun QuoteText(text: String) {
+    val annotated = remember(text) { buildInlineAnnotated(text) }
     Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).border(width = 2.dp, color = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f), shape = RectangleShape).padding(start = 12.dp)) {
-        Text(text = buildInlineAnnotated(text), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f), fontStyle = FontStyle.Italic)
+        Text(text = annotated, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f), fontStyle = FontStyle.Italic)
     }
 }
 
 @Composable private fun TableText(header: List<String>, rows: List<List<String>>) {
+    val headerAnotado = remember(header) { header.map { buildInlineAnnotated(it) } }
+    val rowsAnotadas = remember(rows) { rows.map { row -> row.map { buildInlineAnnotated(it) } } }
     Column {
-        Row(modifier = Modifier.fillMaxWidth()) { header.forEach { cell -> Text(text = buildInlineAnnotated(cell), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(8.dp).background(MaterialTheme.colorScheme.primaryContainer)) } }
-        rows.forEach { row -> Row(modifier = Modifier.fillMaxWidth()) { row.forEach { cell -> Text(text = buildInlineAnnotated(cell), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(8.dp)) } } }
+        Row(modifier = Modifier.fillMaxWidth()) { headerAnotado.forEach { cell -> Text(text = cell, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(8.dp).background(MaterialTheme.colorScheme.primaryContainer)) } }
+        rowsAnotadas.forEach { row -> Row(modifier = Modifier.fillMaxWidth()) { row.forEach { cell -> Text(text = cell, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(8.dp)) } } }
     }
 }
 

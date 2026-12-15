@@ -77,24 +77,22 @@ fun ChatPane(vm: ChatViewModel) {
         listState.scroll { scrollBy(SCROLL_PX_TO_END) }
     }
 
-    // Al entrar al chat o cambiar de conversación: abajo del todo.
-    LaunchedEffect(vm.activeChatId) {
-        if (vm.messages.isNotEmpty()) scrollToBottom()
-    }
-
-    // Mensaje NUEVO en la lista (envío del usuario, placeholder de la IA o
-    // cambio de chat): SIEMPRE se ve. No se chequea nearBottom() acá: al
-    // recién agregar ítems, el último visible deja de ser el último de la
-    // lista y el chequeo daba falso (el mensaje salía y no se bajaba a verlo).
-    LaunchedEffect(vm.messages.size) {
-        if (vm.messages.isNotEmpty()) scrollToBottom()
-    }
-
-    // Mientras la IA responde el último mensaje crece SIN cambiar la cantidad
-    // de ítems: el chat sigue bajando sólo si el usuario no se fue a leer
-    // hacia arriba (ahí layoutInfo es confiable, no cambió el conteo).
-    LaunchedEffect(vm.messages.lastOrNull()?.text?.length) {
-        if (vm.messages.isNotEmpty() && followToBottom.value) scrollToBottom()
+    // Al entrar al chat, al llegar un mensaje nuevo o al crecer el último durante
+    // el streaming: baja hasta el final sin recomponer ChatPane en cada token.
+    LaunchedEffect(listState, vm.activeChatId) {
+        var ultimoConteo = -1
+        snapshotFlow { vm.messages.size to (vm.messages.lastOrNull()?.text?.length ?: 0) }
+            .collect { (conteo, _) ->
+                if (conteo == 0) {
+                    ultimoConteo = 0
+                    return@collect
+                }
+                val cambioConteo = conteo != ultimoConteo
+                ultimoConteo = conteo
+                if (cambioConteo || followToBottom.value) {
+                    scrollToBottom()
+                }
+            }
     }
 
     // Arrastrar imágenes sobre el chat las adjunta (P4).
@@ -115,8 +113,9 @@ fun ChatPane(vm: ChatViewModel) {
         VoiceBar(vm)
 
         // Mensajes: weight(1f) deja SIEMPRE espacio para la barra de envío.
+        val estaVacio by remember { derivedStateOf { vm.messages.isEmpty() } }
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (vm.messages.isEmpty()) {
+            if (estaVacio) {
                 EstadoVacio(vm, focusRequester)
             }
             LazyColumn(
@@ -125,7 +124,10 @@ fun ChatPane(vm: ChatViewModel) {
                 contentPadding = PaddingValues(top = 20.dp, bottom = 20.dp, start = 24.dp, end = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
-                itemsIndexed(vm.messages) { index, m ->
+                itemsIndexed(
+                    items = vm.messages,
+                    key = { index, m -> "${vm.activeChatId}:$index:${m.role}" },
+                ) { index, m ->
                     // Columna de lectura centrada y con ancho máximo: en
                     // pantallas anchas las líneas no se vuelven ilegibles.
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {

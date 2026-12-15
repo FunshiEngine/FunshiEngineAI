@@ -23,6 +23,8 @@ fun main(args: Array<String>) {
     if ("--asset-worker" in args) {
         exitProcess(AssetWorkerMain.run(args))
     }
+    // Evita que AWT borre el fondo en cada frame al redimensionar la ventana.
+    System.setProperty("sun.awt.noerasebackground", "true")
     application {
     val vm = remember { ChatViewModel() }
     val shell = remember { ShellUi() }

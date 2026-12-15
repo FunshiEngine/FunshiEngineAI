@@ -1,5 +1,7 @@
 package app.core
 
+import androidx.compose.runtime.Immutable
+
 /** Pantalla visible del asistente. */
 enum class Screen { LOADING, CHAT, VOICE, UML, ASSETS, MODELS, APIS, MCP, SETTINGS }
 
@@ -28,6 +30,7 @@ enum class VozFase {
 enum class GatitoAnimo { NEUTRA, FELIZ, CURIOSA, PENSATIVA, TRISTE }
 
 /** Progreso de una operación en curso (descarga, clonado, compilado). */
+@Immutable
 data class UiProgress(
     val label: String,
     val doneBytes: Long = 0L,
@@ -36,12 +39,14 @@ data class UiProgress(
 )
 
 /** Tema elegido por el usuario. */
+@Immutable
 data class AppTheme(
     val dark: Boolean = false,
     val accent: Int = 0xFF6200EE.toInt(),
 )
 
 /** Una herramienta ejecutada por el modelo durante una respuesta (tarjeta). */
+@Immutable
 data class UiToolCall(
     val name: String,
     val args: String,
@@ -76,6 +81,7 @@ fun List<UiToolCall>.finishToolCard(callId: String, name: String, ok: Boolean, r
  * Archivo que el modelo creó o descargó durante la respuesta (adjunto del
  * mensaje): se puede abrir o guardar donde quiera el usuario.
  */
+@Immutable
 data class UiAttachment(
     val name: String,
     val path: String,
@@ -91,6 +97,7 @@ data class UiAttachment(
  * el resultado a la vista: así el usuario sabe si la respuesta está respaldada
  * por la documentación o no.
  */
+@Immutable
 data class UiCitation(
     /** Citas respaldadas por la fuente que citan. */
     val verified: Int = 0,
@@ -107,6 +114,7 @@ data class UiCitation(
 }
 
 /** Mensaje de chat para la UI. */
+@Immutable
 data class UiMessage(
     val role: String,
     val text: String,
@@ -120,6 +128,7 @@ data class UiMessage(
 )
 
 /** Archivo documental cargado en un motor (para el panel "Documentación"). */
+@Immutable
 data class UiDocsFile(
     val name: String,
     val ext: String,

@@ -19,6 +19,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -257,23 +260,22 @@ private fun Presupuesto(panel: PanelCarpeta) {
             color = if (panel.entra) cs.onSurface else cs.error,
         )
         Spacer(Modifier.height(6.dp))
-        BoxWithConstraints(Modifier.fillMaxWidth().height(10.dp)) {
-            LinearProgressIndicator(
-                progress = { (total.toFloat() / MAX_BYTES_CONTEXTO).coerceIn(0f, 1f) },
-                modifier = Modifier.fillMaxSize(),
-                color = color,
-                trackColor = cs.surfaceVariant,
-            )
-            if (panel.local) {
-                Box(
-                    Modifier
-                        .offset(x = maxWidth * (BYTES_AVISO_LOCAL.toFloat() / MAX_BYTES_CONTEXTO))
-                        .width(2.dp)
-                        .fillMaxHeight()
-                        .background(cs.tertiary),
-                )
-            }
-        }
+        val colorMarca = cs.tertiary
+        LinearProgressIndicator(
+            progress = { (total.toFloat() / MAX_BYTES_CONTEXTO).coerceIn(0f, 1f) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(10.dp)
+                .drawWithContent {
+                    drawContent()
+                    if (panel.local) {
+                        val x = size.width * (BYTES_AVISO_LOCAL.toFloat() / MAX_BYTES_CONTEXTO)
+                        drawRect(colorMarca, Offset(x, 0f), Size(2.dp.toPx(), size.height))
+                    }
+                },
+            color = color,
+            trackColor = cs.surfaceVariant,
+        )
         if (panel.local) {
             Spacer(Modifier.height(4.dp))
             Text(
