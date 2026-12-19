@@ -10,6 +10,13 @@ import voice.catalog.VoiceModelProgress
 import voice.catalog.isWhisperModelFile
 import voice.config.VoiceConfig
 
+/** Resultado de desinstalar un modelo de voz local del disco. */
+data class VoiceUninstallResult(
+    val removed: Boolean,
+    val freedBytes: Long = 0L,
+    val wasActive: Boolean = false,
+)
+
 /**
  * Gestor de los **modelos de voz** (los `.bin` de whisper.cpp): catálogo,
  * descarga con progreso y cancelación, y activación.
@@ -141,6 +148,48 @@ class VoiceModelManager(
     /** Saca un modelo del catálogo (no borra el archivo). */
     fun removeModel(id: String) {
         save(cfg.copy(models = cfg.models.filter { it.id != id }))
+    }
+
+    /**
+     * Desinstala un modelo de voz del disco: borra su `.bin` y su `.part`.
+     * Si estaba activo para dictado, limpia `voice.stt.whisperModelPath`.
+     */
+    fun uninstallModel(id: String, removeFromCatalog: Boolean = false): VoiceUninstallResult {
+        val preset = cfg.models.firstOrNull { it.id == id }
+            ?: return VoiceUninstallResult(removed = false)
+        val dir = modelsDir()
+        val file = dir.resolve(preset.file)
+        val part = dir.resolve(preset.file + ".part")
+        val wasActive = isActive(preset, file)
+        var freed = 0L
+        var deletedAny = false
+
+        fun deleteFile(path: Path) {
+            try {
+                if (Files.isRegularFile(path)) {
+                    val sz = Files.size(path)
+                    if (Files.deleteIfExists(path)) {
+                        freed += sz
+                        deletedAny = true
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+
+        deleteFile(file)
+        deleteFile(part)
+
+        val remaining = if (removeFromCatalog) cfg.models.filter { it.id != id } else cfg.models
+        val nextStt = if (wasActive) cfg.stt.copy(whisperModelPath = "") else cfg.stt
+        if (removeFromCatalog || wasActive) {
+            save(cfg.copy(models = remaining, stt = nextStt))
+        }
+        return VoiceUninstallResult(
+            removed = deletedAny || removeFromCatalog || wasActive,
+            freedBytes = freed,
+            wasActive = wasActive,
+        )
     }
 
     /**

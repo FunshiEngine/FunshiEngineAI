@@ -1,5 +1,11 @@
 package app.chat
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -55,6 +61,10 @@ internal fun MessageBubble(
     onOpenUml: ((String, String) -> Unit)? = null,
     /** El último mensaje deja sus acciones siempre visibles. */
     esUltimo: Boolean = false,
+    /** true mientras el asistente está generando este mensaje. */
+    generando: Boolean = false,
+    /** Etiqueta de estado mientras piensa, razona o ejecuta una herramienta. */
+    estadoGeneracion: String = "",
 ) {
     val isUser = m.role == "user"
     val cs = MaterialTheme.colorScheme
@@ -97,9 +107,18 @@ internal fun MessageBubble(
                     // Tarjetas de herramientas usadas en esta respuesta (F1).
                     m.toolCalls.forEach { tc -> ToolCallCard(tc) }
                     if (m.role == "assistant") {
-                        MarkdownText(text = m.text.ifEmpty { "…" }, onOpenUml = onOpenUml)
+                        val esperandoTexto = generando && (m.text.isBlank() || m.text == "…")
+                        if (esperandoTexto) {
+                            IndicadorPensando(estadoGeneracion.ifBlank { "Pensando" })
+                        } else if (m.text.isNotEmpty()) {
+                            MarkdownText(text = m.text, onOpenUml = onOpenUml)
+                            if (generando && estadoGeneracion.isNotBlank()) {
+                                Spacer(Modifier.height(6.dp))
+                                IndicadorPensando(estadoGeneracion)
+                            }
+                        }
                     } else {
-                        Text(m.text.ifEmpty { "…" }, style = MaterialTheme.typography.bodyLarge, color = cs.onPrimaryContainer)
+                        Text(m.text, style = MaterialTheme.typography.bodyLarge, color = cs.onPrimaryContainer)
                     }
                     if (m.sources.isNotEmpty()) {
                         Spacer(Modifier.height(10.dp))
@@ -146,6 +165,38 @@ internal fun MessageBubble(
                 if (editable) Accion(Icons.Outlined.DeleteOutline, "Borrar", onDelete, peligro = true)
             }
         }
+    }
+}
+
+/** Indicador animado visible mientras el modelo piensa, razona o usa una herramienta. */
+@Composable
+private fun IndicadorPensando(etiqueta: String) {
+    val cs = MaterialTheme.colorScheme
+    val transicion = rememberInfiniteTransition()
+    val pulso by transicion.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 900, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+    )
+    Row(
+        modifier = Modifier.padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        CircularProgressIndicator(
+            modifier = Modifier.size(14.dp),
+            strokeWidth = 1.8.dp,
+            color = cs.primary,
+        )
+        Text(
+            text = etiqueta,
+            style = MaterialTheme.typography.bodyMedium,
+            color = cs.onSurfaceVariant,
+            modifier = Modifier.alpha(pulso),
+        )
     }
 }
 

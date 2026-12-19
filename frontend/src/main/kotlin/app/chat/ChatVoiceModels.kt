@@ -125,3 +125,25 @@ internal fun ChatViewModel.removeVoiceModel(id: String) {
     voiceModels.removeModel(id)
     refreshVoiceModels()
 }
+
+/** Desinstala un modelo de voz del disco (`.bin` y `.part`) y actualiza el estado. */
+internal fun ChatViewModel.uninstallVoiceModel(entry: VoiceModelEntry, removeFromCatalog: Boolean = false) {
+    scope.launch {
+        try {
+            voiceModels.cancelDownload()
+            if (entry.active && vozModoActivo) stopVoiceMode()
+            val res = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                voiceModels.uninstallModel(entry.preset.id, removeFromCatalog = removeFromCatalog)
+            }
+            refreshVoiceModels()
+            val mb = res.freedBytes / (1024.0 * 1024.0)
+            status = if (res.freedBytes > 0) {
+                "Modelo de voz ${entry.preset.label} desinstalado (${String.format("%.0f MB", mb)} liberados)."
+            } else {
+                "Modelo de voz ${entry.preset.label} quitado."
+            }
+        } catch (e: Exception) {
+            error = friendly(e)
+        }
+    }
+}

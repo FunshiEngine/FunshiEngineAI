@@ -118,4 +118,31 @@ class VoiceModelManagerTest {
         val m = manager(home, guardada) { guardada = it }
         assertEquals(home.resolve(guardada.modelsDir).toAbsolutePath().normalize(), m.modelsDir())
     }
+
+    @Test
+    fun `desinstalar un modelo de voz borra archivos y limpia activo`(@TempDir home: Path) {
+        val preset = VoiceModelPreset(
+            id = "x", label = "X", repo = "r/x", file = "ggml-x.bin", sizeMb = 10,
+        )
+        val destino = home.resolve("models/voz/ggml-x.bin").toAbsolutePath().normalize()
+        var guardada = VoiceConfig(
+            models = listOf(preset),
+            stt = voice.config.SttConfig(whisperModelPath = destino.toString()),
+        )
+        val m = manager(home, guardada) { guardada = it }
+        Files.createDirectories(destino.parent)
+        Files.write(destino, ByteArray(40))
+        val part = destino.resolveSibling("ggml-x.bin.part")
+        Files.write(part, ByteArray(12))
+
+        val res = m.uninstallModel("x", removeFromCatalog = false)
+
+        assertTrue(res.removed)
+        assertTrue(res.wasActive)
+        assertEquals(52L, res.freedBytes)
+        assertFalse(Files.exists(destino))
+        assertFalse(Files.exists(part))
+        assertEquals("", guardada.stt.whisperModelPath)
+        assertEquals(1, guardada.models.size)
+    }
 }

@@ -58,4 +58,16 @@ class ChatVoiceTest {
         assertEquals(48_000, modo.sampleRate, "la tasa del usuario se respeta")
         assertEquals(0.05f, modo.silenceThreshold, "el umbral del usuario se respeta")
     }
+
+    @Test
+    fun `el segmentador de voz emite frases completas apenas cierran y omite think y codigo`() {
+        val seg = SegmentadorVoz(maxChars = 500, minCharsFrase = 10)
+        assertEquals(emptyList<String>(), seg.agregar("<think>razonamiento interno"))
+        assertEquals(emptyList<String>(), seg.agregar(" mas ideas</think>Primera frase "))
+        val emitidas = seg.agregar("completa. Segunda frase ")
+        assertEquals(listOf("Primera frase completa."), emitidas)
+        // Al iniciar un bloque de código, se emite lo pendiente antes del bloque y se omite el código.
+        assertEquals(listOf("Segunda frase"), seg.agregar("```kotlin\nval x = 1\n``` "))
+        assertEquals(emptyList<String>(), seg.vaciar())
+    }
 }

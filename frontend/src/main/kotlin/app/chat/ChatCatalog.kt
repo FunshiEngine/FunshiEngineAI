@@ -170,6 +170,50 @@ internal fun ChatViewModel.removeModel(id: String) {
     refreshLists()
 }
 
+/**
+ * Desinstala un modelo LLM local del disco (borra `.gguf`, `.part` y `mmproj`
+ * si no lo comparte otro modelo). Si estaba activo, detiene el servidor local
+ * antes de borrar los archivos y arranca el modelo de respaldo si quedó uno.
+ */
+internal fun ChatViewModel.uninstallModel(entry: ModelEntry, removeFromCatalog: Boolean = false) {
+    if (busy) return
+    scope.launch {
+        busy = true
+        error = ""
+        testResult = ""
+        try {
+            models.cancelDownload()
+            if (entry.active && config.llm.mode == LlmMode.LOCAL) {
+                ready = false
+                withContext(Dispatchers.IO) { llmService.stop() }
+            }
+            val res = withContext(Dispatchers.IO) {
+                models.uninstallModel(entry.preset.id, removeFromCatalog = removeFromCatalog)
+            }
+            refreshLists()
+            val mb = res.freedBytes / (1024.0 * 1024.0)
+            val liberado = if (mb >= 1024.0) String.format("%.2f GB", mb / 1024.0) else String.format("%.0f MB", mb)
+            status = if (res.freedBytes > 0) {
+                "Modelo ${entry.preset.label} desinstalado ($liberado liberados)."
+            } else {
+                "Modelo ${entry.preset.label} quitado."
+            }
+            if (res.wasActive && config.llm.mode == LlmMode.LOCAL) {
+                if (config.llm.hfRepo.isNotBlank() && config.llm.hfFile.isNotBlank()) {
+                    boot()
+                } else {
+                    engine = null
+                    ready = false
+                }
+            }
+        } catch (e: Exception) {
+            error = friendly(e)
+        } finally {
+            busy = false
+        }
+    }
+}
+
 /** Lista los .gguf de un repo HF (ruta completa + peso) para elegir variante. */
 internal fun ChatViewModel.listRepoFiles(repo: String, onResult: (List<HfGgufFile>) -> Unit) {
     scope.launch {

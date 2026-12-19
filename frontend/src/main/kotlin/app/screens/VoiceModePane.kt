@@ -193,7 +193,7 @@ private fun Estado(vm: ChatViewModel, fase: VozFase) {
     Text(
         when (fase) {
             VozFase.ESCUCHANDO -> "Hablá cuando quieras; al callarte respondo."
-            VozFase.PENSANDO -> "El modelo está preparando la respuesta."
+            VozFase.PENSANDO -> vm.estadoGeneracion.ifBlank { "Razonando la respuesta…" }
             VozFase.HABLANDO -> "Hablá o pulsá Interrumpir (Esc) para cortarme."
             VozFase.ERROR -> ""
             VozFase.LISTO -> "El micrófono se abre cuando pulsás Comenzar."

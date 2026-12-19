@@ -68,4 +68,23 @@ class LectorEnVozTest {
         lector.leer("Hola, cómo estás hoy. Esto es una prueba de lectura. Gracias por escuchar.")
         assertTrue(playback.clips >= 2, "frases reproducidas: ${playback.clips}")
     }
+
+    @Test
+    fun `leerFlujo reproduce frases a medida que llegan por el canal`() = runTest {
+        val playback = PlaybackFalso()
+        val lector = LectorEnVoz(TtsInmediato(), playback)
+        val canal = kotlinx.coroutines.channels.Channel<String>(kotlinx.coroutines.channels.Channel.UNLIMITED)
+        val vistas = mutableListOf<String>()
+        coroutineScope {
+            val job = launch(Dispatchers.Default) {
+                lector.leerFlujo(canal) { _, frase -> vistas.add(frase) }
+            }
+            canal.send("Primera frase lista.")
+            canal.send("Segunda frase también.")
+            canal.close()
+            job.join()
+        }
+        assertTrue(playback.clips == 2, "clips reproducidos: ${playback.clips}")
+        assertTrue(vistas.size == 2)
+    }
 }

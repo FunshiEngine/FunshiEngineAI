@@ -7,7 +7,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -17,6 +19,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -103,6 +109,7 @@ private fun VozSherpaCard(vm: ChatViewModel, estado: EstadoVoz) {
     val voz = estado.voz
     val descargando = vm.vozSherpaDescargando == voz.id
     val probando = vm.vozSherpaProbando == voz.id
+    var confirmarDesinstalar by remember(voz.id) { mutableStateOf(false) }
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp)) {
             Text(voz.etiqueta, style = MaterialTheme.typography.titleSmall)
@@ -149,12 +156,43 @@ private fun VozSherpaCard(vm: ChatViewModel, estado: EstadoVoz) {
                     onClick = { vm.probarVozSherpa(voz.id) },
                     enabled = vm.vozSherpaProbando == null && vm.vozSherpaDescargando == null,
                 ) { Text(if (probando) "Probando…" else "Probar", fontSize = 12.sp) }
-                if (estado.descargada && !estado.enUso) {
-                    TextButton(onClick = { vm.quitarVozSherpa(voz.id) }) {
-                        Text("Quitar", fontSize = 12.sp)
+                if (estado.descargada) {
+                    OutlinedButton(
+                        onClick = { confirmarDesinstalar = true },
+                        enabled = !descargando && !probando,
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    ) {
+                        Text("Desinstalar", fontSize = 12.sp)
                     }
                 }
             }
         }
+    }
+    if (confirmarDesinstalar) {
+        AlertDialog(
+            onDismissRequest = { confirmarDesinstalar = false },
+            title = { Text("Desinstalar ${voz.etiqueta}") },
+            text = {
+                Text(
+                    if (estado.enUso) {
+                        "Esta voz está actualmente en uso (~${voz.sizeMb} MB). Se detendrá el modo voz si está activo y se borrarán sus archivos del disco."
+                    } else {
+                        "Se borrarán los archivos de la voz (~${voz.sizeMb} MB) del disco."
+                    },
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        confirmarDesinstalar = false
+                        vm.quitarVozSherpa(voz.id)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                ) { Text("Desinstalar") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmarDesinstalar = false }) { Text("Cancelar") }
+            },
+        )
     }
 }

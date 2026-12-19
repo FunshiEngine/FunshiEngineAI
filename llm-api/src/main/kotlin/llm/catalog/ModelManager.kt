@@ -26,6 +26,13 @@ data class ModelEntry(
         }
 }
 
+/** Resultado de desinstalar un modelo local del disco. */
+data class UninstallResult(
+    val removed: Boolean,
+    val freedBytes: Long = 0L,
+    val wasActive: Boolean = false,
+)
+
 /** Progreso unificado para la UI (descarga de modelo o setup de llama.cpp). */
 data class ModelOpProgress(
     val kind: String,
@@ -128,6 +135,94 @@ class ModelManager(
 
     fun removeModel(id: String) {
         save(cfg.copy(modelCatalog = cfg.modelCatalog.filter { it.id != id }))
+    }
+
+    /**
+     * Desinstala un modelo del disco: borra su `.gguf`, su descarga parcial
+     * `.part` y su `mmproj` (si no lo comparte otro modelo del catálogo).
+     * Si el modelo era el activo, limpia o reasigna la referencia activa.
+     */
+    fun uninstallModel(id: String, removeFromCatalog: Boolean = false): UninstallResult {
+        val preset = cfg.modelCatalog.firstOrNull { it.id == id }
+            ?: return UninstallResult(removed = false)
+        val dir = modelsDir()
+        var freed = 0L
+        var deletedAny = false
+
+        fun deleteFile(path: Path) {
+            try {
+                if (Files.isRegularFile(path)) {
+                    val sz = Files.size(path)
+                    if (Files.deleteIfExists(path)) {
+                        freed += sz
+                        deletedAny = true
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+
+        val modelFile = dir.resolve(preset.file)
+        deleteFile(modelFile)
+        deleteFile(dir.resolve(preset.file + ".part"))
+
+        if (preset.vision && preset.mmproj.isNotBlank()) {
+            val mmprojFile = mmprojPath(dir, preset.repo, preset.mmproj)
+            val sharedByOther = cfg.modelCatalog.any { other ->
+                other.id != preset.id && other.vision && other.mmproj.isNotBlank() &&
+                    mmprojPath(dir, other.repo, other.mmproj).toAbsolutePath().normalize() ==
+                    mmprojFile.toAbsolutePath().normalize()
+            }
+            if (!sharedByOther) {
+                deleteFile(mmprojFile)
+                deleteFile(mmprojFile.resolveSibling(mmprojFile.fileName.toString() + ".part"))
+                try {
+                    val parent = mmprojFile.parent
+                    if (parent != null && Files.isDirectory(parent) && Files.list(parent).use { !it.findAny().isPresent }) {
+                        Files.deleteIfExists(parent)
+                    }
+                } catch (_: Exception) {
+                }
+            }
+        }
+
+        val wasActive = preset.repo == cfg.hfRepo && preset.file == cfg.hfFile
+        val remaining = if (removeFromCatalog) cfg.modelCatalog.filter { it.id != id } else cfg.modelCatalog
+        var nextRepo = cfg.hfRepo
+        var nextFile = cfg.hfFile
+        var nextMmproj = cfg.hfMmproj
+        if (wasActive) {
+            val fallback = remaining.firstOrNull { other ->
+                other.id != preset.id &&
+                    isNonEmpty(dir.resolve(other.file)) &&
+                    (!other.vision || isNonEmpty(mmprojPath(dir, other.repo, other.mmproj)))
+            }
+            if (fallback != null) {
+                nextRepo = fallback.repo
+                nextFile = fallback.file
+                nextMmproj = fallback.mmproj
+            } else {
+                nextRepo = ""
+                nextFile = ""
+                nextMmproj = ""
+            }
+        }
+
+        if (removeFromCatalog || wasActive) {
+            save(
+                cfg.copy(
+                    modelCatalog = remaining,
+                    hfRepo = nextRepo,
+                    hfFile = nextFile,
+                    hfMmproj = nextMmproj,
+                ),
+            )
+        }
+        return UninstallResult(
+            removed = deletedAny || removeFromCatalog || wasActive,
+            freedBytes = freed,
+            wasActive = wasActive,
+        )
     }
 
     fun addApi(preset: ApiPreset) {

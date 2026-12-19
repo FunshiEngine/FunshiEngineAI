@@ -289,12 +289,6 @@ internal fun ChatViewModel.comenzarConversacion() {
         }
     }
     voiceJob = scope.launch {
-        // Muletilla sintetizada una vez: si el LLM tarda, hay voz humana
-        // mientras se espera (el estudio de latencia 2025 lo recomienda).
-        val muletilla = AtomicReference<voice.api.AudioClip?>(null)
-        launch(Dispatchers.IO) {
-            muletilla.set(runCatching { tts.synthesize(MULETILLA_TEXTO, TtsOptions()) }.getOrNull())
-        }
         try {
             while (vozModoActivo && isActive) {
                 vozFase = VozFase.ESCUCHANDO
@@ -319,33 +313,50 @@ internal fun ChatViewModel.comenzarConversacion() {
                 voiceTranscript = text
                 vozFase = VozFase.PENSANDO
                 aplicarAnimo(animoDe(VozFase.PENSANDO, text, ""))
-                val espera = launch {
-                    delay(MULETILLA_MS)
-                    val clip = muletilla.get() ?: return@launch
-                    runCatching { lector.reproducir(clip) }
-                }
-                val answer = try {
-                    askAndWaitForAnswer(text)
-                } finally {
-                    // Si la respuesta llegó antes, la muletilla no suena.
-                    espera.cancel()
-                    lector.detener()
-                }
-                if (answer.isBlank()) continue
-                vozFase = VozFase.HABLANDO
-                aplicarAnimo(animoDe(VozFase.HABLANDO, text, answer))
-                voiceSpeaking = true
+
+                // Locución incremental por frases: apenas llega la primera frase
+                // completa del streaming del modelo se empieza a hablar, sin
+                // muletillas robóticas ni esperas hasta el final de la respuesta.
+                val canalFrases = kotlinx.coroutines.channels.Channel<String>(
+                    kotlinx.coroutines.channels.Channel.UNLIMITED,
+                )
+                var habloPorStream = false
                 val lectura = launch {
-                    lector.leer(textForSpeech(answer)) { indice, _, frase ->
+                    lector.leerFlujo(canalFrases) { indice, frase ->
+                        habloPorStream = true
                         if (indice == 0) {
                             vozLatenciaMs = (System.nanoTime() - finEscucha) / 1_000_000
+                            vozFase = VozFase.HABLANDO
+                            voiceSpeaking = true
+                            aplicarAnimo(animoDe(VozFase.HABLANDO, text, frase))
                         }
                         vozSubtituloGatito = frase
                     }
                 }
                 vozLecturaJob = lectura
+                val answer = try {
+                    askAndWaitForAnswer(text, canalFrases)
+                } finally {
+                    canalFrases.close()
+                }
                 try {
                     lectura.join()
+                    // Si el motor devolvió respuesta sin streaming de deltas, se lee completa.
+                    if (!habloPorStream && answer.isNotBlank() && vozModoActivo && vozFase != VozFase.ESCUCHANDO) {
+                        vozFase = VozFase.HABLANDO
+                        aplicarAnimo(animoDe(VozFase.HABLANDO, text, answer))
+                        voiceSpeaking = true
+                        val lecturaCompleta = launch {
+                            lector.leer(textForSpeech(answer)) { indice, _, frase ->
+                                if (indice == 0) {
+                                    vozLatenciaMs = (System.nanoTime() - finEscucha) / 1_000_000
+                                }
+                                vozSubtituloGatito = frase
+                            }
+                        }
+                        vozLecturaJob = lecturaCompleta
+                        lecturaCompleta.join()
+                    }
                 } finally {
                     if (vozLecturaJob === lectura) vozLecturaJob = null
                     voiceSpeaking = false
@@ -396,22 +407,26 @@ internal fun ChatViewModel.stopVoiceMode() {
     aplicarAnimo(GatitoAnimo.NEUTRA, forzar = true)
     voiceAnswer?.let { pending ->
         voiceAnswer = null
+        pending.canalFrases?.close()
         pending.deferred.complete("")
     }
 }
 
 /**
- * Interrumpe el turno (muletilla o locución) y vuelve a escuchar **sin salir**
- * del modo. Sirve en PENSANDO y en HABLANDO, que es cuando hay voz sonando.
+ * Interrumpe el turno (razonamiento en curso o locución) y vuelve a escuchar
+ * **sin salir** del modo. Al interrumpir durante PENSANDO o mientras el modelo
+ * sigue generando, cancela también la generación activa del LLM.
  */
 internal fun ChatViewModel.interrumpirVoz() {
     when (vozFase) {
         VozFase.PENSANDO -> {
-            // Corta la muletilla y da por vacía la respuesta esperada: el
-            // bucle vuelve a escuchar en vez de quedarse esperando al modelo.
             vozLector?.detener()
+            vozLecturaJob?.cancel()
+            vozLecturaJob = null
+            if (busy) cancel()
             voiceAnswer?.let { pending ->
                 voiceAnswer = null
+                pending.canalFrases?.close()
                 pending.deferred.complete("")
             }
         }
@@ -419,6 +434,7 @@ internal fun ChatViewModel.interrumpirVoz() {
             vozLector?.detener()
             vozLecturaJob?.cancel()
             vozLecturaJob = null
+            if (busy) cancel()
         }
         else -> return
     }
@@ -475,22 +491,17 @@ private const val NIVEL_POLL_MS = 33L
 /** El RMS de voz normal ronda 0.02-0.2: se amplifica para el avatar. */
 private const val NIVEL_AMPLIFICACION = 6f
 
-/** Si el modelo no empezó a responder, se dice una muletilla (ms). */
-private const val MULETILLA_MS = 1_200L
-
-/** Muletilla corta, sintetizada una vez por sesión. */
-private const val MULETILLA_TEXTO = "Mmm, dejame ver."
-
 /**
  * Respuesta que el chat por voz está esperando.
  *
  * Lleva la **pregunta** que la voz mandó: así el ViewModel puede distinguir
  * la respuesta esperada de la de otro mensaje (si el usuario escribe mientras
- * la voz espera).
+ * la voz espera), y un canal opcional para emitir frases en streaming.
  */
 internal class VoiceAwait(
     val question: String,
     val deferred: CompletableDeferred<String>,
+    val canalFrases: kotlinx.coroutines.channels.Channel<String>? = null,
 )
 
 /**
@@ -500,12 +511,15 @@ internal class VoiceAwait(
  * (el mismo camino que el usuario) y espera la respuesta por el enganche
  * `voiceAnswer`.
  */
-private suspend fun ChatViewModel.askAndWaitForAnswer(text: String): String {
+private suspend fun ChatViewModel.askAndWaitForAnswer(
+    text: String,
+    canalFrases: kotlinx.coroutines.channels.Channel<String>? = null,
+): String {
     // No puede haber una respuesta en vuelo: si la hay, se espera a que
     // termine (si no, la respuesta que se espera sería de otro turno).
     while (busy) delay(BUSY_POLL_MS)
     val pending = CompletableDeferred<String>()
-    val await = VoiceAwait(text, pending)
+    val await = VoiceAwait(text, pending, canalFrases)
     voiceAnswer = await
     send(text)
     return try {
@@ -515,6 +529,7 @@ private suspend fun ChatViewModel.askAndWaitForAnswer(text: String): String {
         ""
     } finally {
         if (voiceAnswer === await) voiceAnswer = null
+        canalFrases?.close()
     }
 }
 

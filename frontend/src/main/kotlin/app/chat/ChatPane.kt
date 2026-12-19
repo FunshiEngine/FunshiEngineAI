@@ -132,6 +132,8 @@ fun ChatPane(vm: ChatViewModel) {
                     // pantallas anchas las líneas no se vuelven ilegibles.
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                         Box(Modifier.widthIn(max = ANCHO_LECTURA).fillMaxWidth()) {
+                            val esUltimoMensaje = index == vm.messages.lastIndex
+                            val generandoEste = m.role == "assistant" && esUltimoMensaje && (vm.busy || vm.queued)
                             MessageBubble(
                                 m = m,
                                 editable = !vm.busy && !vm.queued &&
@@ -153,21 +155,23 @@ fun ChatPane(vm: ChatViewModel) {
                                 onCopy = { clipboard.setText(AnnotatedString(m.text)) },
                                 // Reiniciar: sólo sobre la última respuesta entregada.
                                 onRegenerate = if (
-                                    m.role == "assistant" && index == vm.messages.lastIndex &&
+                                    m.role == "assistant" && esUltimoMensaje &&
                                     !vm.busy && !vm.queued && m.text.isNotBlank() && m.text != "…"
                                 ) {
                                     { vm.regenerate(index) }
                                 } else null,
                                 // Leer la respuesta con el motor de locución.
                                 onSpeak = if (
-                                    m.role == "assistant" && m.text.isNotBlank() && m.text != "…"
+                                    m.role == "assistant" && !generandoEste && m.text.isNotBlank() && m.text != "…"
                                 ) {
                                     { vm.leerEnVozAlta(m.text) }
                                 } else null,
                                 onOpenUml = if (m.role == "assistant") {
                                     { codigo, lenguaje -> vm.abrirEnUml(codigo, lenguaje) }
                                 } else null,
-                                esUltimo = index == vm.messages.lastIndex,
+                                esUltimo = esUltimoMensaje,
+                                generando = generandoEste,
+                                estadoGeneracion = if (generandoEste) vm.estadoGeneracion else "",
                             )
                         }
                     }

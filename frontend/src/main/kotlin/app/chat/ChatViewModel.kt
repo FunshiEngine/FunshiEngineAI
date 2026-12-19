@@ -170,6 +170,9 @@ class ChatViewModel {
         internal set
     var busy by mutableStateOf(false)
         internal set
+    /** Estado legible mientras el modelo piensa, razona o ejecuta una herramienta. */
+    var estadoGeneracion by mutableStateOf("")
+        internal set
     /** Hay mensajes esperando en cola (modelo aún cargando) → se puede cancelar el envío. */
     var queued by mutableStateOf(false)
         internal set
@@ -542,13 +545,14 @@ class ChatViewModel {
         if (imagenes == null) adjuntos = emptyList()
         // Historial: el último mensaje con imágenes las conserva (P4).
         val history = historialConImagenes(messages)
-        // Añadir mensaje del usuario + placeholder del asistente inmediatamente
-        messages = messages + UiMessage("user", trimmed, images = imgs) + UiMessage("assistant", "…")
+        // Añadir mensaje del usuario + placeholder vacío del asistente (se muestra indicador de razonamiento).
+        messages = messages + UiMessage("user", trimmed, images = imgs) + UiMessage("assistant", "")
         
         if (engine == null || !ready) {
             // Encolar para cuando el modelo esté listo
             pendingMessages.add(trimmed to history)
             queued = true
+            estadoGeneracion = "Esperando a que cargue el modelo"
             status = "Mensaje encolado — el modelo se está cargando…"
             return
         }
@@ -563,6 +567,7 @@ class ChatViewModel {
         // o cambia de chat, los callbacks NO tocan el chat nuevo (sólo busy).
         val originChatId = activeChatId
         busy = true
+        estadoGeneracion = "Pensando"
         error = ""
         testResult = ""
         chatJob?.cancel()
@@ -573,6 +578,12 @@ class ChatViewModel {
         val vision = if (hayImagenes) destinoVision() else null
         // Sólo una respuesta útil habilita el título por LLM (P9).
         var respuestaOk = false
+        val stream = StreamingBuffer()
+        var sourceLabels = emptyList<String>()
+        val esperaVoz = voiceAnswer?.takeIf { it.question == text }
+        val segmentadorVoz = if (esperaVoz?.canalFrases != null) {
+            SegmentadorVoz(maxChars = config.voice.maxSpeakChars)
+        } else null
         chatJob = scope.launch {
             try {
                 val useDocs = chatMode == "DOCS"
@@ -584,13 +595,12 @@ class ChatViewModel {
                     }
                     p.copy(messages = conImagenes(conTurno, vision?.baseUrl.orEmpty(), ve = vision != null))
                 }
-                val sourceLabels = prepared.sources.map { it.label }.distinct()
+                sourceLabels = prepared.sources.map { it.label }.distinct()
                 // Camino nativo (`tool_calls` del protocolo OpenAI) sólo REMOTO;
                 // LOCAL usa catálogo por prompt con bloque delimitado. Si
                 // responde la API de visión, también es remoto.
                 val native = config.llm.mode == LlmMode.REMOTE || vision?.gateway != null
                 val loop = AgentLoop(vision?.gateway ?: eng.gateway, tools, native, config.tools.timeoutMs)
-                val stream = StreamingBuffer()
 
                 // Contexto de herramientas: carpeta de salidas del chat,
                 // permisos ya concedidos en ese chat y la vía para preguntar.
@@ -604,9 +614,11 @@ class ChatViewModel {
                 // El agente acumula en IO; este hijo (en el hilo principal) pinta lo
                 // acumulado a lo sumo una vez por cuadro.
                 val refresh = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+                val estadoVivo = java.util.concurrent.atomic.AtomicReference("Pensando")
                 val painter = launch {
                     while (refresh.receiveCatching().isSuccess) {
                         val snap = stream.snapshot()
+                        estadoGeneracion = estadoVivo.get()
                         if (activeChatId == originChatId) {
                             updateLast(snap.text, sourceLabels, snap.cards, snap.attachments)
                         }
@@ -617,11 +629,32 @@ class ChatViewModel {
                     withContext(Dispatchers.IO) {
                         loop.run(prepared.messages, ctx) { ev ->
                             when (ev) {
-                                is AgentEvent.Text -> stream.append(ev.delta)
-                                is AgentEvent.ToolStart -> stream.updateCards {
-                                    it + UiToolCall(ev.name, ev.argsJson, null, "", ev.callId)
+                                is AgentEvent.Text -> {
+                                    stream.append(ev.delta)
+                                    val textoActual = stream.snapshot().text
+                                    val abreThink = textoActual.lastIndexOf("<think")
+                                    val cierraThink = textoActual.lastIndexOf("</think>")
+                                    estadoVivo.set(
+                                        when {
+                                            abreThink >= 0 && cierraThink < abreThink -> "Razonando"
+                                            textoActual.isBlank() -> "Pensando"
+                                            else -> ""
+                                        },
+                                    )
+                                    if (segmentadorVoz != null && esperaVoz?.canalFrases != null) {
+                                        for (frase in segmentadorVoz.agregar(ev.delta)) {
+                                            esperaVoz.canalFrases.trySend(frase)
+                                        }
+                                    }
+                                }
+                                is AgentEvent.ToolStart -> {
+                                    estadoVivo.set("Usando ${ev.name}")
+                                    stream.updateCards {
+                                        it + UiToolCall(ev.name, ev.argsJson, null, "", ev.callId)
+                                    }
                                 }
                                 is AgentEvent.ToolEnd -> {
+                                    estadoVivo.set("Razonando")
                                     stream.updateCards { it.finishToolCard(ev.callId, ev.name, ev.ok, ev.result) }
                                     // Archivos producidos por la herramienta (adjuntos).
                                     if (ev.artifacts.isNotEmpty()) {
@@ -637,6 +670,12 @@ class ChatViewModel {
                 } finally {
                     refresh.close()
                     painter.cancel()
+                }
+                if (segmentadorVoz != null && esperaVoz?.canalFrases != null) {
+                    for (frase in segmentadorVoz.vaciar()) {
+                        esperaVoz.canalFrases.trySend(frase)
+                    }
+                    esperaVoz.canalFrases.close()
                 }
                 val (_, cards, attachments) = stream.snapshot()
                 if (activeChatId == originChatId) {
@@ -661,6 +700,7 @@ class ChatViewModel {
                 // entre la voz y el chat.
                 voiceAnswer?.let { pending ->
                     voiceAnswer = null
+                    pending.canalFrases?.close()
                     // Sólo es la respuesta esperada si la pregunta es la misma
                     // que la voz mandó (si el usuario escribió otra cosa
                     // mientras tanto, la voz sigue esperando).
@@ -675,14 +715,33 @@ class ChatViewModel {
                 // Si se cancela la generación, la voz no queda esperando.
                 voiceAnswer?.let { pending ->
                     voiceAnswer = null
+                    pending.canalFrases?.close()
                     pending.deferred.complete("")
                 }
-                if (activeChatId == originChatId) updateLast("(cancelado)")
+                val snap = stream.snapshot()
+                val limpio = recortarTextoInterrumpido(snap.text)
+                val hayContenido = limpio.isNotBlank() || snap.cards.isNotEmpty() || snap.attachments.isNotEmpty()
+                if (activeChatId == originChatId) {
+                    if (hayContenido) {
+                        updateLast(limpio, sourceLabels, snap.cards, snap.attachments)
+                    } else {
+                        updateLast("(detenido antes de responder)")
+                    }
+                } else if (hayContenido) {
+                    guardarRespuestaEn(originChatId, UiMessage("assistant", limpio, sourceLabels, snap.cards, snap.attachments))
+                }
+                status = "Generación detenida."
             } catch (e: Exception) {
+                voiceAnswer?.let { pending ->
+                    voiceAnswer = null
+                    pending.canalFrases?.close()
+                    pending.deferred.complete("")
+                }
                 if (activeChatId == originChatId) updateLast("⚠ ${friendly(e)}")
                 else guardarRespuestaEn(originChatId, UiMessage("assistant", "⚠ ${friendly(e)}"))
             } finally {
                 vision?.gateway?.close()
+                estadoGeneracion = ""
                 busy = false
                 // Sólo persiste si seguimos en el mismo chat; si no, el historial
                 // ajeno ya quedó guardado por quien lo cambió/borró.
@@ -718,13 +777,17 @@ class ChatViewModel {
         // (mensaje en cola descartado), se suelta: no queda esperando.
         voiceAnswer?.let { pending ->
             voiceAnswer = null
+            pending.canalFrases?.close()
             pending.deferred.complete("")
         }
         if (pendingMessages.isNotEmpty()) {
             pendingMessages.clear()
             queued = false
+            estadoGeneracion = ""
             val last = messages.lastOrNull()
-            if (last?.role == "assistant" && last.text == "…") updateLast("(cancelado)")
+            if (last?.role == "assistant" && (last.text.isBlank() || last.text == "…")) {
+                updateLast("(detenido antes de responder)")
+            }
             status = "Envío cancelado."
             persistActiveChat()
         }

@@ -77,10 +77,11 @@ internal fun ChatViewModel.usarVozSherpa(id: String) {
     refreshVocesSherpa()
 }
 
-/** Borra una voz descargada (y una descarga a medias). */
+/** Borra una voz descargada (y una descarga a medias). Si estaba en uso, detiene el modo voz. */
 internal fun ChatViewModel.quitarVozSherpa(id: String) {
     val voz = CatalogoVoces.porId(id) ?: return
     if (config.voice.tts.sherpaVoz == id) {
+        if (vozModoActivo) stopVoiceMode()
         config = config.copy(
             voice = config.voice.copy(tts = config.voice.tts.copy(sherpaVoz = "")),
         ).saveLater()
@@ -93,7 +94,11 @@ internal fun ChatViewModel.quitarVozSherpa(id: String) {
             false
         }
         withContext(Dispatchers.Main) {
-            if (!borrada) mensajeSherpa = "No se pudo borrar ${voz.etiqueta}."
+            mensajeSherpa = if (borrada) {
+                "Voz ${voz.etiqueta} desinstalada."
+            } else {
+                "No se pudo borrar ${voz.etiqueta}."
+            }
             refreshVocesSherpa()
         }
     }

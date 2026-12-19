@@ -30,6 +30,8 @@ import app.chat.removeModel
 import app.chat.removeVoiceModel
 import app.chat.searchModels
 import app.chat.searchVoiceModels
+import app.chat.uninstallModel
+import app.chat.uninstallVoiceModel
 import app.core.ModelCatalogKind
 import app.core.UiProgress
 import app.core.humanSize
@@ -532,6 +534,8 @@ private fun progressText(p: UiProgress): String = buildString {
 
 @Composable
 private fun ModelCard(vm: ChatViewModel, entry: ModelEntry) {
+    var confirmarDesinstalar by remember(entry.preset.id) { mutableStateOf(false) }
+    val tieneArchivos = entry.downloaded || entry.partBytes > 0
     val size = when {
         entry.downloaded -> humanSize(entry.sizeBytes)
         entry.partBytes > 0 -> "${humanSize(entry.partBytes)} de ${humanSize(entry.expectedBytes)}"
@@ -580,11 +584,57 @@ private fun ModelCard(vm: ChatViewModel, entry: ModelEntry) {
                 } else if (!entry.active) {
                     Button(onClick = { vm.activateModel(entry) }, enabled = !vm.busy) { Text("Usar") }
                 }
-                if (!entry.active) {
+                if (tieneArchivos) {
+                    OutlinedButton(
+                        onClick = { confirmarDesinstalar = true },
+                        enabled = !vm.busy,
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    ) { Text("Desinstalar") }
+                } else if (!entry.active) {
                     OutlinedButton(onClick = { vm.removeModel(entry.preset.id) }, enabled = !vm.busy) { Text("Quitar") }
                 }
             }
         }
+    }
+    if (confirmarDesinstalar) {
+        val bytesEnDisco = if (entry.sizeBytes > 0) entry.sizeBytes else entry.partBytes
+        AlertDialog(
+            onDismissRequest = { confirmarDesinstalar = false },
+            title = { Text("Desinstalar ${entry.preset.label}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Se borrarán los archivos del modelo en disco (${humanSize(bytesEnDisco)}). " +
+                            "Podrás volver a descargarlo cuando quieras.",
+                    )
+                    if (entry.active) {
+                        Text(
+                            "Este modelo está actualmente activo: el motor local se detendrá al desinstalarlo.",
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        confirmarDesinstalar = false
+                        vm.uninstallModel(entry, removeFromCatalog = false)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                ) { Text("Desinstalar") }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = {
+                        confirmarDesinstalar = false
+                        vm.uninstallModel(entry, removeFromCatalog = true)
+                    }) { Text("Borrar y quitar de lista") }
+                    TextButton(onClick = { confirmarDesinstalar = false }) { Text("Cancelar") }
+                }
+            },
+        )
     }
 }
 
@@ -596,6 +646,8 @@ private fun ModelCard(vm: ChatViewModel, entry: ModelEntry) {
  */
 @Composable
 private fun VoiceModelCard(vm: ChatViewModel, entry: VoiceModelEntry) {
+    var confirmarDesinstalar by remember(entry.preset.id) { mutableStateOf(false) }
+    val tieneArchivos = entry.downloaded || entry.partBytes > 0
     val size = when {
         entry.downloaded -> humanSize(entry.sizeBytes)
         entry.partBytes > 0 -> "${humanSize(entry.partBytes)} de ${humanSize(entry.expectedBytes)}"
@@ -642,12 +694,57 @@ private fun VoiceModelCard(vm: ChatViewModel, entry: VoiceModelEntry) {
                         Text("Usar para el dictado", fontSize = 12.sp)
                     }
                 }
-                if (!entry.active) {
+                if (tieneArchivos) {
+                    OutlinedButton(
+                        onClick = { confirmarDesinstalar = true },
+                        enabled = !vm.busy,
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    ) { Text("Desinstalar") }
+                } else if (!entry.active) {
                     OutlinedButton(onClick = { vm.removeVoiceModel(entry.preset.id) }, enabled = !vm.busy) {
                         Text("Quitar")
                     }
                 }
             }
         }
+    }
+    if (confirmarDesinstalar) {
+        val bytesEnDisco = if (entry.sizeBytes > 0) entry.sizeBytes else entry.partBytes
+        AlertDialog(
+            onDismissRequest = { confirmarDesinstalar = false },
+            title = { Text("Desinstalar ${entry.preset.label}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Se borrará el archivo del modelo de voz en disco (${humanSize(bytesEnDisco)}).",
+                    )
+                    if (entry.active) {
+                        Text(
+                            "Este modelo está actualmente en uso para el dictado: quedará desactivado hasta elegir otro.",
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        confirmarDesinstalar = false
+                        vm.uninstallVoiceModel(entry, removeFromCatalog = false)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                ) { Text("Desinstalar") }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = {
+                        confirmarDesinstalar = false
+                        vm.uninstallVoiceModel(entry, removeFromCatalog = true)
+                    }) { Text("Borrar y quitar de lista") }
+                    TextButton(onClick = { confirmarDesinstalar = false }) { Text("Cancelar") }
+                }
+            },
+        )
     }
 }

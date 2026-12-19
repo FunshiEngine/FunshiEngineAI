@@ -8,6 +8,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import voice.api.AudioClip
@@ -67,6 +68,65 @@ class LectorEnVoz(
                 playback.stop()
                 throw e
             }
+        }
+    }
+
+    /**
+     * Lee frases recibidas incrementalmente desde [frases] (streaming del LLM):
+     * empieza a reproducir apenas llega la primera frase y pre-sintetiza la
+     * siguiente cuando ya está disponible en el canal.
+     */
+    suspend fun leerFlujo(
+        frases: ReceiveChannel<String>,
+        idioma: String = "es",
+        alEmpezar: (Int, String) -> Unit = { _, _ -> },
+    ) {
+        parado = false
+        var indice = 0
+        var pendienteTexto: String? = null
+        var pendienteSynth: Deferred<AudioClip>? = null
+        try {
+            while (true) {
+                coroutineContext.ensureActive()
+                if (parado) return
+                val textoActual: String
+                val synthActual: Deferred<AudioClip>
+                if (pendienteTexto != null && pendienteSynth != null) {
+                    textoActual = pendienteTexto
+                    synthActual = pendienteSynth
+                    pendienteTexto = null
+                    pendienteSynth = null
+                } else {
+                    val recibido = frases.receiveCatching().getOrNull() ?: break
+                    val limpio = TextoParaVoz.limpiar(recibido, idioma).trim()
+                    if (limpio.isEmpty()) continue
+                    textoActual = limpio
+                    synthActual = sintetizar(limpio)
+                }
+
+                val clip = following(synthActual)
+                if (parado) return
+
+                // Si ya llegó otra frase en el canal, pre-sintetizarla mientras suena esta.
+                while (pendienteTexto == null) {
+                    val siguiente = frases.tryReceive().getOrNull() ?: break
+                    val limpioSig = TextoParaVoz.limpiar(siguiente, idioma).trim()
+                    if (limpioSig.isNotEmpty()) {
+                        pendienteTexto = limpioSig
+                        pendienteSynth = sintetizar(limpioSig)
+                    }
+                }
+
+                alEmpezar(indice++, textoActual)
+                try {
+                    playback.play(clip)
+                } catch (e: CancellationException) {
+                    playback.stop()
+                    throw e
+                }
+            }
+        } finally {
+            pendienteSynth?.cancel()
         }
     }
 
