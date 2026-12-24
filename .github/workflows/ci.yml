@@ -25,7 +25,7 @@ concurrency:
 env:
   # Version de FunshiEngineAssets contra la que se prueba el contrato.
   # Se sube a mano cuando sale una nueva.
-  FUNSHI_ASSETS_REF: v0.2.0
+  FUNSHI_ASSETS_REF: v0.2.1
 
 jobs:
   pruebas:
