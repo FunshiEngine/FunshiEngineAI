@@ -8,8 +8,8 @@ dependencies {
     api(project(":binarios"))
     api("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
     api("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
-    implementation("io.ktor:ktor-client-core:3.6.2")
-    implementation("io.ktor:ktor-client-cio:3.6.2")
+    implementation("io.ktor:ktor-client-core:3.6.3")
+    implementation("io.ktor:ktor-client-cio:3.6.3")
 
     // Tests: JUnit 5. Ver doc/TESTING.md.
     testImplementation("org.junit.jupiter:junit-jupiter:6.1.3")
